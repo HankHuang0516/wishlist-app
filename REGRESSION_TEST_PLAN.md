@@ -50,6 +50,13 @@ Verify that the chat summary and open dialog agree immediately after confirm/can
 - 分享這個願望 (the APP's 願望 tab and the web's 我的願望): the owner first sees the exact text and address, then shares or copies. The address is `/shared-wishes/<token>`; only the server makes the token and only the owner is given it. Opened without an account it shows the wish's name and budget and nothing else: never the photo, notes, links, the list or the owner. Editing the wish shows there; deleting the wish ends the address; a made-up address reads as a wish that is gone.
 - Check the link previews (the first HTML of `/products/:kind/:id` and `/shared-wishes/<token>`), and that analytics receives only `/products/item` and `/shared-wishes/item`.
 
+### A shared link opened in a browser whose sign-in has ended — Web 2.0.859
+
+- "Not signed in" is two visitors, and both must be checked: a browser that has never signed in, and a browser still holding a sign-in the server stopped honouring (a sign-in lasts seven days; the browser inside a chat application — Threads, LINE, Messenger — keeps its own, and is where a shared link is usually tapped). Plant the second with a stored session whose token the server answers 401 to; `QA/guest-product-page-20261129/tools/browser-check.cjs` does both against the published site or a local build.
+- With an ended sign-in, `/products/:kind/:id`, `/listings/:id`, `/shared-wishes/<token>` and plain `/explore` stay where they are and show what a visitor sees: the name, price, photos and source link. The address does not change to `/login`, no 暫時無法載入商品 appears, and one notice says the sign-in has ended, that the page can still be read, and offers 重新登入, which returns to the page.
+- A page about the account (`/`, `/wishes`, `/chat`, `/settings`, a legacy `/explore?source=…` link, …) still goes to sign-in with the notice 登入已失效，請重新登入後繼續 and returns afterwards. An explicit sign-out goes to the sign-in page from any page.
+- Every route of `App.tsx` is listed as one kind or the other in `client/src/lib/guestPages.ts`; the test fails for a new route that is not.
+
 ### Sign-in and account page links
 
 - At 360–390px wide the sign-in button is visible without scrolling. The sign-in page holds the two fields, forgot password, the button, sign-up, the notice line and the two legal links, and nothing else.

@@ -3,7 +3,7 @@ import {Heart,MessageCircle,Info} from 'lucide-react';
 import {Link} from 'react-router-dom';
 import {useAuth} from '../context/AuthContext';
 import {API_URL} from '../config';
-import {api,publicApi} from '../lib/marketplaceApi';
+import {publicReadAs} from '../lib/publicRead';
 import {InterestStore} from '../lib/productInterest';
 import {useInterestOperation} from '../lib/useInterestOperation';
 import {getDisplayLocale} from '../utils/localization';
@@ -11,7 +11,7 @@ import MarketplaceDialog from './MarketplaceDialog';
 const say=(zh:string,en:string)=>getDisplayLocale().startsWith('zh')?zh:en;
 const Context=createContext<{store:InterestStore;operation:ReturnType<typeof useInterestOperation>;authenticated:boolean}|null>(null);
 export function ProductInterestProvider({children}:{children:ReactNode}){
- const {token,user}=useAuth(),read=useCallback((path:string,options?:RequestInit)=>token?api<unknown>(token,path,options):publicApi<unknown>(path,options),[token]);
+ const {token,user}=useAuth(),read=useCallback((path:string,options?:RequestInit)=>publicReadAs<unknown>(token,path,options),[token]);
  const store=useMemo(()=>new InterestStore(read),[read]),operation=useInterestOperation(read,API_URL,user?.id??null,store);
  useEffect(()=>{store.start();const refresh=()=>{if(!document.hidden)void store.refresh();};const interval=setInterval(refresh,30000);document.addEventListener('visibilitychange',refresh);return()=>{clearInterval(interval);document.removeEventListener('visibilitychange',refresh);store.destroy();};},[store]);
  return <Context.Provider value={{store,operation,authenticated:!!token}}>{children}{(operation.pending||operation.issue==='restore')&&<aside className="fixed inset-x-3 bottom-20 z-40 mx-auto max-w-lg rounded-2xl border border-amber-300 bg-amber-50 p-4 text-sm shadow-lg" aria-label={say('喜歡操作待核對','Like operation needs checking')}><p>{operation.pending?say('喜歡操作結果尚未確認，請先查核原結果。','The like result is unconfirmed. Check the original result first.'):say('喜歡紀錄尚未安全讀取，請重試恢復。','Saved like data could not be read safely. Retry recovery.')}</p><button className="min-h-12 px-3 font-semibold text-blue-800" disabled={operation.busy} onClick={()=>operation.pending?void operation.recover('read'):operation.reload()}>{say('查核原結果','Check original result')}</button>{operation.pending&&<details><summary className="flex min-h-12 cursor-pointer items-center">{say('其他恢復方式','Other recovery options')}</summary><button className="min-h-12 px-3" disabled={operation.busy} onClick={()=>void operation.recover('retry')}>{say('重試原喜歡操作','Retry original like operation')}</button><button className="min-h-12 px-3" disabled={operation.busy} onClick={()=>void operation.recover('abandon')}>{say('停止尚未執行的操作','Stop an unapplied operation')}</button><p>{say('若原操作已完成，停止不會撤銷已完成的喜歡；可核對後再取消喜歡。','Stopping does not undo a completed like. Check the result before unliking.')}</p></details>}</aside>}</Context.Provider>;

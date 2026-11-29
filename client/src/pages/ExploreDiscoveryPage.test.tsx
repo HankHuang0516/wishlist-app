@@ -47,6 +47,22 @@ it('preserves loaded products on next-page errors and retries without duplicates
  render(view());await screen.findByText('BenQ 合成螢幕');fireEvent.click(screen.getByRole('button',{name:'探索更多商品'}));await screen.findByRole('alert');expect(screen.getByText('BenQ 合成螢幕')).toBeVisible();
  fireEvent.click(screen.getByRole('button',{name:'重試下一頁'}));await screen.findByText('第二商品');expect(screen.getAllByText('BenQ 合成螢幕')).toHaveLength(1);
 });
+it('reads the catalogue, its next page and the drawer’s counts as a visitor when the server no longer accepts the stored sign-in',async()=>{
+ const cpCategories=[{...categories[0],count:5,children:[{...categories[0].children[0],count:2}]}];
+ // Whatever carries the sign-in is refused; the same read without it is answered.
+ api.mockImplementation(async(_token:string,path:string)=>{if(path.startsWith('/discovery'))throw new ApiFailure('Invalid token',401,'INVALID_TOKEN');return {lists:[],saved:[]};});
+ publicApi.mockImplementation(async(path:string)=>path.startsWith('/discovery/cp')?{...page,categories:cpCategories,total:5}:path.includes('cursor=next')?{...page,items:[p,{...p,id:'second',key:'source:second',title:'第二商品'}]}:{...page,nextCursor:'next'});
+ render(view());await screen.findByText('BenQ 合成螢幕');
+ fireEvent.click(screen.getByRole('button',{name:'探索更多商品'}));await screen.findByText('第二商品');
+ fireEvent.click(screen.getByRole('button',{name:'篩選商品'}));const dialog=await screen.findByRole('dialog');
+ fireEvent.change(within(dialog).getByRole('combobox',{name:'瀏覽內容'}),{target:{value:'cp'}});
+ expect(await within(dialog).findByRole('button',{name:'套用條件（5 件）'})).toBeInTheDocument();
+ // Each of the three reads went out with the sign-in first, and was then made again without it, for the same thing.
+ const refused=api.mock.calls.filter(c=>c[0]==='fixture'&&c[1].startsWith('/discovery')).map(c=>c[1]);
+ expect(refused).toEqual(['/discovery?','/discovery?cursor=next','/discovery/cp?sort=cp&limit=1']);
+ expect(publicApi.mock.calls.map(c=>c[0])).toEqual(refused);
+ expect(screen.queryByText(/暫時無法讀取商品/)).not.toBeInTheDocument();
+});
 it('reads CP results without triggering AI and evaluates only after an explicit owner action',async()=>{
  publicApi.mockResolvedValue({...page,items:[],total:0,counts:{listing:0,source:0,external:0},cpStatus:{evaluated:0,scored:0,pending:3,providerConfigured:true,threshold:75}});
  api.mockImplementation(async(_token,path,o)=>path==='/product-wishes'?{lists:[],saved:[]}:o?.method==='POST'?{state:'COMPLETE',evaluated:3}:publicApi(path,o));

@@ -1,9 +1,10 @@
 import React, { createContext, useContext, useState, useEffect, useRef, useCallback } from 'react';
 import { getFullApiUrl } from '../config';
-import { useLocation, useNavigate } from 'react-router-dom';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { authReturnTo, type AuthReturnTo } from '../lib/authReturnTo';
 import { AUTH_SESSION_KEY, authSession, parseAuthUser, persistSession, readSession, type AuthSession, type AuthUser } from '../lib/authSession';
-import { api, ApiFailure } from '../lib/marketplaceApi';
+import { api, ApiFailure, withRequestTimeout } from '../lib/marketplaceApi';
+import { readableSignedOut } from '../lib/guestPages';
 import { authNotice, type AuthNotice } from '../lib/authNotice';
 
 interface AuthContextType {
@@ -32,16 +33,20 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     current.current = next; setSession(next);
   }, []);
   const signOut = useCallback((expired: boolean) => {
-    setRedirectingToLogin(true);
+    const { pathname, search } = route.current;
+    // A sign-in that has ended leaves a visitor. A page a visitor can read (a shared product, the catalogue, a
+    // password-reset link) stays on screen and shows what a visitor sees; only the other pages send to sign-in.
+    const stay = expired && readableSignedOut(pathname, search);
+    if (!stay) setRedirectingToLogin(true);
     replace(null);
     try {
       const clean = persistSession(localStorage, null, getFullApiUrl());
-      setNotice(!clean ? 'logoutIncomplete' : expired ? 'expired' : '');
+      setNotice(!clean ? 'logoutIncomplete' : expired ? stay ? 'expiredHere' : 'expired' : '');
     } catch {
       for (const key of [AUTH_SESSION_KEY, 'token', 'user']) { try { localStorage.removeItem(key); } catch { /* Visible warning below. */ } }
       setNotice('logoutUnverified');
     }
-    const { pathname, search } = route.current;
+    if (stay) return;
     const next = authReturnTo(pathname === '/login' ? new URLSearchParams(search).get('next') : pathname + search);
     navigation.current(expired ? '/login?next=' + encodeURIComponent(next) : '/login', { replace: true });
   }, [replace]);
@@ -61,7 +66,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     controller.current?.abort(); const abort = new AbortController(); controller.current = abort;
     const isCurrent = () => active.current && generation.current === revision && request.current === sequence && current.current?.token === original.token;
     try {
-      const body = await api<unknown>(original.token, '/users/me', { signal: AbortSignal.any([abort.signal, AbortSignal.timeout(30000)]) });
+      // Not AbortSignal.any or .timeout: the browsers inside chat applications often lack them, and a sign-in that
+      // could then never be checked would never be found to have ended.
+      const body = await withRequestTimeout(abort.signal, signal => api<unknown>(original.token, '/users/me', { signal }));
       if (!isCurrent()) return;
       const user = parseAuthUser(body);
       if (user.id !== original.user.id) { signOut(true); return; }
@@ -96,8 +103,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     window.addEventListener('storage', sync);
     return () => window.removeEventListener('storage', sync);
   }, [replace, refreshUser]);
+  // "This page can still be read" is said only on a page of which it is true; elsewhere the plain notice stands.
+  const shown = notice === 'expiredHere' && !readableSignedOut(location.pathname, location.search) ? 'expired' : notice;
   return <AuthContext.Provider value={{ user: session?.user ?? null, token: session?.token ?? null, login, logout: () => signOut(false), refreshUser, isAuthenticated: Boolean(session), redirectingToLogin }}>
-    {notice && <div role="status" className="m-3 rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm"><p>{authNotice(notice)}</p>{session && <button className="mt-2 min-h-11 rounded-xl border px-4" onClick={() => void refreshUser()}>{authNotice('recheck')}</button>}</div>}
+    {shown && <div role="status" className="m-3 rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm"><p>{authNotice(shown)}</p>{session && <button className="mt-2 min-h-11 rounded-xl border px-4" onClick={() => void refreshUser()}>{authNotice('recheck')}</button>}
+      {shown === 'expiredHere' && !session && <Link className="mt-2 inline-flex min-h-11 items-center rounded-xl border px-4" to={'/login?next=' + encodeURIComponent(authReturnTo(location.pathname + location.search))}>{authNotice('signInAgain')}</Link>}</div>}
     {children}
   </AuthContext.Provider>;
 }

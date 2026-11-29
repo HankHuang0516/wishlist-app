@@ -1,18 +1,19 @@
 import { StrictMode } from 'react';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { MemoryRouter, useLocation } from 'react-router-dom';
+import { Link, MemoryRouter, useLocation } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AuthProvider, useAuth } from './AuthContext';
 import { AUTH_SESSION_KEY, persistSession, readSession } from '../lib/authSession';
 import { getFullApiUrl } from '../config';
 import { api } from '../lib/marketplaceApi';
+import { authReturnTo } from '../lib/authReturnTo';
 const old = { id: 42, phoneNumber: 'synthetic-old', name: '舊合成買家' }, next = { id: 43, phoneNumber: 'synthetic-new', name: '新合成賣家' };
 const ok = (user: unknown = old) => ({ ok: true, status: 200, json: async () => user });
 const fetcher = vi.fn();
 function Probe() {
   const auth = useAuth(), route = useLocation();
   return <><p data-testid="identity">{auth.user ? `${auth.user.id}:${auth.user.name}:${auth.token}` : 'signed-out'}</p><p data-testid="route">{route.pathname + route.search}</p><p data-testid="route-key">{route.key}</p>
-    <button onClick={() => auth.login('new-fixture', next, '/settings')}>切換帳號</button><button onClick={auth.logout}>測試登出</button><button onClick={() => void auth.refreshUser()}>讀取帳號</button></>;
+    <button onClick={() => auth.login('new-fixture', next, '/settings')}>切換帳號</button><button onClick={auth.logout}>測試登出</button><button onClick={() => void auth.refreshUser()}>讀取帳號</button><Link to="/wishes">前往願望</Link></>;
 }
 const mount = (path = '/settings', strict = false) => {
   const tree = <MemoryRouter initialEntries={[path]}><AuthProvider><Probe /></AuthProvider></MemoryRouter>;
@@ -78,6 +79,46 @@ describe('real provider session restoration and isolation', () => {
         await waitFor(() => expect(screen.getByTestId('route')).toHaveTextContent('/login?next=%2Fdashboard'));
         expect(screen.getByTestId('identity')).toHaveTextContent('signed-out');
       });
+  });
+  describe.each([401, 404])('a stored sign-in the server answers with HTTP %i', status => {
+    const product = 'b13f50fb-f86c-4239-8606-6ce7c422519b';
+    it.each([
+      '/products/source/' + product, '/products/external/' + product, '/listings/' + product, '/shared-wishes/AbCdEfGhIjKlMnOpQrSt_-', '/explore?q=lamp', '/reset-password?token=synthetic', '/terms', '/no-such-page',
+    ])('leaves a visitor on %s, a page a visitor can read', async page => {
+        seed(); localStorage.setItem('pending-fixture', 'KEEP'); fetcher.mockResolvedValue(new Response('{}', { status })); mount(page);
+        await screen.findByText(/登入已失效，這一頁仍可繼續瀏覽/);
+        expect(screen.getByTestId('identity')).toHaveTextContent('signed-out'); expect(screen.getByTestId('route').textContent).toBe(page);
+        expect(readSession(localStorage, getFullApiUrl())).toBeNull(); expect(localStorage.getItem('pending-fixture')).toBe('KEEP');
+        // Signing in again is offered from where the visitor is, and returns there when the page is one sign-in returns to.
+        expect(screen.getByRole('link', { name: '重新登入' })).toHaveAttribute('href', '/login?next=' + encodeURIComponent(authReturnTo(page)));
+      });
+    it.each([
+      '/', '/dashboard', '/wishes', '/wishlists/7', '/users/7/wishlists', '/users/7/storefront', '/explore?source=' + product,
+    ])('still sends %s, a page about the account, to sign-in and back', async page => {
+        seed(); fetcher.mockResolvedValue(new Response('{}', { status })); mount(page);
+        await waitFor(() => expect(screen.getByTestId('route').textContent).toBe('/login?next=' + encodeURIComponent(authReturnTo(page))));
+        expect(screen.getByTestId('identity')).toHaveTextContent('signed-out'); expect(screen.getByText(/登入已失效，請重新登入後繼續/)).toBeInTheDocument();
+        expect(screen.queryByRole('link', { name: '重新登入' })).not.toBeInTheDocument();
+      });
+  });
+  it('finds an ended sign-in in a browser without AbortSignal.any or AbortSignal.timeout', async () => {
+    vi.stubGlobal('AbortSignal', class {});
+    seed(); fetcher.mockResolvedValue(new Response('{}', { status: 401 })); mount('/products/source/b13f50fb-f86c-4239-8606-6ce7c422519b');
+    await screen.findByText(/登入已失效，這一頁仍可繼續瀏覽/); expect(screen.getByTestId('identity')).toHaveTextContent('signed-out');
+  });
+  it('stops saying the page can still be read once the visitor moves on to a page about the account', async () => {
+    seed(); fetcher.mockResolvedValue(new Response('{}', { status: 401 })); mount('/products/source/b13f50fb-f86c-4239-8606-6ce7c422519b');
+    await screen.findByText(/登入已失效，這一頁仍可繼續瀏覽/); fireEvent.click(screen.getByRole('link', { name: '前往願望' }));
+    await screen.findByText(/登入已失效，請重新登入後繼續/); expect(screen.queryByText(/這一頁仍可繼續瀏覽/)).not.toBeInTheDocument(); expect(screen.queryByRole('link', { name: '重新登入' })).not.toBeInTheDocument();
+  });
+  it('says in English that the page can still be read', async () => {
+    seed(); localStorage.setItem('user-locale', 'en-US'); fetcher.mockResolvedValue(new Response('{}', { status: 401 })); mount('/listings/b13f50fb-f86c-4239-8606-6ce7c422519b');
+    await screen.findByText(/You can keep reading this page/); expect(screen.getByRole('link', { name: 'Sign in again' })).toBeInTheDocument();
+  });
+  it('keeps an explicit sign-out going to the sign-in page from any page', async () => {
+    seed(); mount('/products/source/b13f50fb-f86c-4239-8606-6ce7c422519b'); await waitFor(() => expect(fetcher).toHaveBeenCalled());
+    fireEvent.click(screen.getByRole('button', { name: '測試登出' }));
+    await waitFor(() => expect(screen.getByTestId('route').textContent).toBe('/login')); expect(screen.getByTestId('identity')).toHaveTextContent('signed-out');
   });
   it('treats network/server failure as unverified, not as logout or a successful update', async () => {
     seed(); fetcher.mockRejectedValue(new Error('offline')); mount(); await screen.findByText(/目前顯示上次確認內容/); expect(screen.getByTestId('identity')).toHaveTextContent('42:舊合成買家:old-fixture');

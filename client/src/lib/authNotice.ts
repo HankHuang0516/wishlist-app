@@ -5,6 +5,8 @@ const notices = {
   logoutIncomplete: ['此頁已登出，但部分舊登入資料未能清除。請清除網站登入資料後再重新登入。', 'This page is signed out, but some older sign-in data could not be removed. Clear the website sign-in data before signing in again.'],
   logoutUnverified: ['此頁已登出，但無法確認瀏覽器登入資料已清除。請清除網站登入資料後再重新登入。', 'This page is signed out, but removal of browser sign-in data could not be verified. Clear the website sign-in data before signing in again.'],
   expired: ['登入已失效，請重新登入後繼續；原待確認操作沒有被刪除。', 'Your session has expired. Sign in again to continue; the original pending operations have been kept.'],
+  expiredHere: ['登入已失效，這一頁仍可繼續瀏覽；要使用帳號功能請重新登入。原待確認操作沒有被刪除。', 'Your session has expired. You can keep reading this page; sign in again to use your account. The original pending operations have been kept.'],
+  signInAgain: ['重新登入', 'Sign in again'],
   loginSaveFailed: ['無法安全保存登入資料，請檢查瀏覽器網站儲存設定後重試。', 'Sign-in data could not be saved safely. Check browser website storage settings and try again.'],
   loginCleanupFailed: ['已登入，但部分舊登入資料未能清除；目前使用新帳號的獨立登入紀錄。', 'You are signed in using the new account’s separate session, but some older sign-in data could not be removed.'],
   profileSaveFailed: ['已取得最新帳號資料，但無法完整保存至瀏覽器；重新開啟後請再次核對。', 'The latest account data was received but could not be fully saved in this browser. Recheck it after reopening.'],
@@ -16,7 +18,7 @@ const notices = {
   recheck: ['重新核對帳號', 'Recheck account'],
 } as const;
 
-export type AuthNotice = Exclude<keyof typeof notices, 'recheck' | 'loginSaveFailed'> | '';
+export type AuthNotice = Exclude<keyof typeof notices, 'recheck' | 'signInAgain' | 'loginSaveFailed'> | '';
 export function authNotice(key: keyof typeof notices): string {
   return notices[key][getDisplayLocale().startsWith('zh') ? 0 : 1];
 }

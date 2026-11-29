@@ -1,0 +1,44 @@
+import { cleanup, render, screen } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { MemoryRouter } from 'react-router-dom';
+import { AuthContext } from '../context/AuthContext';
+import ProductInterest, { ProductInterestProvider } from './ProductInterest';
+
+/* The counts under a product are public. A browser that holds a sign-in asks for them with it, to learn the
+ * account's own like as well; when the server no longer accepts that sign-in, the counts are still there to be read.
+ */
+const id = 'ab427730-60af-40c4-b568-37170d93e605', key = 'source:' + id;
+const member = { token: 'fixture', user: { id: 42, phoneNumber: 'synthetic' }, isAuthenticated: true, login: vi.fn(), logout: vi.fn(), refreshUser: vi.fn() };
+const counts = { capturedAt: '2026-11-10T00:00:00Z', windowDays: 7, items: [{ productKey: key, canLike: true, likedCount: 3, inquiringCount: 2, inquiryKind: 'PROXY', own: null }] };
+const json = (value: unknown, status = 200) => new Response(JSON.stringify(value), { status, headers: { 'Content-Type': 'application/json' } });
+
+let asked: { path: string; signedIn: boolean }[], accepted: boolean;
+beforeEach(() => {
+  localStorage.clear(); localStorage.setItem('user-locale', 'zh-TW'); asked = [];
+  vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+    const url = new URL(String(input), window.location.origin), signedIn = new Headers(init?.headers).has('Authorization');
+    if (!url.pathname.endsWith('/product-interest')) return json({ errorCode: 'NOT_FOUND' }, 404);
+    asked.push({ path: url.pathname.replace(/^.*\/api(?=\/)/, '') + url.search, signedIn });
+    return signedIn && !accepted ? json({ error: 'Invalid token', errorCode: 'INVALID_TOKEN' }, 401) : json(counts);
+  });
+});
+afterEach(() => { cleanup(); localStorage.clear(); vi.restoreAllMocks(); });
+
+const show = () => render(<MemoryRouter><AuthContext.Provider value={member}><ProductInterestProvider>
+  <ProductInterest kind="source" id={id} readOnly />
+</ProductInterestProvider></AuthContext.Provider></MemoryRouter>);
+const read = '/product-interest?keys=' + encodeURIComponent(key);
+
+describe('the interest counts of a product, in a browser that holds a sign-in', () => {
+  it('are asked for once, with the sign-in, while the server accepts it', async () => {
+    accepted = true; show();
+    expect(await screen.findByText('2 人代問中')).toBeInTheDocument(); expect(screen.getByText('3 人喜歡')).toBeInTheDocument();
+    expect(asked).toEqual([{ path: read, signedIn: true }]);
+  });
+
+  it('are read as a visitor reads them once the server no longer accepts the sign-in', async () => {
+    accepted = false; show();
+    expect(await screen.findByText('2 人代問中')).toBeInTheDocument(); expect(screen.getByText('3 人喜歡')).toBeInTheDocument();
+    expect(asked).toEqual([{ path: read, signedIn: true }, { path: read, signedIn: false }]);
+  });
+});

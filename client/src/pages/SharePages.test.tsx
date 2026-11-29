@@ -69,6 +69,15 @@ describe('the page a shared public-source product opens', () => {
     // The result is said once, beside the button, not also in a second box under the page.
     expect(screen.getAllByText(/已加入願望清單。/)).toHaveLength(1);
   });
+  it('still shows the product when the browser holds a sign-in the server no longer accepts', async () => {
+    // Every read that carries the ended sign-in is refused; the product itself is public.
+    api.mockRejectedValue(new ApiFailure('Invalid token', 401, 'INVALID_TOKEN')); publicApi.mockResolvedValue(page);
+    render(view('/products/source/' + id, owner));
+    expect(await screen.findByRole('heading', { name: 'BenQ 合成螢幕' })).toBeInTheDocument();
+    expect(api).toHaveBeenCalledWith('fixture', '/discovery/products/source/' + id, expect.anything());
+    expect(publicApi).toHaveBeenCalledWith('/discovery/products/source/' + id, expect.anything());
+    expect(screen.queryByRole('heading', { name: '暫時無法載入商品' })).not.toBeInTheDocument();
+  });
   it('says so when the product is no longer public or cannot be read, and sends a listing to its own page', async () => {
     publicApi.mockRejectedValue(new ApiFailure('synthetic', 404, 'DISCOVERY_PRODUCT_UNAVAILABLE'));
     const first = render(view('/products/source/' + id));

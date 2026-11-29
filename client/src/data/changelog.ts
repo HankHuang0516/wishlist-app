@@ -12,6 +12,7 @@ export interface ChangelogEntry {
 }
 
 export const changelogData: ChangelogEntry[] = [
+ {version:'2.0.859',date:'2026-11-29',title:'登入過期時仍可查看分享的商品',type:'Frontend',items:[{type:'Fix',content:'瀏覽器裡留著已過期的登入紀錄時（例如 Threads、LINE 等 App 的內建瀏覽器，或很久沒開的瀏覽器），打開別人分享的商品、刊登或願望連結不再被帶到登入頁，會直接顯示分享內容，並提示可以重新登入。'},{type:'Fix',content:'探索、服務條款、重設密碼等不需要帳號的頁面，登入過期時同樣留在原頁；需要帳號的頁面維持先登入、登入後回到原頁。'}]},
  {version:'2.0.858',date:'2026-11-27',title:'舊版探索商品詳情可直接分享',type:'Frontend',items:[{type:'Fix',content:'從舊版探索地圖開啟商品詳情後，可直接分享商品與公開連結。'}]},
  {version:'2.0.857',date:'2026-11-27',title:'修正分享連結的瀏覽器相容性',type:'Frontend',items:[{type:'Fix',content:'從通訊軟體或較舊的瀏覽器開啟公開商品或願望分享連結時，可以直接查看分享內容。'}]},
  {version:'2.0.856',date:'2026-11-19',title:'商品可加入願望清單與分享；願望分享附上連結',type:'Fullstack',items:[{type:'New',content:'每一種商品的詳情（站內刊登、公開來源、合作來源）都有「加入願望清單」與「分享商品」；分享內容是一行文字加上商品頁網址，公開來源與合作來源商品也有自己的商品頁，不必登入就能打開。'},{type:'New',content:'「我的願望」的每個願望可以「分享這個願望」：先看到將送出的文字與連結，再開啟分享選單或複製。收到的人不必登入就能打開連結，只會看到願望的名稱與預算，照片、備註與參考連結不會分享。'},{type:'Enhancement',content:'商品與願望的分享文字在網頁與 APP 相同；分享連結貼到 LINE 等通訊軟體時會顯示商品名稱、價格與照片，或願望名稱與預算。'},{type:'Fix',content:'未登入打開別人分享的願望清單連結時，登入後會回到那份清單。'}]},

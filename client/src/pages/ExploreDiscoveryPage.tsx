@@ -6,7 +6,8 @@ import {useEffect,useRef,useState,lazy,Suspense} from 'react';
 import {Link,useSearchParams} from 'react-router-dom';
 import {Search,SlidersHorizontal,MapPin,LayoutGrid,List,ChevronDown,ArrowUpRight,X,Sparkles} from 'lucide-react';
 import {useAuth} from '../context/AuthContext';
-import {publicApi,api,ApiFailure} from '../lib/marketplaceApi';
+import {api,ApiFailure} from '../lib/marketplaceApi';
+import {publicReadAs} from '../lib/publicRead';
 import {marketplaceOrigin} from '../lib/marketplaceUrl';
 import {defaultDiscovery,readDiscovery,discoverySearch,discoveryRequest,parseDiscovery,isRetailSort,type DiscoveryPage,type DiscoveryProduct,type DiscoveryFilters,type DiscoveryCategory} from '../lib/discovery';
 import ProductWishButton,{ProductWishProvider} from '../components/ProductWishButton';
@@ -43,13 +44,13 @@ function DiscoverySession(){
   useEffect(()=>{
     const c=new AbortController();readAbort.current?.abort();moreAbort.current?.abort();readAbort.current=c;moreGate.current=false;setMoreBusy(false);setCpBusy(false);setBusy(true);setError('');
     if(filters.feed==='for-you'&&!token){setBusy(false);setResult(null);return()=>c.abort();}
-    const request=readDiscoveryRange(async cursor=>parseDiscovery(await(token?api<unknown>(token,discoveryRequest(filters,cursor,mapScope),{signal:c.signal}):publicApi<unknown>(discoveryRequest(filters,cursor,mapScope),{signal:c.signal})),filters.mode==='map'),loadedRange.current.count,()=>c.signal.aborted||activeQuery.current!==queryKey);
+    const request=readDiscoveryRange(async cursor=>parseDiscovery(await publicReadAs<unknown>(token,discoveryRequest(filters,cursor,mapScope),{signal:c.signal}),filters.mode==='map'),loadedRange.current.count,()=>c.signal.aborted||activeQuery.current!==queryKey);
     void request.then(data=>{if(!c.signal.aborted&&activeQuery.current===queryKey){loadedRange.current.count=Math.max(loadedRange.current.count,data.items.length);setResult({key:queryKey,page:data});}}).catch((e)=>{if(!c.signal.aborted&&activeQuery.current===queryKey){const limited=e instanceof ApiFailure&&e.status===429;setRetryAt(limited?Date.now()+(e.retryAfterMs||60000):0);setClock(Date.now());setError(limited?say('目前瀏覽較頻繁，請稍候再讀取，搜尋條件會保留。','Please wait before reading again. Your filters are preserved.'):say('暫時無法讀取商品。請重新讀取，搜尋條件會保留。','Products could not be read. Retry with your filters preserved.'));}}).finally(()=>{if(!c.signal.aborted&&activeQuery.current===queryKey)setBusy(false);});
     return()=>{c.abort();moreAbort.current?.abort();};
   },[queryKey,refresh]);
   async function more(){
     if(!page?.nextCursor||moreGate.current||retryAt>Date.now())return;moreGate.current=true;setMoreBusy(true);setError('');const c=new AbortController();moreAbort.current=c;const key=queryKey;
-    try{const raw=await (token?api<unknown>(token,discoveryRequest(filters,page.nextCursor,mapScope),{signal:c.signal}):publicApi<unknown>(discoveryRequest(filters,page.nextCursor,mapScope),{signal:c.signal}));const data=parseDiscovery(raw,filters.mode==='map');if(c.signal.aborted||activeQuery.current!==key)return;if(data.snapshot!==page.snapshot||filters.mode==='map'&&(data.nextCursor===page.nextCursor||data.items.some(p=>page.items.some(old=>old.key===p.key))))throw Error();loadedRange.current.count=page.items.length+data.items.length;setResult({key,page:{...data,items:[...page.items,...data.items.filter(p=>!page.items.some(old=>old.key===p.key))]}});}
+    try{const raw=await publicReadAs<unknown>(token,discoveryRequest(filters,page.nextCursor,mapScope),{signal:c.signal});const data=parseDiscovery(raw,filters.mode==='map');if(c.signal.aborted||activeQuery.current!==key)return;if(data.snapshot!==page.snapshot||filters.mode==='map'&&(data.nextCursor===page.nextCursor||data.items.some(p=>page.items.some(old=>old.key===p.key))))throw Error();loadedRange.current.count=page.items.length+data.items.length;setResult({key,page:{...data,items:[...page.items,...data.items.filter(p=>!page.items.some(old=>old.key===p.key))]}});}
     catch(e){if(!c.signal.aborted&&activeQuery.current===key){if(e instanceof ApiFailure&&e.status===429){setRetryAt(Date.now()+(e.retryAfterMs||60000));setClock(Date.now());}setError(e instanceof ApiFailure&&e.code==='DISCOVERY_RESULTS_CHANGED'?say('商品資料已有更新，請重新讀取以取得一致的結果。','Products changed. Refresh to read consistent results.'):say('下一頁尚未讀取，已載入的商品仍保留。','The next page could not be read. Loaded products are preserved.'));}}
     finally{if(activeQuery.current===key){moreGate.current=false;setMoreBusy(false);}}
   }
@@ -75,7 +76,7 @@ function DiscoverySession(){
     if(!cpWanted||cpFromPage||cpFacets?.scope===cpScope)return;
     const c=new AbortController(),scope=cpScope,timer=window.setTimeout(()=>{
       const path=discoveryRequest({...defaultDiscovery,q:draft.q,source:draft.source,condition:draft.condition,county:draft.county,min:draft.min,max:draft.max,feed:'cp',sort:'cp'})+'&limit=1';
-      void (token?api<unknown>(token,path,{signal:c.signal}):publicApi<unknown>(path,{signal:c.signal})).then(raw=>{if(!c.signal.aborted)setCpFacets({scope,categories:parseDiscovery(raw).categories});}).catch(()=>{/* Without the counts the drawer reads as before. */});
+      void publicReadAs<unknown>(token,path,{signal:c.signal}).then(raw=>{if(!c.signal.aborted)setCpFacets({scope,categories:parseDiscovery(raw).categories});}).catch(()=>{/* Without the counts the drawer reads as before. */});
     },300);
     return()=>{window.clearTimeout(timer);c.abort();};
   },[cpWanted,cpFromPage,cpScope]);

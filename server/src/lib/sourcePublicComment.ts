@@ -20,6 +20,9 @@ export function publicCommentRoute(route: any, sourceUrl: string): boolean {
 }
 export const activePublicCommentRoute = (route: any, sourceUrl: string) => publicCommentRoute(route, sourceUrl);
 const MAX_BUYER_TEXT = 300;
+// Stricter than the listing check, because this text is published under our page: phone numbers written with dashes,
+// spaces or dots (mobile and landline), LINE handles and any link.
+const PUBLIC_CONTACT = [/(?:^|\D)0\d(?:[-\s.]?\d){7,9}(?:\D|$)/, /\+886/, /https?:\/\/|www\.|line\.me|lin\.ee/i, /\bLINE\b\s*(?:ID)?\s*[:：@]|加賴|賴\s*[:：]|@[A-Za-z0-9._-]{3,}/i];
 const oneLine = (value: string) => value.replace(/[\u0000-\u001f\u007f]/g, ' ').replace(/\s+/g, ' ').trim();
 // The buyer's words go out unchanged, on one line (a line break would send the comment early) and with their corner
 // brackets swapped so the quote around them stays readable. Text that holds a phone number, an e-mail address, a LINE ID
@@ -27,7 +30,7 @@ const oneLine = (value: string) => value.replace(/[\u0000-\u001f\u007f]/g, ' ').
 export function publishableQuestions(questions: unknown): string[] | null {
  if (!Array.isArray(questions) || !questions.length) return null;
  const lines = questions.map(q => typeof q === 'string' ? oneLine(q).replace(/「/g, '『').replace(/」/g, '』') : '');
- if (lines.some(q => !q || privateContactField({ title: q }) || /https?:\/\/|www\.|line\.me|lin\.ee/i.test(q)) || lines.join('').length > MAX_BUYER_TEXT) return null;
+ if (lines.some(q => !q || privateContactField({ title: q }) || PUBLIC_CONTACT.some(re => re.test(q))) || lines.join('').length > MAX_BUYER_TEXT) return null;
  return lines;
 }
 export function publicCommentText(title: unknown, questions?: unknown) {

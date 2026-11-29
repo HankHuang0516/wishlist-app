@@ -27,11 +27,12 @@ test("the buyer's question goes out as written, after our item name, and never t
 });
 test('a question holding contact details or a link, or too long, is not published: the comment asks without it',()=>{
  const fixed='您好，請問「樹屋」目前仍在售嗎？售價及取貨方式為何？謝謝。';
- for(const q of [['我電話0912345678'],['寫信到 a.b@example.com'],['LINE ID: abc123'],['看這裡 https://example.com/x'],['加我 line.me/ti/p/abc'],['還在嗎','www.example.com'],['字'.repeat(301)],[''],[]]){
+ for(const q of [['我電話0912345678'],['我電話0912-345-678'],['打 0912 345 678'],['市話02-2345-6789'],['+886 912345678'],['LINE: abc123'],['加賴 abc123'],['@my_handle'],['寫信到 a.b@example.com'],['LINE ID: abc123'],['看這裡 https://example.com/x'],['加我 line.me/ti/p/abc'],['還在嗎','www.example.com'],['字'.repeat(301)],[''],[]]){
   const p=publicCommentPayload(route,url,'樹屋',q);expect(p.text).toBe(fixed);expect(p.buyerTextIncluded).toBe(false);
  }
  expect(publicCommentPayload(route,url,'樹屋').text).toBe(fixed);
  expect(publishableQuestions(['字'.repeat(300)])).toHaveLength(1);
+ expect(publishableQuestions(['可以 1000 元嗎','型號 KJ-MNR901 有保固嗎','12/05 下午 3 點可以面交嗎','0930 在淡水可以嗎'])).toHaveLength(4);
 });
 test('profile, query, userinfo, port, non-HTTPS and other post routes are refused',()=>{
  for(const u of ['https://www.facebook.com/person',url+'?id=1',url+'#id','https://evil.example/groups/123/posts/456','http://www.facebook.com/groups/123/posts/456','https://user@www.facebook.com/groups/123/posts/456','https://www.facebook.com:444/groups/123/posts/456'])expect(publicCommentRoute({...route,publicRouteUrl:u},u)).toBe(false);

@@ -1,20 +1,41 @@
-// Public comments never contain buyer-provided text or account details.
+import { privateContactField } from './listingPolicy';
+// Public comments carry the item name and, when it is safe to publish, the buyer's own question as they wrote it.
+// They never carry the buyer's name, account or contact details.
 export const WISHLIST_PAGE_ID = '61595150241978';
+export const WISHLIST_PAGE_NAME = 'Wishlist.AI';
 export const RELAY_PAGE_ID = '100053445261716';
 export const RELAY_PAGE_NAME = '兩隻小豬';
-export const relayIdentity = () => ({ actingPageId: RELAY_PAGE_ID, actingPageName: RELAY_PAGE_NAME, profileUrl: 'https://www.facebook.com/twopiggyhavefun/', channel: 'FACEBOOK_UI', routeKind: 'PUBLIC_COMMENT', requiresNormalUiAndReadback: true });
-// Recognize the former identity only to retain already recorded route/receipt history.
+// Hank 2026-11-30: ask as Wishlist.AI first; only when Wishlist.AI cannot comment on a post, ask as 兩隻小豬.
+const PAGES = [
+ { actingPageId: WISHLIST_PAGE_ID, actingPageName: WISHLIST_PAGE_NAME, profileUrl: 'https://www.facebook.com/profile.php?id=' + WISHLIST_PAGE_ID },
+ { actingPageId: RELAY_PAGE_ID, actingPageName: RELAY_PAGE_NAME, profileUrl: 'https://www.facebook.com/twopiggyhavefun/' },
+];
+const common = { channel: 'FACEBOOK_UI', routeKind: 'PUBLIC_COMMENT', requiresNormalUiAndReadback: true } as const;
+export const pageIdentity = (actingPageId: unknown) => { const page = PAGES.find(p => p.actingPageId === actingPageId); return page ? { ...page, ...common } : null; };
+// The top-level fields stay those of 兩隻小豬 so a relay tool from before 2026-11-30 still reads the identity it checks.
+export const relayIdentity = () => ({ ...pageIdentity(RELAY_PAGE_ID)!, identities: PAGES.map(p => pageIdentity(p.actingPageId)!), preferredPageId: WISHLIST_PAGE_ID, fallbackPageId: RELAY_PAGE_ID });
 export function publicCommentRoute(route: any, sourceUrl: string): boolean {
- if (route?.routeKind !== 'PUBLIC_COMMENT' || route.channel !== 'FACEBOOK_UI' || ![RELAY_PAGE_ID, WISHLIST_PAGE_ID].includes(route.actingPageId) || route.publicRouteUrl !== sourceUrl) return false;
+ if (route?.routeKind !== 'PUBLIC_COMMENT' || route.channel !== 'FACEBOOK_UI' || !pageIdentity(route.actingPageId) || route.publicRouteUrl !== sourceUrl) return false;
  try { const u=new URL(sourceUrl); return u.protocol==='https:' && !u.username && !u.password && !u.port && u.hostname==='www.facebook.com' && !u.search && !u.hash && /^\/groups\/\d+\/posts\/\d+\/?$/.test(u.pathname); } catch { return false; }
 }
-export const activePublicCommentRoute = (route: any, sourceUrl: string) => publicCommentRoute(route, sourceUrl) && route.actingPageId === RELAY_PAGE_ID;
-// The item name is our own reviewed title (never buyer text), so a multi-item post knows which item is asked about.
-export function publicCommentText(title: unknown) {
- const name = typeof title === 'string' ? title.replace(/^來源線索：/, '').replace(/[\u0000-\u001f\u007f「」]/g, '').trim().slice(0, 80) : '';
- return '您好，請問' + (name ? '「' + name + '」' : '這件商品') + '目前仍在售嗎？售價及取貨方式為何？謝謝。';
+export const activePublicCommentRoute = (route: any, sourceUrl: string) => publicCommentRoute(route, sourceUrl);
+const MAX_BUYER_TEXT = 300;
+const oneLine = (value: string) => value.replace(/[\u0000-\u001f\u007f]/g, ' ').replace(/\s+/g, ' ').trim();
+// The buyer's words go out unchanged, on one line (a line break would send the comment early) and with their corner
+// brackets swapped so the quote around them stays readable. Text that holds a phone number, an e-mail address, a LINE ID
+// or a link is never published: the comment then asks without it.
+export function publishableQuestions(questions: unknown): string[] | null {
+ if (!Array.isArray(questions) || !questions.length) return null;
+ const lines = questions.map(q => typeof q === 'string' ? oneLine(q).replace(/「/g, '『').replace(/」/g, '』') : '');
+ if (lines.some(q => !q || privateContactField({ title: q }) || /https?:\/\/|www\.|line\.me|lin\.ee/i.test(q)) || lines.join('').length > MAX_BUYER_TEXT) return null;
+ return lines;
 }
-export function publicCommentPayload(route: any, sourceUrl: string, title?: unknown) {
+export function publicCommentText(title: unknown, questions?: unknown) {
+ const name = typeof title === 'string' ? title.replace(/^來源線索：/, '').replace(/[\u0000-\u001f\u007f「」]/g, '').trim().slice(0, 80) : '';
+ const item = name ? '「' + name + '」' : '這件商品', asked = publishableQuestions(questions);
+ return asked ? '您好，請問' + item + '還在嗎？有買家想問：' + asked.map(q => '「' + q + '」').join('') + '謝謝。' : '您好，請問' + item + '目前仍在售嗎？售價及取貨方式為何？謝謝。';
+}
+export function publicCommentPayload(route: any, sourceUrl: string, title?: unknown, questions?: unknown) {
  if (!activePublicCommentRoute(route,sourceUrl)) throw new Error('BOUND_ACTIVE_PUBLIC_COMMENT_ROUTE_REQUIRED');
- return {...relayIdentity(),postUrl:sourceUrl,text:publicCommentText(title),buyerTextIncluded:false};
+ return {...pageIdentity(route.actingPageId)!,postUrl:sourceUrl,text:publicCommentText(title,questions),buyerTextIncluded:!!publishableQuestions(questions)};
 }

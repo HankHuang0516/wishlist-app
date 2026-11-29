@@ -12,6 +12,7 @@ export interface ChangelogEntry {
 }
 
 export const changelogData: ChangelogEntry[] = [
+ {version:'2.0.860',date:'2026-11-30',title:'代問留言附上買家原文',type:'Fullstack',items:[{type:'Enhancement',content:'代問改由 Wishlist.AI 粉絲專頁在原貼文留言，附上買家寫的問題原文，賣家能直接回答；Wishlist.AI 無法留言的貼文改由合作專頁代問。'},{type:'Enhancement',content:'問題含電話、Email、LINE 或連結時不會公開原文，只詢問是否仍在售、售價及取貨方式。聊聊開頭的說明已加註留言會公開。'}]},
  {version:'2.0.859',date:'2026-11-29',title:'登入過期時仍可查看分享的商品',type:'Frontend',items:[{type:'Fix',content:'瀏覽器裡留著已過期的登入紀錄時（例如 Threads、LINE 等 App 的內建瀏覽器，或很久沒開的瀏覽器），打開別人分享的商品、刊登或願望連結不再被帶到登入頁，會直接顯示分享內容，並提示可以重新登入。'},{type:'Fix',content:'探索、服務條款、重設密碼等不需要帳號的頁面，登入過期時同樣留在原頁；需要帳號的頁面維持先登入、登入後回到原頁。'}]},
  {version:'2.0.858',date:'2026-11-27',title:'舊版探索商品詳情可直接分享',type:'Frontend',items:[{type:'Fix',content:'從舊版探索地圖開啟商品詳情後，可直接分享商品與公開連結。'}]},
  {version:'2.0.857',date:'2026-11-27',title:'修正分享連結的瀏覽器相容性',type:'Frontend',items:[{type:'Fix',content:'從通訊軟體或較舊的瀏覽器開啟公開商品或願望分享連結時，可以直接查看分享內容。'}]},

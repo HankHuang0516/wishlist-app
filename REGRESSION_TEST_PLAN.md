@@ -50,6 +50,15 @@ Verify that the chat summary and open dialog agree immediately after confirm/can
 - 分享這個願望 (the APP's 願望 tab and the web's 我的願望): the owner first sees the exact text and address, then shares or copies. The address is `/shared-wishes/<token>`; only the server makes the token and only the owner is given it. Opened without an account it shows the wish's name and budget and nothing else: never the photo, notes, links, the list or the owner. Editing the wish shows there; deleting the wish ends the address; a made-up address reads as a wish that is gone.
 - Check the link previews (the first HTML of `/products/:kind/:id` and `/shared-wishes/<token>`), and that analytics receives only `/products/item` and `/shared-wishes/item`.
 
+### Buyer questions relayed as written, Wishlist.AI first — Web 2.0.860
+
+- The relay comment quotes the buyer's question unchanged after our item name: `您好，請問「<item>」還在嗎？有買家想問：「<question>」謝謝。` Several questions in one round are each quoted. Line breaks become spaces (a line break would send the comment early) and the buyer's 「」 become 『』. The buyer's name, account and contact details never appear.
+- A question holding a phone number, e-mail address, LINE ID or link, or longer than 300 characters altogether, is not published: the comment falls back to `您好，請問「<item>」目前仍在售嗎？售價及取貨方式為何？謝謝。` and the payload says `buyerTextIncluded:false`. (The buyer chat already refuses phone, e-mail and LINE ID at ask time.)
+- `GET /api/source-lead-admin/relay-identity` lists Wishlist.AI (preferred) and 兩隻小豬 (fallback); its top-level fields are still 兩隻小豬's so a relay tool from before 2.0.860 keeps working. A route may be bound to either page; any other identity is refused.
+- A Wishlist.AI comment that Facebook rejects, or that the group holds for review, is recorded with `transfer-issue` and sends the same round back to WAITING_ROUTE once; preparing it again as Wishlist.AI is refused (`FALLBACK_IDENTITY_REQUIRED`) until the route is bound to 兩隻小豬, and the comment text stays the same. A rejection of 兩隻小豬 stops further sends as before, and "held for review" is not accepted for 兩隻小豬.
+- The admin inquiry list carries `buyerTest` (QA accounts: reserved test e-mail domains, QA or 測試 or test in the name) and never the buyer's name, e-mail or phone.
+- The buyer chat's opening note (web and APP) says the question is posted publicly on the original post, quoted as written, without account details, and asks for no phone, LINE or link.
+
 ### A shared link opened in a browser whose sign-in has ended — Web 2.0.859
 
 - "Not signed in" is two visitors, and both must be checked: a browser that has never signed in, and a browser still holding a sign-in the server stopped honouring (a sign-in lasts seven days; the browser inside a chat application — Threads, LINE, Messenger — keeps its own, and is where a shared link is usually tapped). Plant the second with a stored session whose token the server answers 401 to; `QA/guest-product-page-20261129/tools/browser-check.cjs` does both against the published site or a local build.

@@ -12,7 +12,7 @@ import {isCountyIllustration} from '../lib/sourceCountyIllustration';
 import {isContactLocation} from '../lib/sourceContactLocation';
 import { warmThumbnails } from '../lib/mediaWarm';
 import { photoCacheControl } from '../lib/mediaCachePolicy';
-import {activePublicCommentRoute,publicCommentRoute,publicCommentPayload,relayIdentity} from '../lib/sourcePublicComment';
+import {activePublicCommentRoute,publicCommentRoute,publicCommentPayload,relayIdentity,WISHLIST_PAGE_ID,RELAY_PAGE_ID} from '../lib/sourcePublicComment';
 import { privateContactField } from '../lib/listingPolicy';
 import { sourceLeadMedia, sourceLeadMediaDTO } from '../lib/sourceLeadMedia';
 import { ListingFlickrStorage } from '../lib/listingFlickrStorage';
@@ -37,6 +37,9 @@ const fail = (res: Response, e: unknown) => {
 };
 // Preserve seller identity across renewed route checks without rewriting the original send receipt.
 const sellerBindingHash=(value:unknown)=>{const r=object(value);return digest(Object.fromEntries(['leadId','contentHash','sourceUrl','channel','publicRouteUrl','identityEvidenceRef'].map(k=>[k,r[k]])));};
+// A buyer account the relay schedule must not ask for on its own: our QA accounts (reserved test e-mail domains, QA or test names).
+const testBuyer=(b:{email?:string|null,name?:string|null}|null|undefined)=>!!b&&(/@(?:[^@]+\.)?(?:invalid|test|example|localhost)$|@example\.(?:com|org|net)$/i.test(b.email??'')||/\bQA\b|測試|test/i.test(b.name??''));
+const commentQuestions=(qs:any[])=>qs.map((q:any)=>q.text);
 const dto = (r: any, l: any, presentation = false, progress = false) => ({ ...(progress && r.delivery?.transferIssue?.code === 'FACEBOOK_COMMENT_REJECTED' ? { transferIssue: { code: 'FACEBOOK_COMMENT_REJECTED', checkedAt: r.delivery.transferIssue.checkedAt, originalPostUrl: l.canonicalUrl } } : {}), id: r.id, leadId: r.leadId, state: r.state, available: enabled() && leadCurrent(l) && r.leadContentHash === l.contentHash, events: (r.events as LeadEvent[]).filter(e => presentation || e.action !== 'SELLER_REPLY').map(({ requestId, action, text, at, reservationId }) => ({ requestId, action, text, at, ...(presentation&&reservationId?{reservationId}:{}) })), transferHash: digest(transferSnapshot(l, r.events as LeadEvent[])), routeVerified: routeCurrent(l), delivered: !!r.delivery?.receipt, delivery: r.delivery?.receipt ? { at: r.delivery.receipt.sentAt, channel: r.delivery.receipt.channel, verification: 'MANUAL_UI_RECEIPT' } : null, checkoutEnabled: false, orderCreated: false, notice: 'Agent 只協助收件；未核原賣家路由前不發送，不代表在售或成交。' });
 export function createSourceLeadAdmin(getCredential: () => unknown = () => process.env.ADMIN_API_KEY) {
     const router = Router();
@@ -142,8 +145,8 @@ export function createSourceLeadAdmin(getCredential: () => unknown = () => proce
     router.get('/inquiries', async (req, res) => { try {
         if (Object.keys(req.query).some(k => !['cursor'].includes(k)) || (req.query.cursor && !isListingId(req.query.cursor)))
             throw new LeadError('INVALID_CURSOR');
-        const rows = await prisma.sourceLeadInquiry.findMany({ include:{lead:true}, orderBy: { id: 'asc' }, take: 26, ...(req.query.cursor ? { cursor: { id: String(req.query.cursor) }, skip: 1 } : {}) });
-        return res.json({ items: rows.slice(0, 25).map(({lead,...room})=>({...room,source:{id:lead.id,archiveItemId:lead.archiveItemId,canonicalUrl:lead.canonicalUrl,title:lead.title,contactRouting:contactRoutingDTO(lead),contentHash:lead.contentHash,sellerRoute:lead.sellerRoute}})), nextCursor: rows.length > 25 ? rows[24].id : null });
+        const rows = await prisma.sourceLeadInquiry.findMany({ include:{lead:true,buyer:{select:{email:true,name:true}}}, orderBy: { id: 'asc' }, take: 26, ...(req.query.cursor ? { cursor: { id: String(req.query.cursor) }, skip: 1 } : {}) });
+        return res.json({ items: rows.slice(0, 25).map(({lead,buyer,...room})=>({...room,buyerTest:testBuyer(buyer),source:{id:lead.id,archiveItemId:lead.archiveItemId,canonicalUrl:lead.canonicalUrl,title:lead.title,contactRouting:contactRoutingDTO(lead),contentHash:lead.contentHash,sellerRoute:lead.sellerRoute}})), nextCursor: rows.length > 25 ? rows[24].id : null });
     }
     catch (e) {
         return fail(res, e);
@@ -163,17 +166,19 @@ export function createSourceLeadAdmin(getCredential: () => unknown = () => proce
                 if (!publicCommentRoute(r.lead.sellerRoute,r.lead.canonicalUrl) && transferSnapshot(r.lead,r.events as unknown as LeadEvent[]).questions.some(e=>privateContactField({title:e.text??''}))) throw new LeadError('PRIVATE_CONTACT_NOT_FORWARDED');
                 const snapshot = transferSnapshot(r.lead, r.events as unknown as LeadEvent[]), payloadHash = digest(snapshot), prior = r.delivery ? object(r.delivery) : null, outboundQuestions=pendingRoundQuestions(snapshot,r.delivery);
                 if(!outboundQuestions.length)throw new LeadError('NO_NEW_QUESTION_FOR_ROUND');
+                // After Wishlist.AI could not comment on this post, the round goes out as 兩隻小豬 only.
+                if (prior?.fallbackFrom && object(r.lead.sellerRoute).actingPageId === prior.fallbackFrom) throw new LeadError('FALLBACK_IDENTITY_REQUIRED');
                 if (prior?.reservation) {
                     if (prior.reservation?.id !== b.requestId || r.state !== 'TRANSFER_RESERVED')
                         throw new LeadError('TRANSFER_ALREADY_RESERVED_OR_CLOSED');
-                    return { reservation: prior.reservation, snapshot, outboundQuestions, route: r.lead.sellerRoute, ...(publicCommentRoute(r.lead.sellerRoute,r.lead.canonicalUrl)?{publicComment:publicCommentPayload(r.lead.sellerRoute,r.lead.canonicalUrl,r.lead.title)}:{}), outboundSent: false };
+                    return { reservation: prior.reservation, snapshot, outboundQuestions, route: r.lead.sellerRoute, ...(publicCommentRoute(r.lead.sellerRoute,r.lead.canonicalUrl)?{publicComment:publicCommentPayload(r.lead.sellerRoute,r.lead.canonicalUrl,r.lead.title,commentQuestions(outboundQuestions))}:{}), outboundSent: false };
                 }
                 if (r.state !== 'WAITING_ROUTE' || r.consentHash !== payloadHash || r.leadContentHash !== r.lead.contentHash || !leadCurrent(r.lead) || !routeCurrent(r.lead))
                     throw new LeadError('CURRENT_CONSENT_AND_ROUTE_REQUIRED');
                 if(deliveryHistory(prior).some(r=>r.reservation.id===b.requestId))throw new LeadError('OLD_ROUND_RESERVATION');
                 const reservation = { questionIds:outboundQuestions.map((q:any)=>q.requestId), roundNumber:deliveryHistory(prior).length+1, id: b.requestId, leadId: r.leadId, sourceUrl: r.lead.canonicalUrl, payloadHash, routeHash: digest(r.lead.sellerRoute), channel: object(r.lead.sellerRoute).channel, sellerBindingHash:sellerBindingHash(r.lead.sellerRoute), preparedAt: new Date().toISOString(), expiresAt: new Date(Date.now() + 120000).toISOString() };
                 await tx.sourceLeadInquiry.update({ where: { id: r.id }, data: { state: 'TRANSFER_RESERVED', delivery: { ...(prior??{}), reservation } } });
-                return { reservation, snapshot, outboundQuestions, route: r.lead.sellerRoute, ...(publicCommentRoute(r.lead.sellerRoute,r.lead.canonicalUrl)?{publicComment:publicCommentPayload(r.lead.sellerRoute,r.lead.canonicalUrl,r.lead.title)}:{}), outboundSent: false };
+                return { reservation, snapshot, outboundQuestions, route: r.lead.sellerRoute, ...(publicCommentRoute(r.lead.sellerRoute,r.lead.canonicalUrl)?{publicComment:publicCommentPayload(r.lead.sellerRoute,r.lead.canonicalUrl,r.lead.title,commentQuestions(outboundQuestions))}:{}), outboundSent: false };
             });
             return res.json(result);
         }
@@ -189,7 +194,8 @@ export function createSourceLeadAdmin(getCredential: () => unknown = () => proce
             if (object(r.lead.sellerRoute).routeKind === 'PUBLIC_COMMENT' && !activePublicCommentRoute(r.lead.sellerRoute,r.lead.canonicalUrl)) throw new LeadError('PUBLIC_COMMENT_IDENTITY_RECHECK_REQUIRED');
             if (r.state !== 'TRANSFER_RESERVED' || !v || Date.parse(v.expiresAt) <= Date.now() || !leadCurrent(r.lead) || !routeCurrent(r.lead) || r.consentHash !== v.payloadHash || r.consentHash !== digest(transferSnapshot(r.lead, r.events as unknown as LeadEvent[])) || v.routeHash !== digest(r.lead.sellerRoute))
                 throw new LeadError('TRANSFER_STOP_REQUIRED');
-            return res.json({ reservation: v, snapshot: transferSnapshot(r.lead, r.events as unknown as LeadEvent[]), outboundQuestions:pendingRoundQuestions(transferSnapshot(r.lead,r.events as unknown as LeadEvent[]),r.delivery), route: r.lead.sellerRoute, ...(publicCommentRoute(r.lead.sellerRoute,r.lead.canonicalUrl)?{publicComment:publicCommentPayload(r.lead.sellerRoute,r.lead.canonicalUrl,r.lead.title)}:{}), preflightAt: new Date().toISOString(), outboundSent: false, notice: 'Immediately recheck before the normal UI send; cancellation and external UI cannot be atomic. If uncertain stop, never retry send.' });
+            const outboundQuestions=pendingRoundQuestions(transferSnapshot(r.lead,r.events as unknown as LeadEvent[]),r.delivery);
+            return res.json({ reservation: v, snapshot: transferSnapshot(r.lead, r.events as unknown as LeadEvent[]), outboundQuestions, route: r.lead.sellerRoute, ...(publicCommentRoute(r.lead.sellerRoute,r.lead.canonicalUrl)?{publicComment:publicCommentPayload(r.lead.sellerRoute,r.lead.canonicalUrl,r.lead.title,commentQuestions(outboundQuestions))}:{}), preflightAt: new Date().toISOString(), outboundSent: false, notice: 'Immediately recheck before the normal UI send; cancellation and external UI cannot be atomic. If uncertain stop, never retry send.' });
         }
         catch (e) {
             return fail(res, e);
@@ -233,18 +239,28 @@ export function createSourceLeadAdmin(getCredential: () => unknown = () => proce
         }
     });
     // Record an observed external rejection as progress, never as a seller reply or send receipt.
+    // Hank 2026-11-30: when Wishlist.AI's comment is rejected or held for the group's review, the same round goes back to
+    // WAITING_ROUTE once, to be asked as 兩隻小豬; a rejection of 兩隻小豬 stops further sends as before.
     router.post('/inquiries/:id/transfer-issue', async (req,res)=>{try{
         const b=object(req.body);
         exact(b,['requestId','reservationId','leadId','sourceUrl','actingPageId','commentId','checkedAt','code']);
         const at=date(b.checkedAt);
-        if(!isListingId(req.params.id)||!isListingId(b.requestId)||!isListingId(b.reservationId)||!isListingId(b.leadId)||b.code!=='FACEBOOK_COMMENT_REJECTED'||typeof b.commentId!=='string'||!/^\d+$/.test(b.commentId)||at>new Date()||Date.now()-at.getTime()>48*3600000)throw new LeadError('BOUND_TRANSFER_ISSUE_REQUIRED');
+        if(!isListingId(req.params.id)||!isListingId(b.requestId)||!isListingId(b.reservationId)||!isListingId(b.leadId)||!['FACEBOOK_COMMENT_REJECTED','FACEBOOK_COMMENT_PENDING_REVIEW'].includes(b.code)||(b.code==='FACEBOOK_COMMENT_PENDING_REVIEW'&&b.actingPageId!==WISHLIST_PAGE_ID)||typeof b.commentId!=='string'||!/^\d+$/.test(b.commentId)||at>new Date()||Date.now()-at.getTime()>48*3600000)throw new LeadError('BOUND_TRANSFER_ISSUE_REQUIRED');
         const result=await prisma.$transaction(async tx=>{
             const first=await tx.sourceLeadInquiry.findUniqueOrThrow({where:{id:String(req.params.id)}});
             await tx.$executeRaw`SELECT id FROM "ExternalSourceLead" WHERE id=${first.leadId} FOR UPDATE`;
             await tx.$executeRaw`SELECT id FROM "SourceLeadInquiry" WHERE id=${first.id} FOR UPDATE`;
             const r=await tx.sourceLeadInquiry.findUniqueOrThrow({where:{id:first.id},include:{lead:true}}),saved=r.delivery?object(r.delivery):{},v=saved.reservation,route=object(r.lead.sellerRoute);
             if(saved.transferIssue){if(digest(saved.transferIssue)!==digest(b))throw new LeadError('TRANSFER_ISSUE_ALREADY_RECORDED');return dto(r,r.lead,true,true);}
+            const earlier=(Array.isArray(saved.issueHistory)?saved.issueHistory:[]).find((x:any)=>x.issue?.requestId===b.requestId);
+            if(earlier){if(digest(earlier.issue)!==digest(b))throw new LeadError('TRANSFER_ISSUE_ALREADY_RECORDED');return {...dto(r,r.lead,true,true),fallbackPageId:RELAY_PAGE_ID};}
             if(saved.receipt||!v||!['TRANSFER_RESERVED','CANCEL_REQUESTED'].includes(r.state)||v.id!==b.reservationId||r.leadId!==b.leadId||v.leadId!==b.leadId||v.sourceUrl!==b.sourceUrl||r.lead.canonicalUrl!==b.sourceUrl||v.routeHash!==digest(route)||!publicCommentRoute(route,b.sourceUrl)||route.actingPageId!==b.actingPageId||at<date(v.preparedAt))throw new LeadError('TRANSFER_ISSUE_BINDING_MISMATCH');
+            if(route.actingPageId===WISHLIST_PAGE_ID&&!saved.fallbackFrom&&r.state==='TRANSFER_RESERVED'){
+                const {reservation:ignored,...rest}=saved;
+                const next=await tx.sourceLeadInquiry.update({where:{id:r.id},data:{state:'WAITING_ROUTE',delivery:{...rest,fallbackFrom:WISHLIST_PAGE_ID,issueHistory:[...(Array.isArray(saved.issueHistory)?saved.issueHistory:[]),{issue:b,reservation:v}]}}});
+                return {...dto(next,r.lead,true,true),fallbackPageId:RELAY_PAGE_ID};
+            }
+            if(b.code!=='FACEBOOK_COMMENT_REJECTED')throw new LeadError('TRANSFER_ISSUE_BINDING_MISMATCH');
             const next=await tx.sourceLeadInquiry.update({where:{id:r.id},data:{state:'DELIVERY_REQUIRES_REVIEW',delivery:{...saved,transferIssue:b,reviewRequired:true}}});
             return dto(next,r.lead,true,true);
         });return res.json(result);

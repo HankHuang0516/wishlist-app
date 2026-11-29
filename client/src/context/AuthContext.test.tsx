@@ -83,7 +83,7 @@ describe('real provider session restoration and isolation', () => {
   describe.each([401, 404])('a stored sign-in the server answers with HTTP %i', status => {
     const product = 'b13f50fb-f86c-4239-8606-6ce7c422519b';
     it.each([
-      '/products/source/' + product, '/products/external/' + product, '/listings/' + product, '/shared-wishes/AbCdEfGhIjKlMnOpQrSt_-', '/explore?q=lamp', '/users/7/wishlists', '/reset-password?token=synthetic', '/terms', '/no-such-page',
+      '/products/source/' + product, '/products/external/' + product, '/listings/' + product, '/shared-wishes/AbCdEfGhIjKlMnOpQrSt_-', '/explore?q=lamp', '/reset-password?token=synthetic', '/terms', '/no-such-page',
     ])('leaves a visitor on %s, a page a visitor can read', async page => {
         seed(); localStorage.setItem('pending-fixture', 'KEEP'); fetcher.mockResolvedValue(new Response('{}', { status })); mount(page);
         await screen.findByText(/登入已失效，這一頁仍可繼續瀏覽/);
@@ -93,7 +93,7 @@ describe('real provider session restoration and isolation', () => {
         expect(screen.getByRole('link', { name: '重新登入' })).toHaveAttribute('href', '/login?next=' + encodeURIComponent(authReturnTo(page)));
       });
     it.each([
-      '/', '/dashboard', '/wishes', '/wishlists/7', '/users/7/storefront', '/explore?source=' + product,
+      '/', '/dashboard', '/wishes', '/wishlists/7', '/users/7/wishlists', '/users/7/storefront', '/explore?source=' + product,
     ])('still sends %s, a page about the account, to sign-in and back', async page => {
         seed(); fetcher.mockResolvedValue(new Response('{}', { status })); mount(page);
         await waitFor(() => expect(screen.getByTestId('route').textContent).toBe('/login?next=' + encodeURIComponent(authReturnTo(page))));

@@ -14,14 +14,17 @@ describe('which pages a visitor who is not signed in can read', () => {
     expect([...listed].sort()).toEqual(routes);
   });
 
+  // Whether each page is on the right list is not settled here: App.guestPages.test.tsx opens every page of
+  // GUEST_PAGES as a visitor. These are about finding an address on the lists the way the router would.
   it.each([
     '/products/source/' + id, '/products/external/' + id, '/products/SOURCE/' + id.toUpperCase() + '/', '/listings/' + id, '/shared-wishes/AbCdEfGhIjKlMnOpQrSt_-',
-    '/users/42/wishlists', '/explore', '/source-leads', '/verify-email', '/reset-password', '/terms', '/manage/source-items/' + id, '/no-such-page',
-  ])('keeps %s open to a visitor', path => { expect(readableSignedOut(path)).toBe(true); });
+    '/explore', '/source-leads', '/verify-email', '/reset-password', '/terms', '/manage/source-items/' + id, '/no-such-page', '/users/42', '/users/42/wishlists/7',
+  ])('finds %s among the pages a visitor can read, or on no route at all', path => { expect(readableSignedOut(path)).toBe(true); });
 
   it.each([
-    '/', '/login', '/dashboard', '/wishes', '/chat', '/settings', '/settings/notifications/', '/wishlists/7', '/users/42/storefront', '/users/42/profile', '/MY-LISTINGS',
-  ])('treats %s as a page about the account', path => { expect(readableSignedOut(path)).toBe(false); });
+    '/', '/login', '/dashboard', '/wishes', '/chat', '/settings', '/settings/notifications/', '/wishlists/7', '/MY-LISTINGS',
+    '/users/42/wishlists', '/users/42/wishlists/', '/Users/42/Wishlists', '/users/42/storefront', '/users/42/profile',
+  ])('finds %s among the pages about the account', path => { expect(readableSignedOut(path)).toBe(false); });
 
   it('keeps the catalogue open whatever it is searching for, but not a legacy explore link, which asks a visitor to sign in', () => {
     expect(readableSignedOut('/explore', '?q=lamp&feed=cp')).toBe(true);

@@ -12,7 +12,7 @@ import { isLegacyExplore } from '../firstScreen/boot';
 /** Pages a visitor reads without an account: what a shared link opens, the public catalogue, the pages for getting
  *  an account back, and the pages of the source managers, who sign in separately. */
 export const GUEST_PAGES = [
-  'listings/:id', 'products/:kind/:id', 'shared-wishes/:token', 'users/:userId/wishlists',
+  'listings/:id', 'products/:kind/:id', 'shared-wishes/:token',
   'explore', 'source-leads',
   'register', 'forgot-password', 'resend-verification', 'verify-email', 'reset-password', 'account-deletion',
   'terms', 'privacy', 'support', 'partners', 'partners/inquiry', 'changelog', 'api-docs', 'api-showcase',
@@ -20,13 +20,14 @@ export const GUEST_PAGES = [
   '*',
 ] as const;
 
-/** Pages that are about the account itself. The index route is one of them: to somebody who was signed in, the
- *  home page is their own wishes. */
+/** Pages that are about the account itself, or that the server reads only for somebody signed in. The index route
+ *  is one of them: to somebody who was signed in, the home page is their own wishes. Another member's wishlists
+ *  are one too: the lists are public to members, and the server refuses that read to a visitor. */
 export const ACCOUNT_PAGES = [
   '', 'login', 'dashboard', 'wishes', 'wishlists/:id', 'social', 'chat',
   'sell', 'sell/manual', 'my-listings', 'reports',
   'settings', 'settings/notifications', 'change-password', 'purchase-history',
-  'users/:id/storefront', 'users/:id/profile',
+  'users/:userId/wishlists', 'users/:id/storefront', 'users/:id/profile',
 ] as const;
 
 // The router's own matching: case does not matter and neither does a trailing slash.

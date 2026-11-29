@@ -12,6 +12,6 @@
   "version": "2.0.860",
   "status": "passed",
   "actualBuildInspected": false,
-  "reusedFrom": "2.0.859",
+  "reusedFrom": "2.0.858",
   "reason": "Hank 2026-10-25 unchanged-icon reuse policy; same original, H and outputs. No new visual inspection claimed."
 }

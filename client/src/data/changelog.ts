@@ -12,7 +12,7 @@ export interface ChangelogEntry {
 }
 
 export const changelogData: ChangelogEntry[] = [
- {version:'2.0.863',date:'2026-11-30',title:'新贈物自動代問與抽籤',type:'Fullstack',items:[{type:'New',content:'關注贈物時可以打開「新贈物自動代問」：有新的贈物就由 Wishlist AI 立刻用你設定的那句幫你問贈送者，每天最多 1 到 3 件，每次用掉 1 次代問額度。'},{type:'New',content:'多人想要同一件贈物時只問一次，並照實告訴贈送者有幾位想索取；贈送者答應給之後抽籤選出一位，抽中與沒抽中都會通知。晚到的人會收到「已有人排隊」，沒有代問就退回額度。'},{type:'Enhancement',content:'贈物通知改成在視窗裡設定、設定頁顯示摘要；讀取或儲存沒成功時會自己重新讀取、重新傳送。'}]},
+ {version:'2.0.863',date:'2026-11-30',title:'新贈物自動代問與抽籤',type:'Fullstack',items:[{type:'New',content:'關注贈物時可以打開「新贈物自動代問」：有新的贈物就由 Wishlist 立刻統一幫你向贈送者表示想索取，不用自己寫內容；每天最多 1 到 3 件，每次用掉 1 次代問額度。'},{type:'New',content:'多人想要同一件贈物時只問一次，並照實告訴贈送者有幾位想索取；贈送者答應給之後抽籤選出一位，抽中與沒抽中都會通知。晚到的人會收到「已有人排隊」，沒有代問就退回額度。'},{type:'Enhancement',content:'贈物通知改成在視窗裡設定、設定頁顯示摘要；讀取或儲存沒成功時會自己重新讀取、重新傳送。'}]},
  {version:'2.0.862',date:'2026-11-30',title:'贈物專區與贈物通知',type:'Fullstack',items:[{type:'New',content:'新增「贈物專區」分類：免費贈送的商品集中在這裡，再依家具、3C、親子等類型細分，在探索的分類選單就能選到。'},{type:'New',content:'可以關注想要的贈物類型，有新的贈物上架就用 App 推播通知你，也可以另外寄 Email；到「設定 › 通知」或贈物專區設定。'},{type:'Enhancement',content:'0 元的商品在列表、商品頁與地圖都顯示「免費贈送」。'}]},
  {version:'2.0.861',date:'2026-11-30',title:'露天、Dcard、旋轉拍賣、蝦皮的商品也能代問',type:'Fullstack',items:[{type:'New',content:'來自露天、Dcard、旋轉拍賣與蝦皮的商品也能用 Wishlist AI 代問：露天在商品問與答提問，Dcard 在原文留言，旋轉拍賣與蝦皮用平台聊聊私訊賣家，一樣附上你寫的問題原文、不含你的帳號資料。'},{type:'Enhancement',content:'聊聊開頭的說明改成依商品來源平台說明代問方式；賣家隔幾天才回覆也能轉回給你。'}]},
  {version:'2.0.860',date:'2026-11-30',title:'代問留言附上買家原文',type:'Fullstack',items:[{type:'Enhancement',content:'代問改由 Wishlist.AI 粉絲專頁在原貼文留言，附上買家寫的問題原文，賣家能直接回答；Wishlist.AI 無法留言的貼文改由合作專頁代問。'},{type:'Enhancement',content:'問題含電話、Email、LINE 或連結時不會公開原文，只詢問是否仍在售、售價及取貨方式。聊聊開頭的說明已加註留言會公開。'}]},

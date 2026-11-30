@@ -17,7 +17,8 @@ import { pendingRoundQuestions } from './sourceInquiryRounds';
 type Tx = Prisma.TransactionClient;
 type Room = { id: string; buyerUserId: number; state: string; consentHash: string | null; leadContentHash: string; events: unknown; delivery: unknown };
 type Lead = { id: string; contentHash: string; canonicalUrl: string; evidence: unknown };
-export const DEFAULT_GIFT_ASK = '請問這個還在嗎？我想索取，可以自取，謝謝！';
+// What an auto-ask room says it asked; the comment itself is Wishlist's own words (sourcePublicComment.ts giftComment).
+export const GIFT_AUTO_ASK = '想索取這件贈物（由 Wishlist 自動代問）';
 export type GiftQueue = { askers: number; auto: number };
 
 // A buyer account the relay schedule must not ask for on its own: our QA accounts (reserved test e-mail domains, QA or test names).
@@ -124,8 +125,8 @@ export async function giftReplied(tx: Tx, primaryId: string, reply: LeadEvent, g
   return draw;
 }
 
-/** 新贈物自動代問: ask for this person with their words, as if they had asked and agreed in the room themselves. */
-export async function autoAskGift(tx: Tx, userId: number, leadId: string, text: string, now = new Date()): Promise<'ASKED' | 'JOINED' | 'QUEUED_AFTER_DRAW' | 'NO_QUOTA' | 'ALREADY' | 'UNAVAILABLE'> {
+/** 新贈物自動代問: ask for this person, as if they had asked and agreed in the room themselves; Wishlist writes the words. */
+export async function autoAskGift(tx: Tx, userId: number, leadId: string, now = new Date()): Promise<'ASKED' | 'JOINED' | 'QUEUED_AFTER_DRAW' | 'NO_QUOTA' | 'ALREADY' | 'UNAVAILABLE'> {
   await tx.$executeRaw`SELECT pg_advisory_xact_lock(${7300000000 + userId}::bigint)`;
   await tx.$executeRaw`SELECT id FROM "ExternalSourceLead" WHERE id=${leadId} FOR UPDATE`;
   const lead = await tx.externalSourceLead.findUnique({ where: { id: leadId } });
@@ -138,7 +139,7 @@ export async function autoAskGift(tx: Tx, userId: number, leadId: string, text: 
   catch (e) { if (e instanceof InquiryAllowanceError) return 'NO_QUOTA'; throw e; }
   const room = old ?? await tx.sourceLeadInquiry.create({ data: { leadId, buyerUserId: userId, leadContentHash: lead.contentHash } });
   const before = room.events as unknown as LeadEvent[];
-  const ask = { requestId: randomUUID(), action: 'ASK', text, at: now.toISOString(), consent: true, payloadHash: digest(transferSnapshot(lead, before)), origin: 'GIFT_AUTO' };
+  const ask = { requestId: randomUUID(), action: 'ASK', text: GIFT_AUTO_ASK, at: now.toISOString(), consent: true, payloadHash: digest(transferSnapshot(lead, before)), origin: 'GIFT_AUTO' };
   const next = [...before, ask] as LeadEvent[];
   const asked = await tx.sourceLeadInquiry.update({ where: { id: room.id }, data: { state: 'WAITING_ROUTE', leadContentHash: lead.contentHash, consentHash: digest(transferSnapshot(lead, next)), events: next as unknown as Prisma.InputJsonValue } });
   if (round) { await joinRound(tx, asked, round.primaryId, now); return 'JOINED'; }

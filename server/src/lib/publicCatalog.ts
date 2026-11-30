@@ -317,6 +317,11 @@ async function finish(): Promise<boolean> {
   readyCheckedAt = 0;
   return true;
 }
+/** Rebuild these rows now, whatever else is pending: for tests and one-off tools that add a row while a large backlog
+ *  waits (catalogSync declines a backlog, buildCatalog drains all of it). Requests use catalogSync. */
+export async function rebuildCatalogRows(refs: Ref[], now = new Date()): Promise<void> {
+  await prisma.$transaction(tx => rebuild(tx, refs, now), { timeout: 20_000 });
+}
 // Build everything now. Used by tests and one-off tools; the server does the same
 // work in small steps through startPublicCatalogWorker().
 export async function buildCatalog(): Promise<void> {

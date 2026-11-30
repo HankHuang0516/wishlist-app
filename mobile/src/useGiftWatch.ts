@@ -1,8 +1,8 @@
 import {useEffect,useRef,useState} from 'react';
 import {ApiError,createApi} from './api';
-import {giftAskIssue,giftSaveFailure,giftWatchBody,giftWatchDelay,giftWatchInput,readGiftWatch,saveGiftWatch,type GiftWatch,type GiftWatchInput} from './giftWatch';
+import {giftSaveFailure,giftWatchBody,giftWatchDelay,giftWatchInput,readGiftWatch,saveGiftWatch,type GiftWatch,type GiftWatchInput} from './giftWatch';
 // 贈物通知 settings: a failed read is read again by itself (growing wait, at most ~30 s); a failed save of the idempotent
-// PUT is sent again by itself, except a rejected input (400: the server's words) or an ended session (401).
+// PUT is sent again by itself, except a setting the server did not accept (400) or an ended session (401).
 export type GiftWatchReading='reading'|'rereading'|'signed-out'|'unsupported'|'done';
 const same=(a:GiftWatchInput,b:GiftWatchInput)=>JSON.stringify(giftWatchBody(a))===JSON.stringify(giftWatchBody(b));
 export function useGiftWatch(api:ReturnType<typeof createApi>,userId:number){
@@ -19,13 +19,13 @@ export function useGiftWatch(api:ReturnType<typeof createApi>,userId:number){
   void read();return()=>{epoch.current++;abort.abort();clearTimeout(readTimer.current);clearTimeout(saveTimer.current);};},[api,userId]);
  async function send(input:GiftWatchInput,attempt:number){const g=epoch.current;inFlight.current=true;setSaving(attempt?'resending':'sending');
   try{const next=await saveGiftWatch(api,input,controller.current?.signal);if(epoch.current!==g)return;setWatch(next);setSaved(next);setSaving('idle');
-   // Words changed while this was on its way stay as typed; otherwise show what the server keeps.
+   // Choices changed while this was on its way stay as chosen; otherwise show what the server keeps.
    setDraft(current=>!current||same(current,input)?giftWatchInput(next):current);}
   catch(error){if(epoch.current!==g)return;const failure=giftSaveFailure(error);if(failure.kind==='stop'){setIssue(failure.message);setSaving('idle');return;}
    setSaving('resending');saveTimer.current=setTimeout(()=>void send(input,attempt+1),giftWatchDelay(attempt,error instanceof ApiError?error.retryAfterSeconds:undefined));}
   finally{if(epoch.current===g)inFlight.current=false;}}
  /** Sends the whole draft now (also cutting short a wait before sending again); false when nothing was sent. */
- function save(){if(!draft||inFlight.current)return false;const problem=giftAskIssue(draft.askText);if(problem){setIssue(problem);return false;}
+ function save(){if(!draft||inFlight.current)return false;
   clearTimeout(saveTimer.current);setIssue('');setSaved(null);void send(draft,0);return true;}
  function update(changes:Partial<GiftWatchInput>){setDraft(current=>current&&{...current,...changes});setSaved(null);setIssue('');}
  return {watch,draft,reading,saving,issue,saved,update,save};

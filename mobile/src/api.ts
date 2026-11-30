@@ -1,6 +1,5 @@
 export class ApiError extends Error {
-  // detail: a 400 answer's own `error` words (never other statuses), only for a screen that chooses to show them.
-  constructor(public readonly status: number, public readonly code?: string, public readonly retryAfterSeconds?: number, public readonly detail?: string) {
+  constructor(public readonly status: number, public readonly code?: string, public readonly retryAfterSeconds?: number) {
     super(status === 401 ? '登入已失效，請重新登入。' : status === 429 ?
       `服務請求過於頻繁，${retryAfterSeconds ? `請等待 ${retryAfterSeconds} 秒後再試` : '請稍後再試'}；不必登出或重設密碼。` : '目前無法完成，請稍後再試。');
   }
@@ -59,8 +58,7 @@ export function createApi(baseUrl: string, getToken: () => string | null, allowL
         const retry = response.headers?.get('Retry-After');
         const seconds = retry && /^\d{1,5}$/.test(retry) ? Number(retry) : undefined;
         throw new ApiError(response.status, typeof body?.errorCode === 'string' ? body.errorCode : undefined,
-          response.status === 429 && seconds && seconds <= 3600 ? seconds : undefined,
-          response.status === 400 && typeof body?.error === 'string' && body.error.length <= 500 ? body.error : undefined);
+          response.status === 429 && seconds && seconds <= 3600 ? seconds : undefined);
       }
       return body as T;
     } finally {

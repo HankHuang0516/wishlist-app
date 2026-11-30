@@ -1,6 +1,6 @@
 // 贈物通知 and 新贈物自動代問: the 贈物專區 kinds a signed-in person follows (server/src/lib/giftWatch.ts, giftRound.ts).
 // New gifts of those kinds are told by an app push (and, when asked for, an email to a verified address); with auto-ask on,
-// Wishlist AI asks the giver for them right away in the person's own words.
+// Wishlist asks the giver for them right away, in its own words for everyone (Hank 2026-11-30).
 import {useCallback,useEffect,useRef,useState} from 'react';
 import {api,ApiFailure} from './marketplaceApi';
 import {getDisplayLocale} from '../utils/localization';
@@ -12,16 +12,15 @@ export const GIFT_TYPES:{id:string;label:string;en:string}[]=[
   {id:'fashion',label:'服飾配件',en:'Fashion'},{id:'kids',label:'親子育兒',en:'Baby & kids'},{id:'outdoors',label:'運動戶外',en:'Sports & outdoors'},
   {id:'books',label:'書籍文具',en:'Books & stationery'},{id:'collectibles',label:'興趣收藏',en:'Hobbies'},{id:'beauty',label:'美妝保養',en:'Beauty'},
   {id:'pets',label:'寵物生活',en:'Pets'},{id:'other',label:'其他商品',en:'Other'}];
-export const GIFT_ASK_MAX=100;
 export type GiftAllowance={premium:boolean;freeRemaining:number;freeWeeklyLimit:number;resetsAt:string};
-export type GiftWatch={types:string[];email:boolean;emailAvailable:boolean;pushDevices:number;updatedAt:string|null;autoAsk:boolean;askText:string;askPerDay:1|2|3;askedToday:number;allowance:GiftAllowance};
-export type GiftWatchDraft=Pick<GiftWatch,'types'|'email'|'autoAsk'|'askText'|'askPerDay'>;
+export type GiftWatch={types:string[];email:boolean;emailAvailable:boolean;pushDevices:number;updatedAt:string|null;autoAsk:boolean;askPerDay:1|2|3;askedToday:number;allowance:GiftAllowance};
+export type GiftWatchDraft=Pick<GiftWatch,'types'|'email'|'autoAsk'|'askPerDay'>;
 export function parseGiftWatch(value:unknown):GiftWatch{
   const v=value as GiftWatch,ids=GIFT_TYPES.map(t=>t.id),a=v?.allowance;
   if(!v||typeof v!=='object'||!Array.isArray(v.types)||v.types.some(t=>!ids.includes(t))||typeof v.email!=='boolean'||typeof v.emailAvailable!=='boolean'||!Number.isSafeInteger(v.pushDevices)||v.pushDevices<0||(v.updatedAt!==null&&typeof v.updatedAt!=='string')
-    ||typeof v.autoAsk!=='boolean'||typeof v.askText!=='string'||![1,2,3].includes(v.askPerDay)||!Number.isSafeInteger(v.askedToday)||v.askedToday<0
+    ||typeof v.autoAsk!=='boolean'||![1,2,3].includes(v.askPerDay)||!Number.isSafeInteger(v.askedToday)||v.askedToday<0
     ||!a||typeof a.premium!=='boolean'||!Number.isSafeInteger(a.freeRemaining)||a.freeRemaining<0||!Number.isSafeInteger(a.freeWeeklyLimit)||typeof a.resetsAt!=='string')throw Error('Invalid gift notice settings');
-  return {types:ids.filter(id=>v.types.includes(id)),email:v.email,emailAvailable:v.emailAvailable,pushDevices:v.pushDevices,updatedAt:v.updatedAt,autoAsk:v.autoAsk,askText:v.askText,askPerDay:v.askPerDay,askedToday:v.askedToday,
+  return {types:ids.filter(id=>v.types.includes(id)),email:v.email,emailAvailable:v.emailAvailable,pushDevices:v.pushDevices,updatedAt:v.updatedAt,autoAsk:v.autoAsk,askPerDay:v.askPerDay,askedToday:v.askedToday,
     allowance:{premium:a.premium,freeRemaining:a.freeRemaining,freeWeeklyLimit:a.freeWeeklyLimit,resetsAt:a.resetsAt}};
 }
 export const readGiftWatch=(token:string)=>api<unknown>(token,'/notifications/gift-watch').then(parseGiftWatch);
@@ -48,17 +47,17 @@ export function useGiftWatch(token:string,preset?:string){
   const [reading,setReading]=useState<'first'|'again'|null>('first'),[saving,setSaving]=useState<'first'|'again'|null>(null),[notice,setNotice]=useState(''),[refused,setRefused]=useState('');
   const timer=useRef<number|undefined>(undefined),live=useRef(true);
   useEffect(()=>{live.current=true;let n=0;
-    const read=()=>readGiftWatch(token).then(w=>{if(!live.current)return;setSaved(w);setReading(null);setDraft({types:!w.types.length&&preset&&GIFT_TYPES.some(t=>t.id===preset)?[preset]:w.types,email:w.email,autoAsk:w.autoAsk,askText:w.askText,askPerDay:w.askPerDay});})
+    const read=()=>readGiftWatch(token).then(w=>{if(!live.current)return;setSaved(w);setReading(null);setDraft({types:!w.types.length&&preset&&GIFT_TYPES.some(t=>t.id===preset)?[preset]:w.types,email:w.email,autoAsk:w.autoAsk,askPerDay:w.askPerDay});})
       .catch(e=>{if(!live.current)return;if(e instanceof ApiFailure&&e.status===401){setReading(null);setRefused(say('登入已過期，請重新登入。','Your sign-in has ended. Please sign in again.'));return;}setReading('again');timer.current=window.setTimeout(read,wait(n++));});
     void read();return()=>{live.current=false;window.clearTimeout(timer.current);};},[token]);
   const save=useCallback((next:GiftWatchDraft)=>{let n=0;setNotice('');setRefused('');setSaving('first');
-    const send=()=>saveGiftWatch(token,next).then(w=>{if(!live.current)return;setSaved(w);setDraft({types:w.types,email:w.email,autoAsk:w.autoAsk,askText:w.askText,askPerDay:w.askPerDay});setSaving(null);
+    const send=()=>saveGiftWatch(token,next).then(w=>{if(!live.current)return;setSaved(w);setDraft({types:w.types,email:w.email,autoAsk:w.autoAsk,askPerDay:w.askPerDay});setSaving(null);
         setNotice(w.types.length?say('已儲存，之後有新的贈物就會通知你。','Saved. You will be told about new giveaways.'):say('已停止贈物通知。','Giveaway notices are off.'));})
       .catch(e=>{if(!live.current)return;
-        if(e instanceof ApiFailure&&e.status===400){setSaving(null);setRefused(e.message&&/[一-鿿]/.test(e.message)?e.message:say('自動代問的內容不能有電話、Email、LINE 或連結，最多 100 字。','The auto-ask text may not hold a phone number, e-mail, LINE ID or link, and is at most 100 characters.'));return;}
+        if(e instanceof ApiFailure&&e.status===400){setSaving(null);setRefused(say('這個設定沒有被接受，請重新選擇類型後儲存。','This choice was not accepted. Choose the kinds again and save.'));return;}
         if(e instanceof ApiFailure&&e.status===401){setSaving(null);setRefused(say('登入已過期，請重新登入後再儲存。','Your sign-in has ended. Sign in again to save.'));return;}
         setSaving('again');timer.current=window.setTimeout(send,wait(n++));});
     void send();},[token]);
-  const changed=!!saved&&!!draft&&(draft.email!==saved.email||draft.types.join()!==saved.types.join()||draft.autoAsk!==saved.autoAsk||draft.askText!==saved.askText||draft.askPerDay!==saved.askPerDay);
+  const changed=!!saved&&!!draft&&(draft.email!==saved.email||draft.types.join()!==saved.types.join()||draft.autoAsk!==saved.autoAsk||draft.askPerDay!==saved.askPerDay);
   return {saved,draft,setDraft,reading,saving,notice,refused,changed,save};
 }

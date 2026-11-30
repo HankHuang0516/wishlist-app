@@ -26,6 +26,10 @@ it('separates county illustration from public pickup; accepts explicit Taipei un
 
 describe('gift round in the source inquiry room', () => {
  const room = () => ({ id, leadId: id, state: 'DELIVERED', available: true, events: [], transferHash: 'a'.repeat(64), routeVerified: true, delivered: true, delivery: { at: new Date().toISOString(), channel: 'FACEBOOK_UI', verification: 'MANUAL_UI_RECEIPT' }, checkoutEnabled: false, orderCreated: false, notice: '只協助收件' });
+ it('opens a room delivered as a Threads reply (relay=3), and still refuses an unknown channel', () => {
+  for (const channel of ['THREADS_UI', 'DCARD_UI', 'FACEBOOK_UI']) expect(parseLeadRoom({ ...room(), delivery: { ...room().delivery, channel } }, id).state).toBe('DELIVERED');
+  expect(() => parseLeadRoom({ ...room(), delivery: { ...room().delivery, channel: 'X_UI' } }, id)).toThrow();
+ });
  it('shows the place in a gift round when the server sends one', () => {
   const parsed = parseLeadRoom({ ...room(), giftRound: { status: 'QUEUED', entrants: 3, drawnAt: null } }, id);
   expect(parsed.giftRound).toEqual({ status: 'QUEUED', entrants: 3, drawnAt: null }); expect(parsed.state).toBe('DELIVERED');
@@ -52,6 +56,6 @@ describe('gift round in the source inquiry room', () => {
  });
  it('asks for the gift round on every room read, receipts included (gift=1 is opt-in)', () => {
   const source = readFileSync(new URL('../useNativeSourceInquiry.ts', import.meta.url), 'utf8');
-  expect(source.match(/relay=2&gift=1`/g)).toHaveLength(3); expect(source).not.toMatch(/relay=2`/);
+  expect(source.match(/relay=3&gift=1`/g)).toHaveLength(3); expect(source).not.toMatch(/relay=2/);
  });
 });

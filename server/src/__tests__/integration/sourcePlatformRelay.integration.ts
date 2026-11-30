@@ -28,7 +28,7 @@ run('platform relay: 露天, Dcard, 旋轉拍賣 and 蝦皮 (isolated DB)',()=>{
   await prisma.$disconnect();
  });
  const http=()=>request(server),post=(url:string,body:any)=>http().post(url).set('x-admin-key',admin).send(body);
- const urlFor={RUTEN:()=>'https://www.ruten.com.tw/item/'+(Date.now()*10+(++serial))+'/',DCARD:()=>'https://www.dcard.tw/f/synthetic_secondhand/p/'+(Date.now()*10+(++serial)),CAROUSELL:()=>'https://tw.carousell.com/p/synthetic-'+(Date.now()*10+(++serial))+'/',SHOPEE:()=>'https://shopee.tw/synthetic-i.123.'+(Date.now()*10+(++serial))};
+ const urlFor={RUTEN:()=>'https://www.ruten.com.tw/item/'+(Date.now()*10+(++serial))+'/',DCARD:()=>'https://www.dcard.tw/f/synthetic_secondhand/p/'+(Date.now()*10+(++serial)),CAROUSELL:()=>'https://tw.carousell.com/p/synthetic-'+(Date.now()*10+(++serial))+'/',SHOPEE:()=>'https://shopee.tw/synthetic-i.123.'+(Date.now()*10+(++serial)),THREADS:()=>'https://www.threads.com/@synthetic.seller/post/Syn'+(Date.now()*10+(++serial)).toString(36)};
  async function fixture(platform:keyof typeof urlFor,question='合成買家問雙北可以面交嗎'){
   const canonicalUrl=urlFor[platform](),archiveItemId='SYNTHETIC-PLATFORM-'+randomUUID();
   const facts={archiveItemId,libraryFileId:'libfile_'+'b'.repeat(32),archiveVersion:3,archiveSha256:'b'.repeat(64),title:'來源線索：合成測試除濕機',summary:'隔離測試來源，非真實交易。',canonicalUrl,county:'臺南市',district:'永康區',publicPlaceName:'合成公開面交點',publicAddress:'臺南市永康區合成路123號',latitude:23,longitude:120.236,postedEarliestAt:new Date(Date.now()-86400000).toISOString(),postedLatestAt:new Date(Date.now()-86400000).toISOString(),checkedAt:new Date().toISOString(),evidence:{sourceUrl:canonicalUrl,sourcePublic:true,publicSourceRef:'self:synthetic-public',dateRef:'self:synthetic-date',locationRef:'self:synthetic-location',coordinateRef:'self:synthetic-coordinate',locationSourceUrl:'https://public.example.invalid/place/qa',coordinateSourceUrl:'https://public.example.invalid/map/qa',publicPlace:true,locationType:'PUBLIC_MEETING_POINT',sourceMeetingPointConfirmed:true,independentlyReviewed:true,selfWrittenSummary:true,noCopiedTextOrImages:true,noPrivateData:true,reviewRef:'self:synthetic-review'}};
@@ -41,7 +41,7 @@ run('platform relay: 露天, Dcard, 旋轉拍賣 and 蝦皮 (isolated DB)',()=>{
  }
  test('relay-identity lists the platforms with their channel, kind and limit',async()=>{
   const r=await http().get('/admin/relay-identity').set('x-admin-key',admin);expect(r.status).toBe(200);
-  expect(r.body.platforms.map((p:any)=>[p.platform,p.channel,p.routeKind])).toEqual([['RUTEN','RUTEN_UI','PUBLIC_QUESTION'],['DCARD','DCARD_UI','PUBLIC_COMMENT'],['CAROUSELL','CAROUSELL_UI','PLATFORM_CHAT'],['SHOPEE','SHOPEE_UI','PLATFORM_CHAT']]);
+  expect(r.body.platforms.map((p:any)=>[p.platform,p.channel,p.routeKind])).toEqual([['RUTEN','RUTEN_UI','PUBLIC_QUESTION'],['DCARD','DCARD_UI','PUBLIC_COMMENT'],['CAROUSELL','CAROUSELL_UI','PLATFORM_CHAT'],['SHOPEE','SHOPEE_UI','PLATFORM_CHAT'],['THREADS','THREADS_UI','PUBLIC_COMMENT']]);
   expect(r.body.preferredPageId).toBe(WISHLIST_PAGE_ID);
  });
  test('露天: route, server-written question, delivery, and the buyer room still opens in an installed app',async()=>{
@@ -64,7 +64,20 @@ run('platform relay: 露天, Dcard, 旋轉拍賣 and 蝦皮 (isolated DB)',()=>{
   const reply={requestId:randomUUID(),leadId:f.lead.id,sourceUrl:f.lead.canonicalUrl,routeHash:v.routeHash,reservationId:v.id,text:'還在，可以面交',receiptRef:'self:synthetic-reply',receivedAt:new Date().toISOString()};
   const replied=await post('/admin/inquiries/'+f.rid+'/seller-reply',reply);expect(replied.status).toBe(200);expect(replied.body.events.some((e:any)=>e.action==='SELLER_REPLY'&&e.text==='還在，可以面交')).toBe(true);
   const receiptRead=await http().get('/leads/'+f.lead.id+'/inquiry/'+f.rid+'/actions/'+randomUUID()+'?progress=1&relay=2').set('x-api-key',key);expect(receiptRead.status).toBe(200);
-  expect((await http().get('/leads/'+f.lead.id+'/inquiry/'+f.rid+'/actions/'+randomUUID()+'?relay=3').set('x-api-key',key)).status).toBe(404);
+  expect((await http().get('/leads/'+f.lead.id+'/inquiry/'+f.rid+'/actions/'+randomUUID()+'?relay=4').set('x-api-key',key)).status).toBe(404);
+ });
+ test('Threads: a public reply under the post; relay=2 clients get the Facebook name for it, relay=3 clients the real one',async()=>{
+  const f=await fixture('THREADS');
+  expect((await post('/admin/'+f.lead.id+'/seller-route',{...f.route,actingAccountRef:'dcard:synthetic'})).status).toBe(409);
+  expect((await post('/admin/'+f.lead.id+'/seller-route',f.route)).status).toBe(200);
+  const prepared=await post('/admin/inquiries/'+f.rid+'/prepare-transfer',{requestId:randomUUID()});expect(prepared.status).toBe(200);
+  expect(prepared.body.platformMessage).toMatchObject({platform:'THREADS',channel:'THREADS_UI',routeKind:'PUBLIC_COMMENT',actingAccountRef:'threads:synthetic',postUrl:f.lead.canonicalUrl,buyerTextIncluded:true,maxChars:500});
+  const v=prepared.body.reservation;
+  const receipt={requestId:randomUUID(),reservationId:v.id,payloadHash:v.payloadHash,routeHash:v.routeHash,leadId:f.lead.id,sourceUrl:f.lead.canonicalUrl,channel:'THREADS_UI',receiptRef:'self:synthetic-not-real-send',sentAt:new Date().toISOString(),outcome:'CONFIRMED_SENT'};
+  expect((await post('/admin/inquiries/'+f.rid+'/delivery',receipt)).body.state).toBe('DELIVERED');
+  const read=async(q:string)=>(await http().get('/leads/'+f.lead.id+'/inquiry?presentation=1&progress=1'+q).set('x-api-key',key)).body.delivery.channel;
+  expect([await read(''),await read('&relay=2'),await read('&relay=3')]).toEqual(['FACEBOOK_UI','FACEBOOK_UI','THREADS_UI']);
+  expect((await http().get('/leads/'+f.lead.id+'/inquiry/'+f.rid+'/actions/'+randomUUID()+'?progress=1&relay=3').set('x-api-key',key)).status).toBe(200);
  });
  test('a platform that refuses the question stops further sends; the buyer sees review, never a Facebook rejection',async()=>{
   const f=await fixture('SHOPEE');expect((await post('/admin/'+f.lead.id+'/seller-route',f.route)).status).toBe(200);

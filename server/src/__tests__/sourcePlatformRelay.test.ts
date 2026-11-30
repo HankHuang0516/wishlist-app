@@ -1,10 +1,11 @@
-import {PLATFORM_CHANNELS,buyerChannel,platformMessagePayload,platformOf,platformRelayIdentity,platformRoute} from '../lib/sourcePlatformRelay';
+import {PLATFORM_CHANNELS,buyerChannel,platformMessagePayload,platformOf,platformRelayIdentity,platformRoute,relayLevel} from '../lib/sourcePlatformRelay';
 import {boundedCommentText,publicCommentText} from '../lib/sourcePublicComment';
 const urls={
  RUTEN:'https://www.ruten.com.tw/item/22646136603920/',
  DCARD:'https://www.dcard.tw/f/fcu_secondhand/p/262421788',
  CAROUSELL:'https://tw.carousell.com/p/%E5%85%A8%E6%96%B0-1474314146/',
  SHOPEE:'https://shopee.tw/Sony-A6400-%E5%96%AE%E6%A9%9F%E8%BA%AB-i.2941581.57359968072',
+ THREADS:'https://www.threads.com/@seller.one/post/DgXrXlxmDNB',
 };
 const routeFor=(key:keyof typeof urls,patch:any={})=>{const p=platformRelayIdentity().find(x=>x.platform===key)!;return {channel:p.channel,routeKind:p.routeKind,publicRouteUrl:urls[key],actingAccountRef:p.accountRefPrefix+'main',...patch};};
 test('each platform is recognised from the item page itself; Facebook, LINE and altered links are not platform relays',()=>{
@@ -16,7 +17,7 @@ test('a platform route asks on the exact item page, with that platform\'s channe
  const r=routeFor('RUTEN');
  for(const patch of [{channel:'DCARD_UI'},{routeKind:'PLATFORM_CHAT'},{publicRouteUrl:urls.RUTEN+'x'},{actingAccountRef:'dcard:main'},{actingAccountRef:'ruten:'},{actingAccountRef:'ruten:有空白 的'},{actingAccountRef:undefined},{actingAccountRef:'ruten:'+'a'.repeat(41)}])expect(platformRoute({...r,...patch},urls.RUTEN)).toBe(false);
  expect(platformRoute(r,urls.DCARD)).toBe(false);expect(platformRoute(null,urls.RUTEN)).toBe(false);
- expect(PLATFORM_CHANNELS).toEqual(['RUTEN_UI','DCARD_UI','CAROUSELL_UI','SHOPEE_UI']);
+ expect(PLATFORM_CHANNELS).toEqual(['RUTEN_UI','DCARD_UI','CAROUSELL_UI','SHOPEE_UI','THREADS_UI']);
 });
 test('the server writes the text: our item name and the buyer\'s question as written, as on Facebook',()=>{
  const p=platformMessagePayload(routeFor('DCARD'),urls.DCARD,'來源線索：歌林除濕機',['雙北可以面交嗎']);
@@ -36,7 +37,15 @@ test('露天 holds 250 characters: a long item name is shortened first, and only
 test('boundedCommentText never exceeds the limit, even for a tiny one',()=>{
  for(const max of [20,40,60,120,250])for(const qs of [[],['還在嗎'],['字'.repeat(300)]]){const r=boundedCommentText('很長的商品名稱'.repeat(20),qs,max);if(max>=40)expect(r.text.length).toBeLessThanOrEqual(max);expect(typeof r.buyerTextIncluded).toBe('boolean');}
 });
-test('installed apps that accept only three channel names still open a room delivered on a platform',()=>{
- expect(buyerChannel('RUTEN_UI',false)).toBe('FACEBOOK_UI');expect(buyerChannel('RUTEN_UI',true)).toBe('RUTEN_UI');
- for(const c of ['FACEBOOK_UI','ECLAW','EMAIL'])expect(buyerChannel(c,false)).toBe(c);
+test('installed apps that accept only the channel names they know still open a room delivered on a platform',()=>{
+ expect([relayLevel(undefined),relayLevel('2'),relayLevel('3'),relayLevel('4')]).toEqual([0,2,3,0]);
+ expect(buyerChannel('RUTEN_UI',0)).toBe('FACEBOOK_UI');expect(buyerChannel('RUTEN_UI',2)).toBe('RUTEN_UI');expect(buyerChannel('RUTEN_UI',3)).toBe('RUTEN_UI');
+ // relay=2 clients (Web 2.0.861–2.0.865, App 2.0.24) reject THREADS_UI; they get the Facebook name, relay=3 the real one.
+ expect(buyerChannel('THREADS_UI',0)).toBe('FACEBOOK_UI');expect(buyerChannel('THREADS_UI',2)).toBe('FACEBOOK_UI');expect(buyerChannel('THREADS_UI',3)).toBe('THREADS_UI');
+ for(const c of ['FACEBOOK_UI','ECLAW','EMAIL'])for(const l of [0,2,3] as const)expect(buyerChannel(c,l)).toBe(c);
+});
+test('Threads: a public reply under the post itself, from our account there; other Threads pages and hosts are not',()=>{
+ expect(platformRoute(routeFor('THREADS'),urls.THREADS)).toBe(true);
+ expect(platformMessagePayload(routeFor('THREADS'),urls.THREADS,'來源線索：二手沙發',['可以載到嘉義嗎'])).toMatchObject({platform:'THREADS',channel:'THREADS_UI',routeKind:'PUBLIC_COMMENT',actingAccountRef:'threads:main',maxChars:500,buyerTextIncluded:true});
+ for(const u of ['https://www.threads.net/@seller.one/post/DgXrXlxmDNB','https://threads.com/@seller.one/post/DgXrXlxmDNB','https://www.threads.com/@seller.one','https://www.threads.com/search?q=x','https://www.threads.com/@seller.one/post/DgXrXlxmDNB/media'])expect(platformOf(u)).toBeNull();
 });

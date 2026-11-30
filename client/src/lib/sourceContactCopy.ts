@@ -18,6 +18,8 @@ const copy = {
  introRuten: ['Wishlist AI 協助按本商品來源代問，不是原賣家。代問會由我們的露天帳號在商品「問與答」公開提問，附上你寫的問題原文，不含你的帳號資料，請不要寫電話、LINE 或連結。現貨、價格與交易條件尚待確認，不會下訂或付款。','Wishlist AI helps ask about this source item. Our Ruten account asks publicly in the item\u2019s Q&A, quoting your question as you wrote it, without your account details, so do not include a phone number, LINE ID or link. Stock, price and transaction terms still need confirmation. No order or payment is created.'],
  introDcard: ['Wishlist AI 協助按本商品來源代問，不是原賣家。代問會由我們的 Dcard 帳號在原文公開留言，附上你寫的問題原文，不含你的帳號資料，請不要寫電話、LINE 或連結。現貨、價格與交易條件尚待確認，不會下訂或付款。','Wishlist AI helps ask about this source item. Our Dcard account asks in a public comment on the original post, quoting your question as you wrote it, without your account details, so do not include a phone number, LINE ID or link. Stock, price and transaction terms still need confirmation. No order or payment is created.'],
  introChat: ['Wishlist AI 協助按本商品來源代問，不是原賣家。代問會由我們的{platform}帳號用平台聊聊私訊賣家，附上你寫的問題原文，不含你的帳號資料，請不要寫電話、LINE 或連結。現貨、價格與交易條件尚待確認，不會下訂或付款。','Wishlist AI helps ask about this source item. Our {platformEn} account messages the seller in the platform\u2019s chat, quoting your question as you wrote it, without your account details, so do not include a phone number, LINE ID or link. Stock, price and transaction terms still need confirmation. No order or payment is created.'],
+ introGift: ['Wishlist AI 協助按本商品來源代問，不是原賣家。贈物由 Wishlist 用統一的文字向贈送者表示想索取，不附你寫的文字，也不含你的帳號資料；多人想要時，贈送者答應後抽籤選一位。不會下訂或付款。','Wishlist AI helps ask about this source item; it is not the seller. For a giveaway, Wishlist asks the giver in its own words, without your text or account details; when several people want it, one is drawn once the giver agrees. Nothing is ordered or paid.'],
+ giftAllowance: ['贈物代問不限次數，也不用代問額度。','Asking about a giveaway has no limit and uses no inquiries.'],
  introOther: ['Wishlist AI 協助按本商品來源代問，不是原賣家。代問會由我們在商品來源平台的帳號聯絡賣家，附上你寫的問題原文，不含你的帳號資料，請不要寫電話、LINE 或連結。現貨、價格與交易條件尚待確認，不會下訂或付款。','Wishlist AI helps ask about this source item. Our account on the item\u2019s source platform contacts the seller, quoting your question as you wrote it, without your account details, so do not include a phone number, LINE ID or link. Stock, price and transaction terms still need confirmation. No order or payment is created.'],
  review: ['此詢問需要人工核查或正在撤回；已保存的外送回執不代表可以繼續轉交。','This inquiry needs human review or withdrawal is in progress. Saved delivery evidence does not authorize further forwarding.'], cancelled: ['後續代問已取消。','Further inquiries have been cancelled.'],
  unavailable: ['來源商品已失效或變更，後續代問已停止；保留原詢問供核查。','The source item is unavailable or has changed. Further inquiries have stopped; the original inquiry remains available for review.'], waiting: ['已接至 Wishlist AI 收件；','Received by Wishlist AI; '], notSent: ['尚未送給賣家','Not sent to the seller'], delivered: ['已人工轉交','Forwarded by a human'], evidence: ['已保存外送回執，後續待核查','Delivery evidence saved; further review required'],
@@ -32,7 +34,9 @@ export function sourceContactText(key: keyof typeof copy, values: Record<string,
 }
 
 // The chat's opening note names how the question reaches this item's seller (2026-11-30: every listed platform relays).
-export function sourceRelayIntro(canonicalUrl: string) {
+// A giveaway is asked in Wishlist's own words for everyone (server giftRound.ts), so no text of the person's is attached.
+export function sourceRelayIntro(canonicalUrl: string, gift = false) {
+ if (gift) return sourceContactText('introGift');
  let host = ''; try { host = new URL(canonicalUrl).hostname; } catch { /* unknown source */ }
  if (host === 'www.facebook.com') return sourceContactText('intro');
  if (host === 'www.ruten.com.tw') return sourceContactText('introRuten');

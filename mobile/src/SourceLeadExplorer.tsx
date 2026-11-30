@@ -3,6 +3,7 @@ import {SourceLeadDetailContent} from './SourceLeadDetailContent';
 import {ProductInterest} from './ProductInterestView';
 import {useNativeSourceInquiry} from './useNativeSourceInquiry';
 import {sourceContactText as t, sourceRelayIntro} from './sourceContactCopy';
+import {sourceLeadIsGift} from './sourceGift';
 import {NativeDisclosure} from './NativeDisclosure';
 import { iosColors, iosRadius, iosType } from './iosTheme';
 import { Ionicons } from '@expo/vector-icons';
@@ -126,6 +127,8 @@ export function useSourceLeads({ api, apiUrl, userId, bounds, q, hidden, onOpenS
 }
 export function SourceLeadInquiry({api,apiUrl,userId,context,onBack}:{api:ReturnType<typeof createApi>;apiUrl:string;userId:number;context:SourceChatContext;onBack:()=>void}) {
  const {scope,room,recovery,ready,error,notice,question,setQuestion,busy,waiting,action}=useNativeSourceInquiry(api,apiUrl,userId,context.id);
+ // Asking about a gift has no limit and uses no inquiry allowance (Hank 2026-11-30): no allowance, and no quoted text.
+ const gift=sourceLeadIsGift({priceText:context.priceText});
  const [editorScope,setEditorScope]=useState('');const editing=editorScope===scope,correction=room?.state==='WAITING_ROUTE',reopening=room?.state==='CANCELLED';
  const pending=recovery.cancel??recovery.inquiry,locked=busy||waiting>0||!ready||!!pending;
  const compose=!room||room.available&&(['INQUIRY','DELIVERED'].includes(room.state)||editing&&(correction||reopening));
@@ -138,11 +141,11 @@ export function SourceLeadInquiry({api,apiUrl,userId,context,onBack}:{api:Return
  <View style={chatPresentation.context}><ListingPhoto uri={context.thumbnailUrl} label={context.title}/><View style={{flex:1}}><Text style={listingPresentation.title}>{context.title}</Text><Text style={listingPresentation.price}>{context.priceText}</Text><Text style={listingPresentation.small}>{context.county}{context.district} · {t('external')}</Text><Pressable accessibilityRole="link" style={{minHeight:48,justifyContent:'center'}} onPress={()=>void Linking.openURL(context.canonicalUrl)}><Text>{t('original')}</Text></Pressable></View></View>
  <ScrollView style={chatPresentation.body} keyboardShouldPersistTaps="handled" contentContainerStyle={{paddingBottom:20,gap:12}}>
  {room?.giftRound&&<View accessibilityRole="summary" accessibilityLiveRegion="polite" style={{flexDirection:'row',alignItems:'center',gap:8,padding:14,borderRadius:iosRadius.control,backgroundColor:room.giftRound.status==='WON'?iosColors.tintSoft:iosColors.brandSoft}}><Ionicons name={room.giftRound.status==='WON'?'gift':'gift-outline'} size={20} color={room.giftRound.status==='WON'?iosColors.tint:iosColors.brand}/><Text style={{flex:1,...iosType.subheadline,fontWeight:'700',color:room.giftRound.status==='WON'?iosColors.tint:iosColors.brand}}>{giftRoundText(room.giftRound)}</Text></View>}
- <ChatMessageBubble mine={false} label="Wishlist AI · 流程提示" text={sourceRelayIntro(context.canonicalUrl)}/><ChatMessageBubble mine={false} label="下一步" text={status}/>
+ <ChatMessageBubble mine={false} label="Wishlist AI · 流程提示" text={sourceRelayIntro(context.canonicalUrl,gift)}/><ChatMessageBubble mine={false} label="下一步" text={status}/>
  {context.locationPrecision==='CONTACT_FOR_LOCATION'&&<Text style={chatPresentation.meta}>{t('contactLocation')}</Text>}
  {room?.transferIssue&&<View style={{padding:16,backgroundColor:'#fff4d6',borderRadius:12}}><Text>{t('selfAskNotice')}</Text><Pressable accessibilityRole="link" style={{minHeight:48,justifyContent:'center'}} onPress={()=>void Linking.openURL(room.transferIssue!.originalPostUrl)}><Text>{t('selfAskOriginal')}</Text></Pressable></View>}
  {room&&<><NativeDisclosure title="對話資訊"><Text style={chatPresentation.meta}>{t('receipt')}{room.id} · {room.state==='DELIVERED'&&room.delivered?t('delivered'):room.delivered?t('evidence'):t('notSent')}</Text></NativeDisclosure>{room.events.map(e=><ChatMessageBubble key={e.requestId} mine={e.action!=='SELLER_REPLY'} label={e.action==='SELLER_REPLY'?t('seller'):e.action==='REVISE'?t('revisedEvent'):e.action==='REOPEN'?t('reopenedEvent'):'你'} time={e.at} text={e.text??(e.action==='CONSENT'?t('consentEvent'):t('cancelEvent'))}/>)}</>}
- <NativeInquiryAllowance api={api} revision={room?.events.length??0}/>
+ {gift?<Text accessibilityRole="text" style={[chatPresentation.meta,{padding:14,borderRadius:iosRadius.control,backgroundColor:iosColors.surface}]}>{t('giftAllowance')}</Text>:<NativeInquiryAllowance api={api} revision={room?.events.length??0}/>}
  {pending&&<View accessibilityRole="summary" style={{padding:16,backgroundColor:'#fff4d6',borderRadius:12}}><Text>{t(pending.operation.version===0?'legacy':'pending')}</Text><NativeDisclosure title={t('savedQuestion')}><Text>{recovery.inquiry?.operation.version===1?recovery.inquiry.operation.payload.text:recovery.inquiry?.operation.legacyPayload?.text}</Text>{pending.operation.version===1&&button(t('retry'),()=>void action('RETRY'),busy||waiting>0||!ready)}</NativeDisclosure></View>}
  {!!error&&<Text accessibilityRole="alert">{error}</Text>}{!!notice&&<Text>{notice}</Text>}{waiting>0&&<Text>{t('wait',{seconds:waiting})}</Text>}
  {pending||!ready?button(t(ready?'read':'restore'),()=>void action('READ'),busy||waiting>0):null}

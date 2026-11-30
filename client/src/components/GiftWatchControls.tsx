@@ -1,7 +1,7 @@
 import {useState} from 'react';
 import {Bell,Check} from 'lucide-react';
 import MarketplaceDialog from './MarketplaceDialog';
-import {GIFT_ASK_MAX,GIFT_TYPES,giftAllowanceNote,giftKindsLabel,useGiftWatch,type GiftWatchDraft} from '../lib/giftWatch';
+import {GIFT_TYPES,giftAllowanceNote,giftKindsLabel,useGiftWatch,type GiftWatchDraft} from '../lib/giftWatch';
 import {getDisplayLocale} from '../utils/localization';
 import './giftWatch.css';
 const say=(zh:string,en:string)=>getDisplayLocale().startsWith('zh')?zh:en;
@@ -12,7 +12,7 @@ const toggle=(on:boolean,label:string,disabled:boolean,change:(v:boolean)=>void)
 export function GiftWatchDialog({token,preset,onClose}:{token:string;preset?:string;onClose:()=>void}){
   const w=useGiftWatch(token,preset),d=w.draft;
   const footer=d&&w.saved?<div className="gift-watch-footer">{w.saved.types.length>0&&!w.changed&&!w.saving?<span className="gift-ok"><Check size={15} aria-hidden="true"/>{say(`已關注 ${w.saved.types.length} 類`,`Following ${w.saved.types.length}`)}</span>:<span/>}
-    <button className="gift-save" disabled={!!w.saving||!w.changed||(d.autoAsk&&!d.askText.trim())} onClick={()=>w.save({...d,email:d.email&&w.saved!.emailAvailable&&d.types.length>0,autoAsk:d.autoAsk&&d.types.length>0})}><Bell size={16} aria-hidden="true"/>{w.saving==='again'?say('正在重新傳送…','Sending again…'):w.saving?say('儲存中…','Saving…'):d.types.length?say('儲存贈物通知','Save giveaway notices'):say('停止贈物通知','Stop giveaway notices')}</button></div>:undefined;
+    <button className="gift-save" disabled={!!w.saving||!w.changed} onClick={()=>w.save({...d,email:d.email&&w.saved!.emailAvailable&&d.types.length>0,autoAsk:d.autoAsk&&d.types.length>0})}><Bell size={16} aria-hidden="true"/>{w.saving==='again'?say('正在重新傳送…','Sending again…'):w.saving?say('儲存中…','Saving…'):d.types.length?say('儲存贈物通知','Save giveaway notices'):say('停止贈物通知','Stop giveaway notices')}</button></div>:undefined;
   return <MarketplaceDialog title={say('贈物通知','Giveaway notices')} closeLabel={say('關閉','Close')} onClose={onClose} footer={footer}><GiftWatchFields w={w}/></MarketplaceDialog>;
 }
 function GiftWatchFields({w}:{w:ReturnType<typeof useGiftWatch>}){
@@ -23,9 +23,8 @@ function GiftWatchFields({w}:{w:ReturnType<typeof useGiftWatch>}){
     <p className="gift-lead">{say('選擇想關注的贈物類型，贈物專區有新的就通知你：推播到已登入的 Wishlist App，也可以寄到已驗證的信箱。','Choose the kinds of giveaways to follow. New ones are pushed to your signed-in Wishlist app, and can be emailed to a verified address.')}</p>
     <fieldset><legend>{say('關注的類型','Kinds to follow')}</legend><div className="gift-pills">{GIFT_TYPES.map(t=><button type="button" key={t.id} aria-pressed={d.types.includes(t.id)} disabled={busy} className={d.types.includes(t.id)?'on':''} onClick={()=>kind(t.id)}>{d.types.includes(t.id)&&<Check size={14} aria-hidden="true"/>}{say(t.label,t.en)}</button>)}</div></fieldset>
     <div className="gift-row"><div><b>{say('也寄 Email','Email me too')}</b><span>{s.emailAvailable?say('最多每 3 小時一封，列出這段時間的新贈物','At most one email every 3 hours, listing the new giveaways'):say('帳號信箱驗證後才能寄送','Available after your account email is verified')}</span></div>{toggle(d.email&&s.emailAvailable,say('也寄 Email','Email me too'),busy||!s.emailAvailable||!d.types.length,v=>set({email:v}))}</div>
-    <div className="gift-row"><div><b>{say('新贈物自動代問','Auto-ask for new giveaways')}</b><span>{say('有新的贈物時，Wishlist AI 立刻用下面這句幫你問贈送者；多人想要時，贈送者答應後抽籤選一位','When a new giveaway arrives, Wishlist AI asks the giver right away in these words; when several people want it, one is drawn once the giver agrees')}</span></div>{toggle(d.autoAsk,say('新贈物自動代問','Auto-ask for new giveaways'),busy||!d.types.length,v=>set({autoAsk:v}))}</div>
+    <div className="gift-row"><div><b>{say('新贈物自動代問','Auto-ask for new giveaways')}</b><span>{say('有新的贈物時，由 Wishlist 統一幫你向贈送者表示想索取，不用自己寫；多人想要時，贈送者答應後抽籤選一位','When a new giveaway arrives, Wishlist asks the giver for you in its own words; when several people want it, one is drawn once the giver agrees')}</span></div>{toggle(d.autoAsk,say('新贈物自動代問','Auto-ask for new giveaways'),busy||!d.types.length,v=>set({autoAsk:v}))}</div>
     {d.autoAsk&&<>
-      <label className="gift-text"><span>{say('代問內容（會原文轉給贈送者，不要寫電話或 LINE）','What to ask (sent to the giver as written; no phone number or LINE)')}</span><textarea rows={2} maxLength={GIFT_ASK_MAX} value={d.askText} disabled={busy} onChange={e=>set({askText:e.target.value})}/><small>{[...d.askText].length}/{GIFT_ASK_MAX}</small></label>
       <div className="gift-per-day"><span>{say('每天最多自動代問','Auto-ask at most')}</span><div role="radiogroup" aria-label={say('每天最多自動代問','Auto-ask at most')}>{([1,2,3] as const).map(n=><button type="button" role="radio" key={n} aria-checked={d.askPerDay===n} className={d.askPerDay===n?'on':''} disabled={busy} onClick={()=>set({askPerDay:n})}>{say(`${n} 件`,`${n} a day`)}</button>)}</div></div>
       <p className="gift-quota">{giftAllowanceNote(s.allowance)}</p>
     </>}

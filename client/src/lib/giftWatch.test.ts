@@ -9,7 +9,7 @@ describe('贈物通知 on the Web',()=>{
     expect(GIFT_TYPES).toEqual(giftZone.children);
   });
   it('accepts only a whole, known answer and keeps the zone order',()=>{
-    const ok={types:['kids','home'],email:true,emailAvailable:true,pushDevices:1,updatedAt:'2026-11-30T10:00:00.000Z',autoAsk:true,askText:'還在嗎？',askPerDay:2,askedToday:1,allowance:{premium:false,freeRemaining:2,freeWeeklyLimit:3,resetsAt:'2026-12-06T16:00:00.000Z'}};
+    const ok={types:['kids','home'],email:true,emailAvailable:true,pushDevices:1,updatedAt:'2026-11-30T10:00:00.000Z',autoAsk:true,askPerDay:2,askedToday:1,allowance:{premium:false,freeRemaining:2,freeWeeklyLimit:3,resetsAt:'2026-12-06T16:00:00.000Z'}};
     expect(parseGiftWatch(ok)).toEqual({...ok,types:['home','kids']});
     for(const bad of [null,{...ok,types:['gifts']},{...ok,pushDevices:-1},{...ok,email:'no'},{...ok,askPerDay:4},{...ok,allowance:undefined},{types:[],email:false,emailAvailable:false,pushDevices:0,updatedAt:null}])
       expect(()=>parseGiftWatch(bad)).toThrow();

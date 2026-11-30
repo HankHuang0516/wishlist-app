@@ -9,7 +9,7 @@ import prisma from '../../lib/prisma';
 import { createSourceLeadAdmin, createSourceLeadRoutes } from '../../routes/sourceLeadRoutes';
 import { parseLead } from '../../lib/sourceLeadRules';
 import { platformRelayIdentity } from '../../lib/sourcePlatformRelay';
-import { catalogSync } from '../../lib/publicCatalog';
+import { rebuildCatalogRows } from '../../lib/publicCatalog';
 import { processGiftArrivals } from '../../lib/giftWatch';
 import { autoAskGift } from '../../lib/giftRound';
 const run = process.env.TEST_DATABASE_URL ? describe : describe.skip;
@@ -44,7 +44,7 @@ run('gift rounds: auto-ask, one comment for everyone, the draw (isolated DB)', (
     require('../../../../scripts/assert-test-database.cjs').assertTestDatabase(process.env.DATABASE_URL); verified = true;
     process.env.SOURCE_LEADS_PUBLIC_ENABLED = '1'; delete process.env.PUBLIC_CATALOG_DISABLED;
     for (const who of ['amy', 'ben', 'cat', 'dan', 'eve', 'plain']) { const key = randomUUID(); users[who] = { key, id: (await prisma.user.create({ data: { phoneNumber: 'synthetic-gift-' + who + '-' + randomUUID(), password: 'unused', apiKey: key, name: '合成' } })).id }; }
-    for (const who of ['amy', 'ben']) await prisma.giftWatch.create({ data: { userId: users[who].id, types: ['home'], autoAsk: true, askText: who === 'amy' ? '請問還在嗎？我可以週末自取' : '想索取，謝謝', askPerDay: 1 } });
+    for (const who of ['amy', 'ben']) await prisma.giftWatch.create({ data: { userId: users[who].id, types: ['home'], autoAsk: true, askPerDay: 1 } });
     await prisma.pushDevice.create({ data: { id: randomUUID(), userId: users.cat.id, authVersion: 0, expoPushToken: 'ExpoPushToken[gift_round_' + randomUUID().slice(0, 8) + ']', bindingId: randomUUID(), platform: 'android', registeredAt: new Date(Date.now() - 60_000) } });
     const app = express(); app.use(express.json()); app.use('/leads', createSourceLeadRoutes()); app.use('/admin', (_q, r, n) => { r.locals.verifiedAdminRequest = true; n(); }, createSourceLeadAdmin(() => admin)); server = createServer(app);
     await new Promise<void>((resolve, reject) => { server.once('error', reject); server.listen(0, '127.0.0.1', resolve); });
@@ -62,20 +62,22 @@ run('gift rounds: auto-ask, one comment for everyone, the draw (isolated DB)', (
   });
 
   test('auto-ask, one comment counting everyone, later askers join, the giver agrees, one is drawn; after the draw nobody else is asked', async () => {
-    // Only this lead's entry is needed: the shared CI database may already hold tens of thousands of other entries.
+    // Only this lead's entry is needed: on CI a scale test may leave a backlog that catalogSync declines and buildCatalog
+    // would spend minutes on.
     const { lead, route } = await giftLead();
-    await catalogSync();
+    await rebuildCatalogRows([{ kind: 'source', refId: lead.id }]);
     expect((await prisma.publicCatalogEntry.findUnique({ where: { key: 'source:' + lead.id } }))?.mainId).toBe('gifts');
     await processGiftArrivals(new Date(), async () => ({ success: true }));
     const amy = (await room('amy', lead.id)).body, ben = (await room('ben', lead.id)).body;
     expect([amy.state, ben.state]).toEqual(['WAITING_ROUTE', 'WAITING_ROUTE']);
-    expect(amy.events.at(-1)).toMatchObject({ action: 'ASK', text: '請問還在嗎？我可以週末自取' });
+    expect(amy.events.at(-1)).toMatchObject({ action: 'ASK', text: '想索取這件贈物（由 Wishlist 自動代問）' });
     expect([await used('amy'), await used('ben')]).toEqual([1, 1]);
     expect(await prisma.giftWatch.findUnique({ where: { userId: users.amy.id } })).toMatchObject({ askCount: 1 });
 
     expect((await post('/admin/' + lead.id + '/seller-route', route)).status).toBe(200);
     const prepared = await post('/admin/inquiries/' + amy.id + '/prepare-transfer', { requestId: randomUUID() }); expect(prepared.status).toBe(200);
-    expect(prepared.body.platformMessage.text).toBe('您好，請問「合成實木書桌」還在嗎？有買家想問：「請問還在嗎？我可以週末自取」目前有 2 位 Wishlist 使用者透過自動代問想索取，若您願意贈送，我們會抽籤選出一位。謝謝。');
+    // Wishlist's own words for everyone, with the honest count; nobody's question is quoted.
+    expect(prepared.body.platformMessage).toMatchObject({ text: '您好，請問「合成實木書桌」還在嗎？目前有 2 位 Wishlist 使用者透過自動代問想索取，若您願意贈送，我們會抽籤選出一位。謝謝。', buyerTextIncluded: false });
     expect((await http().get('/admin/inquiries/' + amy.id + '/transfer-preflight').set('x-admin-key', admin)).body.platformMessage).toEqual(prepared.body.platformMessage);
     // Ben is counted in that comment: his own room does not go out while it is reserved.
     expect((await post('/admin/inquiries/' + ben.id + '/prepare-transfer', { requestId: randomUUID() })).body.errorCode).toBe('GIFT_ROUND_RESERVED');
@@ -109,7 +111,7 @@ run('gift rounds: auto-ask, one comment for everyone, the draw (isolated DB)', (
     expect((await room('dan', lead.id)).body.giftRound).toEqual({ status: 'QUEUED_AFTER_DRAW', entrants: null, drawnAt: null });
     expect(await used('dan')).toBe(0);
     // Auto-ask after the draw asks nothing and uses nothing.
-    expect(await prisma.$transaction(tx => autoAskGift(tx, users.eve.id, lead.id, '想要'))).toBe('QUEUED_AFTER_DRAW');
+    expect(await prisma.$transaction(tx => autoAskGift(tx, users.eve.id, lead.id))).toBe('QUEUED_AFTER_DRAW');
     expect(await prisma.sourceLeadInquiry.count({ where: { buyerUserId: users.eve.id } })).toBe(0);
   }, 60_000);
 

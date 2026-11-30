@@ -65,19 +65,22 @@ describe('贈物通知', () => {
 describe('新贈物自動代問 and gift rounds', () => {
   const { queueSentence } = require('../lib/sourcePublicComment');
   const { giftRoundText } = require('../lib/giftNotice');
-  it('says how many people want the gift and how many by auto-ask, as it is', () => {
+  it('asks a gift in Wishlist\'s own words, saying how many want it and how many by auto-ask, as it is', () => {
+    const { publicCommentText } = require('../lib/sourcePublicComment');
     expect(queueSentence({ askers: 3, auto: 3 })).toBe('目前有 3 位 Wishlist 使用者透過自動代問想索取，若您願意贈送，我們會抽籤選出一位。');
     expect(queueSentence({ askers: 3, auto: 1 })).toBe('目前有 3 位 Wishlist 使用者想索取（其中 1 位是自動代問），若您願意贈送，我們會抽籤選出一位。');
     expect(queueSentence({ askers: 2, auto: 0 })).toBe('目前有 2 位 Wishlist 使用者想索取，若您願意贈送，我們會抽籤選出一位。');
-    expect(queueSentence({ askers: 1, auto: 1 })).toBe('（這是 Wishlist 使用者設定的自動代問。）');
-    expect(queueSentence({ askers: 1, auto: 0 })).toBe('');
-    expect(queueSentence(undefined)).toBe('');
+    expect(queueSentence({ askers: 1, auto: 1 })).toBe('有 1 位 Wishlist 使用者透過自動代問想索取，若您願意贈送，請回覆告訴我們。');
+    expect(queueSentence({ askers: 1, auto: 0 })).toBe('有 1 位 Wishlist 使用者想索取，若您願意贈送，請回覆告訴我們。');
+    expect(publicCommentText('來源線索：書桌', ['可以寄送嗎？我在台南'], { askers: 2, auto: 1 })).toBe('您好，請問「書桌」還在嗎？目前有 2 位 Wishlist 使用者想索取（其中 1 位是自動代問），若您願意贈送，我們會抽籤選出一位。謝謝。');
+    expect(publicCommentText('書桌', ['可以寄送嗎'])).toBe('您好，請問「書桌」還在嗎？有買家想問：「可以寄送嗎」謝謝。');
   });
-  it('takes auto-ask settings with words that may be published, and still takes the 2.0.862 two-field form', () => {
-    expect(giftWatchInput({ types: ['home'], email: false, autoAsk: true, askText: '  請問還在嗎？  可以自取 ', askPerDay: 2 })).toEqual({ types: ['home'], email: false, autoAsk: true, askText: '請問還在嗎？ 可以自取', askPerDay: 2 });
+  it('takes auto-ask with how many a day (Wishlist writes the words), and still takes the 2.0.862 two-field form', () => {
+    expect(giftWatchInput({ types: ['home'], email: false, autoAsk: true, askPerDay: 2 })).toEqual({ types: ['home'], email: false, autoAsk: true, askPerDay: 2 });
     expect(giftWatchInput({ types: ['home'], email: false })).toEqual({ types: ['home'], email: false });
-    for (const patch of [{ askText: '請打 0912-345-678' }, { askText: '加賴 @abcde' }, { askText: 'https://example.com' }, { askText: '' }, { askText: '字'.repeat(101) }, { askPerDay: 4 }, { autoAsk: 'yes' }])
-      expect(() => giftWatchInput({ types: ['home'], email: false, autoAsk: true, askText: '還在嗎', askPerDay: 1, ...patch })).toThrow();
+    for (const patch of [{ askPerDay: 4 }, { askPerDay: 0 }, { autoAsk: 'yes' }])
+      expect(() => giftWatchInput({ types: ['home'], email: false, autoAsk: true, askPerDay: 1, ...patch })).toThrow();
+    expect(() => giftWatchInput({ types: ['home'], email: false, autoAsk: true, askText: '還在嗎', askPerDay: 1 })).toThrow();
     expect(() => giftWatchInput({ types: ['home'], email: false, autoAsk: true })).toThrow();
   });
   it('a gift notice says when it asked, and a round notice says where the room stands', () => {

@@ -1343,7 +1343,8 @@ model GiftWatch {
  emailedThrough DateTime @default(now())
  pushedAt DateTime?
  emailedAt DateTime?
- // 新贈物自動代問 (giftRound.ts): ask in these words for new gifts of the followed types, at most askPerDay a Taipei day.
+ // 新贈物自動代問 (giftRound.ts): ask for new gifts of the followed types, at most askPerDay a Taipei day. askText is
+ // unused since Wishlist writes every gift question itself (Hank 2026-11-30); the column stays empty.
  autoAsk Boolean @default(false)
  askText String @default("")
  askPerDay Int @default(1)

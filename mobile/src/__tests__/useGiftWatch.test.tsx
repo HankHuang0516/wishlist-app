@@ -4,7 +4,7 @@ import {afterEach,beforeEach,describe,expect,it,vi} from 'vitest';
 import {ApiError,type createApi} from '../api';
 import {useGiftWatch} from '../useGiftWatch';
 
-const answer=(changes:Record<string,unknown>={})=>({types:['home'],email:false,emailAvailable:true,pushDevices:1,updatedAt:null,autoAsk:false,askText:'請問這個還在嗎？我想索取，可以自取，謝謝！',askPerDay:1,askedToday:0,allowance:{premium:false,freeRemaining:3,freeWeeklyLimit:3,resetsAt:'2026-11-30T16:00:00.000Z'},...changes});
+const answer=(changes:Record<string,unknown>={})=>({types:['home'],email:false,emailAvailable:true,pushDevices:1,updatedAt:null,autoAsk:false,askPerDay:1,askedToday:0,allowance:{premium:false,freeRemaining:3,freeWeeklyLimit:3,resetsAt:'2026-11-30T16:00:00.000Z'},...changes});
 type Call=[string,{method?:string;body?:string}|undefined];
 function setup(responses:Array<unknown|Error>){
  const calls:Call[]=[];
@@ -34,21 +34,18 @@ describe('贈物通知 settings state',()=>{
   let sent=false;act(()=>{sent=hook.result.current.save();});expect(sent).toBe(true);
   await flush();expect(hook.result.current.saving).toBe('resending');expect(hook.result.current.saved).toBeNull();
   await flush(1000);expect(calls).toHaveLength(3);expect(calls[1][1]?.body).toBe(calls[2][1]?.body);expect(calls[2][1]?.method).toBe('PUT');
-  expect(JSON.parse(calls[2][1]!.body!)).toEqual({types:['home','kids'],email:false,autoAsk:true,askText:'請問這個還在嗎？我想索取，可以自取，謝謝！',askPerDay:2});
+  expect(JSON.parse(calls[2][1]!.body!)).toEqual({types:['home','kids'],email:false,autoAsk:true,askPerDay:2});
   expect(hook.result.current.saving).toBe('idle');expect(hook.result.current.saved?.types).toEqual(['home','kids']);
  });
- it('shows the server words of a rejected input and does not send it again',async()=>{
-  const words='自動代問的內容不能有電話、Email、LINE 或連結，最多 100 字';
-  const {calls,hook}=setup([answer(),new ApiError(400,'NOTIFICATION_INPUT_REJECTED',undefined,words)]);
-  await flush();act(()=>{hook.result.current.update({askText:'加我 LINE abc123'});});act(()=>{hook.result.current.save();});
-  await flush(60000);expect(hook.result.current.issue).toBe(words);expect(hook.result.current.saving).toBe('idle');expect(calls).toHaveLength(2);expect(JSON.parse(calls[1][1]!.body!).askText).toBe('加我 LINE abc123');
-  expect(hook.result.current.draft?.askText).toBe('加我 LINE abc123');
+ it('says plainly when the server does not accept the setting, and does not send it again',async()=>{
+  const {calls,hook}=setup([answer(),new ApiError(400,'NOTIFICATION_INPUT_REJECTED')]);
+  await flush();act(()=>{hook.result.current.update({types:['home','pets'],autoAsk:true,askPerDay:3});});act(()=>{hook.result.current.save();});
+  await flush(60000);expect(hook.result.current.issue).toBe('這個設定沒有被接受，請重新選擇類型後儲存。');expect(hook.result.current.saving).toBe('idle');expect(calls).toHaveLength(2);
+  expect(Object.keys(JSON.parse(calls[1][1]!.body!)).sort()).toEqual(['askPerDay','autoAsk','email','types']);expect(hook.result.current.draft?.types).toEqual(['home','pets']);
  });
- it('asks to sign in again when the session ended, and checks the words before sending',async()=>{
+ it('asks to sign in again when the session ended, with nothing to check before sending',async()=>{
   const {calls,hook}=setup([answer(),new ApiError(401)]);
-  await flush();act(()=>{hook.result.current.update({askText:'   '});});let sent=true;act(()=>{sent=hook.result.current.save();});
-  expect(sent).toBe(false);expect(hook.result.current.issue).toBe('請填寫代問內容');expect(calls).toHaveLength(1);
-  act(()=>{hook.result.current.update({askText:'還在嗎？'});});act(()=>{hook.result.current.save();});await flush(60000);
+  await flush();let sent=false;act(()=>{sent=hook.result.current.save();});expect(sent).toBe(true);await flush(60000);
   expect(hook.result.current.issue).toBe('請重新登入後再儲存');expect(calls).toHaveLength(2);
  });
 });

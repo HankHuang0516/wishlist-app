@@ -94,7 +94,7 @@ export function giftRoundText(round: GiftRound) {
  return round.status === 'QUEUED' ? '已排隊，贈送者答應給之後會抽籤' + (round.entrants ? `（共 ${round.entrants} 人）` : '')
   : round.status === 'WON' ? '你抽中了！請看贈送者的回覆，盡快聯絡取件'
   : round.status === 'NOT_DRAWN' ? '這次沒抽中' + (round.entrants ? `（共 ${round.entrants} 人排隊）` : '')
-  : '已有人排隊，這次沒有幫你代問，代問額度已退回';
+  : '已有人排隊，這次沒有幫你代問';
 }
 export type LeadRoom = {
     giftRound?: GiftRound;

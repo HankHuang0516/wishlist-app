@@ -75,13 +75,16 @@ describe('新贈物自動代問 and gift rounds', () => {
     expect(publicCommentText('來源線索：書桌', ['可以寄送嗎？我在台南'], { askers: 2, auto: 1 })).toBe('您好，請問「書桌」還在嗎？目前有 2 位 Wishlist 使用者想索取（其中 1 位是自動代問），若您願意贈送，我們會抽籤選出一位。謝謝。');
     expect(publicCommentText('書桌', ['可以寄送嗎'])).toBe('您好，請問「書桌」還在嗎？有買家想問：「可以寄送嗎」謝謝。');
   });
-  it('takes auto-ask with how many a day (Wishlist writes the words), and still takes the 2.0.862 two-field form', () => {
-    expect(giftWatchInput({ types: ['home'], email: false, autoAsk: true, askPerDay: 2 })).toEqual({ types: ['home'], email: false, autoAsk: true, askPerDay: 2 });
+  it('takes auto-ask without a limit (Wishlist writes the words); still takes the 2.0.862 two-field and 2.0.863 four-field forms', () => {
+    expect(giftWatchInput({ types: ['home'], email: false, autoAsk: true })).toEqual({ types: ['home'], email: false, autoAsk: true });
+    // Web 2.0.863 / App 2.0.24 still send how many a day; it is accepted and limits nothing.
+    expect(giftWatchInput({ types: ['home'], email: false, autoAsk: true, askPerDay: 2 })).toEqual({ types: ['home'], email: false, autoAsk: true });
     expect(giftWatchInput({ types: ['home'], email: false })).toEqual({ types: ['home'], email: false });
     for (const patch of [{ askPerDay: 4 }, { askPerDay: 0 }, { autoAsk: 'yes' }])
       expect(() => giftWatchInput({ types: ['home'], email: false, autoAsk: true, askPerDay: 1, ...patch })).toThrow();
     expect(() => giftWatchInput({ types: ['home'], email: false, autoAsk: true, askText: '還在嗎', askPerDay: 1 })).toThrow();
-    expect(() => giftWatchInput({ types: ['home'], email: false, autoAsk: true })).toThrow();
+    expect(() => giftWatchInput({ types: ['home'], email: false, askPerDay: 1 })).toThrow();
+    expect(() => giftWatchInput({ types: ['home'], email: false, autoAsk: 'yes' })).toThrow();
   });
   it('a gift notice says when it asked, and a round notice says where the room stands', () => {
     expect(giftPushText(1, { type: 'home', title: '書桌' }, 1)).toBe('贈物專區有新的家具家居：書桌。已送出代問請求');
@@ -89,7 +92,7 @@ describe('新贈物自動代問 and gift rounds', () => {
     const draw = { winner: 'a', entrants: ['a', 'b', 'c'], drawnAt: '2026-11-30T10:00:00.000Z' };
     expect(giftRoundText('來源線索：書桌', { id: 'a', delivery: { giftDraw: draw } })).toBe('你抽中了「書桌」！打開 Wishlist 看贈送者的回覆，盡快聯絡取件。');
     expect(giftRoundText('書桌', { id: 'b', delivery: { giftDraw: draw } })).toBe('「書桌」這次沒抽中，共 3 人排隊。');
-    expect(giftRoundText('書桌', { id: 'd', delivery: { giftLate: { at: 'x' } } })).toContain('代問額度已退回');
+    expect(giftRoundText('書桌', { id: 'd', delivery: { giftLate: { at: 'x' } } })).toBe('「書桌」已有人排隊，贈送者已選好人，這次沒有幫你代問。');
     expect(giftRoundText('書桌', { id: 'b', delivery: { giftRound: { primary: 'a' } } })).toBe('「書桌」已有人排隊，已幫你加入抽籤；贈送者答應給之後會抽出一位。');
     expect(giftRoundText('書桌', { id: 'x', delivery: null })).toBeNull();
   });

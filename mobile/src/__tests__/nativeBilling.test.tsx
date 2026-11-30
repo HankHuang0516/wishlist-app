@@ -3,6 +3,7 @@ import React from 'react';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { NativeBilling } from '../NativeBilling';
+import { ApiError } from '../api';
 import { billingPlans, purchaseRequest } from '../billingPlans';
 import type { BillingBenefits } from '../billingBenefits';
 import type { StoreProduct } from '../billingPlans';
@@ -142,6 +143,32 @@ describe('native billing entry and purchase flow', () => {
     await detail(); await act(async () => store.callbacks.onPurchaseSuccess(receipt));
     await screen.findByText('付款結果尚未確認。請保留原交易並查核，不要再次購買。');
     expect(store.finishTransaction).not.toHaveBeenCalled();
+  });
+  it('says plainly that a store test purchase by an account without test benefits granted nothing, and neither keeps nor finishes it', async () => {
+    const mismatch = async (path: string) => path === '/payment/benefits' ? benefits : path === '/marketing/availability' ? { permanentCreditsRemaining: 7 }
+      : Promise.reject(new ApiError(422, 'BILLING_ENVIRONMENT_MISMATCH'));
+    const text = '這筆是商店的測試購買，不會扣款；這個帳號沒有開放測試權益，所以沒有開通尊榮版。';
+    api.mockImplementation(mismatch);
+    await detail(); await act(async () => store.callbacks.onPurchaseSuccess(receipt));
+    await screen.findByText(text);
+    expect(screen.queryByText('付款結果尚未確認。請保留原交易並查核，不要再次購買。')).toBeNull();
+    // The result is known: no remembered purchase to check again, and the purchase button is not held as 請先查核原交易.
+    expect(screen.queryByRole('button', { name: '請先查核原交易' })).toBeNull();
+    expect(screen.queryByRole('button', { name: '重新查核原交易' })).toBeNull();
+    expect(screen.getByRole('button', { name: '前往商店確認訂閱' }).hasAttribute('disabled')).toBe(false);
+    expect(api.mock.calls.filter(call => call[0] === '/payment/verify')).toHaveLength(1);
+    expect(store.finishTransaction).not.toHaveBeenCalled(); expect(store.requestPurchase).not.toHaveBeenCalled();
+    cleanup(); vi.clearAllMocks(); store.platform = 'ios'; api.mockImplementation(mismatch);
+    await detail(); await act(async () => store.callbacks.onPurchaseSuccess(receipt));
+    await screen.findByText(text);
+    expect(store.finishTransaction).not.toHaveBeenCalled();
+  });
+  it('still keeps a receipt unconfirmed for any other server refusal', async () => {
+    api.mockImplementation(async (path: string) => path === '/payment/benefits' ? benefits : path === '/marketing/availability' ? { permanentCreditsRemaining: 7 }
+      : Promise.reject(new ApiError(422, 'BILLING_RECEIPT_REJECTED')));
+    await detail(); await act(async () => store.callbacks.onPurchaseSuccess(receipt));
+    await screen.findByText('付款結果尚未確認。請保留原交易並查核，不要再次購買。');
+    expect(screen.getByRole('button', { name: '請先查核原交易' }).hasAttribute('disabled')).toBe(true);
   });
   it('keeps pending-payment approval distinct from completed payment', async () => {
     await detail(); await act(async () => store.callbacks.onPurchaseSuccess({ ...receipt, purchaseState: 'pending' }));

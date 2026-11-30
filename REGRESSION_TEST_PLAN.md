@@ -70,6 +70,13 @@ Verify that the chat summary and open dialog agree immediately after confirm/can
 - Installed apps before the next app release show the push as a system notice when the app is in the background; it carries `kind:'gift'`, which they do not route yet.
 - The account deletion inventory counts a gift follow under 通知偏好 (its keys are unchanged for released apps).
 
+### Threads as a source and a relay platform — Web 2.0.866, App 2.0.25
+
+- Owner request 2026-11-30: 「將 thread 收錄到開發二手商品來源以及聊聊代問」. Threads posts are imported like Dcard posts (archive id `TH<post code>-NN`, canonical URL `https://www.threads.com/@handle/post/<code>`; no server change is needed to store or publish them).
+- Relay: `THREADS` / `THREADS_UI` / `PUBLIC_COMMENT` on `www.threads.com/@…/post/<code>` only (not threads.net, not the bare host, not a profile or media page), 500 characters, account reference `threads:…`. The reply goes under the original post from our signed-in Threads account; the author answers in the same thread.
+- Clients ask with `relay=3` (Web 2.0.866, App 2.0.25) and accept `THREADS_UI`. `relay=2` clients (Web 2.0.861–2.0.865, App 2.0.24) reject unknown channel names, so a room delivered on Threads answers them `FACEBOOK_UI` (they never show the name); `relay=3` gets the real channel. The receipt endpoint accepts `relay=2` or `3`, anything else 404.
+- The chat's opening note for a Threads item says our Threads account replies under the original post with the question as written.
+
 ### Buyer questions relayed on every listed platform — Web 2.0.861
 
 - An item from 露天, Dcard, 旋轉拍賣 or 蝦皮 can be asked about like a Facebook item. The route is bound on the item's own page (the exact canonical URL, no query or fragment) with that platform's channel and kind: 露天 `RUTEN_UI`/`PUBLIC_QUESTION` (the item's 問與答), Dcard `DCARD_UI`/`PUBLIC_COMMENT` (a comment on the original post), 旋轉拍賣 `CAROUSELL_UI` and 蝦皮 `SHOPEE_UI`/`PLATFORM_CHAT` (the platform's chat with the seller). The account is an opaque `actingAccountRef` with the platform's prefix (`ruten:…`, `dcard:…`, `carousell:…`, `shopee:…`); a Facebook page id, another platform's prefix, another kind or another URL is refused.

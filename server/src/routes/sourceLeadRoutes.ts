@@ -28,7 +28,7 @@ import { authenticateToken, AuthRequest } from '../middleware/auth';
 import { marketplaceAdmin } from '../middleware/marketplaceAdmin';
 import { isListingId } from '../lib/listingRules';
 import { LeadError, object, exact, parseLead, leadCurrent, leadDTO, digest, transferSnapshot, routeCurrent, contactRoutingDTO, publicUrl, ref, date, LeadEvent } from '../lib/sourceLeadRules';
-import { PLATFORM_CHANNELS, platformRoute, platformMessagePayload, platformRelayIdentity, buyerChannel } from '../lib/sourcePlatformRelay';
+import { PLATFORM_CHANNELS, platformRoute, platformMessagePayload, platformRelayIdentity, buyerChannel, relayLevel, type RelayLevel } from '../lib/sourcePlatformRelay';
 import { giftPrepare, giftDelivered, giftReplyRoom, giftReplied, leadIsGift, testBuyer } from '../lib/giftRound';
 import { giftView } from '../lib/giftNotice';
 const enabled = () => process.env.SOURCE_LEADS_PUBLIC_ENABLED === '1';
@@ -46,7 +46,7 @@ const commentQuestions=(qs:any[])=>qs.map((q:any)=>q.text);
 const outboundPayload=(lead:any,qs:any[],queue?:any)=>publicCommentRoute(lead.sellerRoute,lead.canonicalUrl)?{publicComment:publicCommentPayload(lead.sellerRoute,lead.canonicalUrl,lead.title,commentQuestions(qs),queue)}:platformRoute(lead.sellerRoute,lead.canonicalUrl)?{platformMessage:platformMessagePayload(lead.sellerRoute,lead.canonicalUrl,lead.title,commentQuestions(qs),queue)}:{};
 const serverWritten=(lead:any)=>publicCommentRoute(lead.sellerRoute,lead.canonicalUrl)||platformRoute(lead.sellerRoute,lead.canonicalUrl);
 // giftAware (gift=1): the room's place in a gift round; older clients reject fields they do not know.
-const dto = (r: any, l: any, presentation = false, progress = false, platformAware = false, giftAware = false) => ({ ...(progress && r.delivery?.transferIssue?.code === 'FACEBOOK_COMMENT_REJECTED' ? { transferIssue: { code: 'FACEBOOK_COMMENT_REJECTED', checkedAt: r.delivery.transferIssue.checkedAt, originalPostUrl: l.canonicalUrl } } : {}), id: r.id, leadId: r.leadId, state: r.state, available: enabled() && leadCurrent(l) && r.leadContentHash === l.contentHash, events: (r.events as LeadEvent[]).filter(e => presentation || e.action !== 'SELLER_REPLY').map(({ requestId, action, text, at, reservationId }) => ({ requestId, action, text, at, ...(presentation&&reservationId?{reservationId}:{}) })), transferHash: digest(transferSnapshot(l, r.events as LeadEvent[])), routeVerified: routeCurrent(l), delivered: !!r.delivery?.receipt, delivery: r.delivery?.receipt ? { at: r.delivery.receipt.sentAt, channel: buyerChannel(r.delivery.receipt.channel, platformAware), verification: 'MANUAL_UI_RECEIPT' } : null, ...(giftAware ? giftView(r) : {}), checkoutEnabled: false, orderCreated: false, notice: 'Agent 只協助收件；未核原賣家路由前不發送，不代表在售或成交。' });
+const dto = (r: any, l: any, presentation = false, progress = false, platformAware: RelayLevel = 0, giftAware = false) => ({ ...(progress && r.delivery?.transferIssue?.code === 'FACEBOOK_COMMENT_REJECTED' ? { transferIssue: { code: 'FACEBOOK_COMMENT_REJECTED', checkedAt: r.delivery.transferIssue.checkedAt, originalPostUrl: l.canonicalUrl } } : {}), id: r.id, leadId: r.leadId, state: r.state, available: enabled() && leadCurrent(l) && r.leadContentHash === l.contentHash, events: (r.events as LeadEvent[]).filter(e => presentation || e.action !== 'SELLER_REPLY').map(({ requestId, action, text, at, reservationId }) => ({ requestId, action, text, at, ...(presentation&&reservationId?{reservationId}:{}) })), transferHash: digest(transferSnapshot(l, r.events as LeadEvent[])), routeVerified: routeCurrent(l), delivered: !!r.delivery?.receipt, delivery: r.delivery?.receipt ? { at: r.delivery.receipt.sentAt, channel: buyerChannel(r.delivery.receipt.channel, platformAware), verification: 'MANUAL_UI_RECEIPT' } : null, ...(giftAware ? giftView(r) : {}), checkoutEnabled: false, orderCreated: false, notice: 'Agent 只協助收件；未核原賣家路由前不發送，不代表在售或成交。' });
 export function createSourceLeadAdmin(getCredential: () => unknown = () => process.env.ADMIN_API_KEY) {
     const router = Router();
     router.use(marketplaceAdmin(getCredential));
@@ -422,13 +422,13 @@ export function createSourceLeadRoutes() {
             where: { leadId_buyerUserId: { leadId: String(req.params.id), buyerUserId: req.user.id } },
             include: { lead: true }
         });
-        return res.json(row ? dto(row, row.lead, req.query.presentation === '1', req.query.progress === '1', req.query.relay === '2', req.query.gift === '1') : null);
+        return res.json(row ? dto(row, row.lead, req.query.presentation === '1', req.query.progress === '1', relayLevel(req.query.relay), req.query.gift === '1') : null);
     } catch (e) { return fail(res, e); } });
     // A private receipt proves the original action, including its consent
     // snapshot. Current room state alone is not an action acknowledgement.
     router.get('/:id/inquiry/:roomId/actions/:requestId', authenticateToken, async (req: AuthRequest, res) => { try {
         res.set('Cache-Control', 'private, no-store');
-        if (!req.user || ![req.params.id, req.params.roomId, req.params.requestId].every(isListingId) || Object.keys(req.query).some(k=>!['progress','relay','gift'].includes(k)) || req.query.progress!==undefined&&req.query.progress!=='1' || req.query.relay!==undefined&&req.query.relay!=='2' || req.query.gift!==undefined&&req.query.gift!=='1') return res.sendStatus(404);
+        if (!req.user || ![req.params.id, req.params.roomId, req.params.requestId].every(isListingId) || Object.keys(req.query).some(k=>!['progress','relay','gift'].includes(k)) || req.query.progress!==undefined&&req.query.progress!=='1' || req.query.relay!==undefined&&req.query.relay!=='2'&&req.query.relay!=='3' || req.query.gift!==undefined&&req.query.gift!=='1') return res.sendStatus(404);
         const row = await prisma.sourceLeadInquiry.findFirst({
             where: { id: String(req.params.roomId), leadId: String(req.params.id), buyerUserId: req.user.id }, include: { lead: true }
         });
@@ -437,7 +437,7 @@ export function createSourceLeadRoutes() {
         return res.json(event ? {
             leadId: row.leadId, roomId: row.id,
             operation: { requestId: event.requestId, action: event.action, ...(event.text !== undefined ? { text: event.text } : {}), ...(event.consent !== undefined ? { consent: event.consent } : {}), ...(event.payloadHash !== undefined ? { transferHash: event.payloadHash } : {}) },
-            room: dto(row, row.lead, true, req.query.progress === '1', req.query.relay === '2', req.query.gift === '1')
+            room: dto(row, row.lead, true, req.query.progress === '1', relayLevel(req.query.relay), req.query.gift === '1')
         } : null);
     } catch (e) { return fail(res, e); } });
     router.post('/:id/inquiry', authenticateToken, async (req: AuthRequest, res) => { try {
@@ -446,8 +446,8 @@ export function createSourceLeadRoutes() {
         if (req.body && Object.keys(req.body).length)
             throw new LeadError('INVALID_INPUT');
         const r = await prisma.$transaction(async (tx) => { await tx.$executeRaw `SELECT pg_advisory_xact_lock(${7300000000 + req.user!.id}::bigint)`; await tx.$executeRaw `SELECT id FROM "ExternalSourceLead" WHERE id=${req.params.id} FOR UPDATE`; const l = await tx.externalSourceLead.findUniqueOrThrow({ where: { id: String(req.params.id) } }); const old = await tx.sourceLeadInquiry.findUnique({ where: { leadId_buyerUserId: { leadId: l.id, buyerUserId: req.user!.id } } }); if (old)
-            return dto(old, l, req.query.presentation === '1', req.query.progress === '1', req.query.relay === '2', req.query.gift === '1'); if (!enabled() || !leadCurrent(l))
-            throw new LeadError('LEAD_UNAVAILABLE'); return dto(await tx.sourceLeadInquiry.create({ data: { leadId: l.id, buyerUserId: req.user!.id, leadContentHash: l.contentHash } }), l, req.query.presentation === '1', req.query.progress === '1', req.query.relay === '2', req.query.gift === '1'); });
+            return dto(old, l, req.query.presentation === '1', req.query.progress === '1', relayLevel(req.query.relay), req.query.gift === '1'); if (!enabled() || !leadCurrent(l))
+            throw new LeadError('LEAD_UNAVAILABLE'); return dto(await tx.sourceLeadInquiry.create({ data: { leadId: l.id, buyerUserId: req.user!.id, leadContentHash: l.contentHash } }), l, req.query.presentation === '1', req.query.progress === '1', relayLevel(req.query.relay), req.query.gift === '1'); });
         return res.json(r);
     }
     catch (e) {
@@ -479,7 +479,7 @@ export function createSourceLeadRoutes() {
                 if (old) {
                     if (old.action !== b.action || old.text !== b.text || old.consent !== b.consent || old.payloadHash !== b.transferHash)
                         throw new LeadError('REQUEST_CONFLICT');
-                    return dto(room, room.lead, req.query.presentation === '1', req.query.progress === '1', req.query.relay === '2', req.query.gift === '1');
+                    return dto(room, room.lead, req.query.presentation === '1', req.query.progress === '1', relayLevel(req.query.relay), req.query.gift === '1');
                 }
                 if (b.action !== 'CANCEL' && (!enabled() || !leadCurrent(room.lead) || room.leadContentHash !== room.lead.contentHash))
                     throw new LeadError('LEAD_UNAVAILABLE');
@@ -522,7 +522,7 @@ export function createSourceLeadRoutes() {
                 if (newRound && !leadIsGift(room.lead)) await reserveInquiry(tx, req.user!.id, await verifiedPremium(tx, req.user!.id));
                 const event = { requestId: b.requestId, action: b.action, at: new Date().toISOString(), ...(b.text !== undefined ? { text: b.text } : {}), ...(questionAction && b.consent === true ? {consent:true,payloadHash:b.transferHash}:{}), ...(b.action === 'CONSENT' ? { consent: true, questionIds: transferSnapshot(room.lead,events).questions.map(e => e.requestId), payloadHash: b.transferHash } : {}) };
                 const saved = await tx.sourceLeadInquiry.update({ where: { id: room.id }, data: { state, consentHash, ...(followupDelivery?{delivery:followupDelivery}:{}), ...(b.action === 'CANCEL' && room.delivery ? { delivery: { ...object(room.delivery), cancelRequestedAt: new Date().toISOString() } } : {}), events: [...events, event] as unknown as Prisma.InputJsonValue } });
-                return dto(saved, room.lead, req.query.presentation === '1', req.query.progress === '1', req.query.relay === '2', req.query.gift === '1');
+                return dto(saved, room.lead, req.query.presentation === '1', req.query.progress === '1', relayLevel(req.query.relay), req.query.gift === '1');
             });
             return res.json(r);
         }

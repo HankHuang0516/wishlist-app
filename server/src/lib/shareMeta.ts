@@ -40,7 +40,7 @@ export function renderShareMetaHtml(template: string, share: ShareMeta): string 
 }
 
 export const productPriceLabel = (product: Pick<DiscoveryProduct, 'price' | 'currency' | 'priceText'>) =>
-    product.price !== null && product.currency === 'TWD' ? `NT$ ${amount(product.price)}` : oneLine(product.priceText, 40) || '價格待詢問';
+    product.price === 0 ? '免費贈送' : product.price !== null && product.currency === 'TWD' ? `NT$ ${amount(product.price)}` : oneLine(product.priceText, 40) || '價格待詢問';
 
 /** A public-source or partner product's own page: /products/<kind>/<id>. */
 export function productShareMeta(product: DiscoveryProduct, siteUrl: string): ShareMeta {

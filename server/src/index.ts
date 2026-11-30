@@ -53,6 +53,7 @@ import { startExternalCandidateExpiryWorker } from './lib/externalCandidateExpir
 import { startMediaErasureWorker } from './lib/mediaErasureWorker';
 import { startEclawRecognitionWorker } from './lib/eclawRecognitionQueue';
 import { startPublicCatalogWorker } from './lib/publicCatalog';
+import { startGiftWatchWorker } from './lib/giftWatch';
 
 import helmet from 'helmet';
 import { configureProxyTrust } from './lib/proxyTrust';
@@ -271,4 +272,5 @@ const stopMediaErasureWorker = startMediaErasureWorker();
 const stopEclawRecognitionWorker = startEclawRecognitionWorker();
 const stopExternalCandidateExpiryWorker = startExternalCandidateExpiryWorker();
 const stopPublicCatalogWorker = startPublicCatalogWorker();
-server.once('close', () => { stopPublicCatalogWorker(); stopBillingWorker(); stopPushWorker(); stopMediaErasureWorker(); stopEclawRecognitionWorker(); stopExternalCandidateExpiryWorker(); });
+const stopGiftWatchWorker = startGiftWatchWorker();
+server.once('close', () => { stopGiftWatchWorker(); stopPublicCatalogWorker(); stopBillingWorker(); stopPushWorker(); stopMediaErasureWorker(); stopEclawRecognitionWorker(); stopExternalCandidateExpiryWorker(); });

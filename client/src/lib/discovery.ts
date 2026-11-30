@@ -1,4 +1,5 @@
 import {parsePublicMapLocation,type PublicMapLocation} from './discoveryMapLayout';
+import {getDisplayLocale} from '../utils/localization';
 export type RetailPriceReference={price:number;priceType:'MANUFACTURER_MSRP'|'RETAIL_REGULAR';sourceUrl:string;sourceTitle:string;sourceProductTitle?:string;sourcePeriod:string|null;checkedAt:string};
 export type RetailConversion={originalPrice:number;priceRatio:number;savingsPercent:number;pricePoints:number};
 export type DiscoveryProduct = {
@@ -15,6 +16,13 @@ export type DiscoveryProduct = {
 };
 export type DiscoveryCategory={id:string;label:string;en:string;icon:string;count:number;children:{id:string;label:string;en:string;count:number;thumbnailUrl:string|null}[]};
 export type DiscoveryPage={items:DiscoveryProduct[];categories:DiscoveryCategory[];nextCursor:string|null;snapshot:string;total:number;counts:{listing:number;source:number;external:number};counties:string[];complete:true;generatedAt:string;unknownPriceExcluded:boolean;mapTotals?:{located:number;unmapped:number};cpStatus?:{evaluated:number;scored:number;pending:number;providerConfigured:boolean;threshold:number;assessments?:{retail?:RetailPriceReference;conversion?:RetailConversion;key:string;title:string;score:number|null;reasons:{zh:string;en:string}[];evaluatedAt:string}[]}};
+/** A product's price as every list and detail shows it: 免費贈送 for a giveaway (a price of 0, in 贈物專區), the amount in
+ *  NT$, or the source's own words; `unstated` when there are none. */
+export function productPrice(p:Pick<DiscoveryProduct,'price'|'currency'|'priceText'>,unstated=''){
+  const locale=getDisplayLocale();
+  if(p.price===0)return locale.startsWith('zh')?'免費贈送':'Free';
+  return p.price!==null&&p.currency==='TWD'?'NT$ '+new Intl.NumberFormat(locale,{maximumFractionDigits:2}).format(p.price):p.priceText||unstated;
+}
 export type DiscoveryFilters={q:string;main:string;sub:string;source:string;condition:string;county:string;min:string;max:string;sort:string;feed:string;display:string;mode:'list'|'map'};
 // Orders the server can read a list in (server/src/lib/discovery.ts DISCOVERY_SORTS). The retail ones compare the asking
 // price with the reference price; products without that comparison come after every product that has one.

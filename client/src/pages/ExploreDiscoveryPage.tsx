@@ -4,21 +4,23 @@ import DiscoveryProductDetail, { DiscoveryPhoto as Photo, DiscoveryProductAction
 import OriginalSourceLink from '../components/OriginalSourceLink';
 import {useEffect,useRef,useState,lazy,Suspense} from 'react';
 import {Link,useSearchParams} from 'react-router-dom';
-import {Search,SlidersHorizontal,MapPin,LayoutGrid,List,ChevronDown,ArrowUpRight,X,Sparkles} from 'lucide-react';
+import {Search,SlidersHorizontal,MapPin,LayoutGrid,List,ChevronDown,ArrowUpRight,X,Sparkles,Gift,Bell} from 'lucide-react';
 import {useAuth} from '../context/AuthContext';
 import {api,ApiFailure} from '../lib/marketplaceApi';
 import {publicReadAs} from '../lib/publicRead';
 import {marketplaceOrigin} from '../lib/marketplaceUrl';
-import {defaultDiscovery,readDiscovery,discoverySearch,discoveryRequest,parseDiscovery,isRetailSort,type DiscoveryPage,type DiscoveryProduct,type DiscoveryFilters,type DiscoveryCategory} from '../lib/discovery';
+import {defaultDiscovery,productPrice,readDiscovery,discoverySearch,discoveryRequest,parseDiscovery,isRetailSort,type DiscoveryPage,type DiscoveryProduct,type DiscoveryFilters,type DiscoveryCategory} from '../lib/discovery';
 import ProductWishButton,{ProductWishProvider} from '../components/ProductWishButton';
 import DiscoveryCategoryPicker from '../components/DiscoveryCategoryPicker';
 import MarketplaceDialog from '../components/MarketplaceDialog';
+import GiftWatchControls from '../components/GiftWatchControls';
+import {GIFT_ZONE} from '../lib/giftWatch';
 import {getDisplayLocale} from '../utils/localization';
 import './exploreDiscovery.css';
 import {readDiscoveryRange} from '../../../mobile/shared/discoveryRange';
 const DiscoveryMap=lazy(()=>import('../components/DiscoveryMap'));
 const say=(zh:string,en:string)=>getDisplayLocale().startsWith('zh')?zh:en;
-const price=(p:DiscoveryProduct)=>p.price!==null&&p.currency==='TWD'?'NT$ '+new Intl.NumberFormat(getDisplayLocale(),{maximumFractionDigits:2}).format(p.price):p.priceText||say('價格待詢問','Ask for price');
+const price=(p:DiscoveryProduct)=>productPrice(p,say('價格待詢問','Ask for price'));
 // Orders by the 「約參考原價 N 折」 comparison each card shows, offered in every feed and in both sort menus.
 const retailSortOptions=()=><><option value="retail-ratio-asc">{say('原價折數低至高','Reference %: low to high')}</option><option value="retail-ratio-desc">{say('原價折數高至低','Reference %: high to low')}</option><option value="retail-savings-desc">{say('比原價省最多','Most saved vs. reference')}</option></>;
 const condition=(p:DiscoveryProduct)=>p.condition==='NEW'?say('全新','New'):p.condition==='USED'?say('二手','Used'):say('狀況待確認','Condition unconfirmed');
@@ -35,6 +37,7 @@ function DiscoverySession(){
   if(loadedRange.current.key!==rangeKey)loadedRange.current={key:rangeKey,count:0};
   const [result,setResult]=useState<{key:string;page:DiscoveryPage}|null>(null),[busy,setBusy]=useState(false),[moreBusy,setMoreBusy]=useState(false),[error,setError]=useState(''),[refresh,setRefresh]=useState(0),[retryAt,setRetryAt]=useState(0),[clock,setClock]=useState(Date.now());
   const [search,setSearch]=useState(filters.q),[filterOpen,setFilterOpen]=useState(false),[budgetOpen,setBudgetOpen]=useState(false),[detail,setDetail]=useState<DiscoveryProduct|null>(null);
+  const [giftOpen,setGiftOpen]=useState(false);
   const [draft,setDraft]=useState(filters),[cpBusy,setCpBusy]=useState(false),[cpNotice,setCpNotice]=useState('');const readAbort=useRef<AbortController|null>(null),moreAbort=useRef<AbortController|null>(null),activeQuery=useRef(queryKey),moreGate=useRef(false);activeQuery.current=queryKey;
   const page=result?.key===queryKey?result.page:null;
   function apply(patch:Partial<DiscoveryFilters>){setParams(discoverySearch({...filters,...patch}));}
@@ -104,6 +107,7 @@ function DiscoverySession(){
       <label className={'discovery-filter discovery-area '+(filters.county?'is-selected':'')}><span className="sr-only">{say('地區','Area')}</span><select aria-label={say('地區','Area')} value={filters.county} onChange={e=>apply({county:e.target.value})}><option value="">{say('所有地區','All areas')}</option>{(page?.counties??[]).map(c=><option key={c}>{c}</option>)}</select><ChevronDown size={14}/></label>
     </div><div className="discovery-view-controls"><label className="discovery-sort"><span className="sr-only">{say('排序','Sort')}</span><select aria-label={say('排序','Sort')} value={filters.sort} onChange={e=>apply({sort:e.target.value})}><>{filters.feed==='for-you'&&<option value="recommended">{say('願望相關優先','Best wish match')}</option>}{filters.feed==='cp'&&<option value="cp">{say('比較結果優先','Comparison picks first')}</option>}<option value="newest">{say('最新優先','Newest first')}</option></><option value="price-asc">{say('價格低至高','Price: low to high')}</option><option value="price-desc">{say('價格高至低','Price: high to low')}</option>{retailSortOptions()}</select><ChevronDown size={13}/></label><div className="discovery-display"><button aria-label={say('格狀顯示','Grid view')} aria-pressed={filters.display==='grid'} onClick={()=>apply({display:'grid'})}><LayoutGrid size={18}/></button><button aria-label={say('列表顯示','List view')} aria-pressed={filters.display==='list'} onClick={()=>apply({display:'list'})}><List size={20}/></button></div></div></div>
     <div className="discovery-results-heading"><div><h2>{title}</h2><p aria-live="polite">{busy?say('正在尋找好物…','Finding good things…'):page?[page.counts.listing?say(`${page.counts.listing} 件站內商品`,`${page.counts.listing} on-site listings`):'',page.counts.source+page.counts.external?say(`${page.counts.source+page.counts.external} 筆公開來源`,`${page.counts.source+page.counts.external} public references`):''].filter(Boolean).join(' · '):''}</p>{isRetailSort(filters.sort)&&<p className="discovery-sort-note">{filters.sort==='retail-savings-desc'?say('已查到參考原價的商品依省下金額排在前面，沒有參考原價的商品排在最後。','Items with a reference price come first, by amount saved; items without one are listed last.'):say('已查到參考原價的商品依折數排在前面，沒有參考原價的商品排在最後。','Items with a reference price come first, by % of that price; items without one are listed last.')}</p>}</div>{activeCount>0&&<button className="discovery-reset" onClick={()=>setParams(discoverySearch({...defaultDiscovery,q:filters.q,feed:filters.feed,display:filters.display,mode:filters.mode}))}>{say('清除篩選','Clear filters')}<X size={13}/></button>}</div>
+    {filters.main===GIFT_ZONE&&filters.mode==='list'&&<div className="discovery-gift-panel"><div><Gift size={20} aria-hidden="true"/><strong>{say('免費贈送的好物都在這裡','Everything here is given away for free')}</strong></div><p>{say('依商品類型分類。關注想要的類型，有新的贈物上架就通知你。請在公開、安全的地點面交，不要先付運費或提供個人資料給不認識的人。','Sorted by kind. Follow the kinds you want and we will tell you when new ones arrive. Meet in a safe public place, and never pay a fee first or give personal details to strangers.')}</p>{token?<button onClick={()=>setGiftOpen(true)}><Bell size={16} aria-hidden="true"/>{say('設定贈物通知','Set up giveaway notices')}</button>:<Link to={'/login?next='+encodeURIComponent('/explore?main='+GIFT_ZONE)}>{say('登入後設定贈物通知','Sign in to get giveaway notices')}</Link>}</div>}
     {error&&<div className="discovery-status" role="alert"><p>{error}</p><button disabled={retrySeconds>0||busy} onClick={()=>setRefresh(n=>n+1)}>{retrySeconds>0?say(`請等候 ${retrySeconds} 秒`,`Wait ${retrySeconds}s`):say('重新讀取','Refresh')}</button>{page?.nextCursor&&<button onClick={()=>void more()} disabled={moreBusy||retrySeconds>0}>{say('重試下一頁','Retry next page')}</button>}</div>}
     {busy&&<div className="discovery-grid" aria-busy="true">{Array.from({length:8},(_,i)=><div key={i} className="discovery-skeleton"><div/><span/><span/></div>)}</div>}
     {!busy&&filters.feed==='for-you'&&!token&&<div className="discovery-empty"><Sparkles size={30}/><h3>{say('從你的願望開始','Start with your wishes')}</h3><p>{say('登入後，依你的願望名稱與購買上限推薦商品。','Sign in for picks matching your wishes and budget.')}</p><Link to="/login">{say('登入 Wishlist','Sign in')}</Link></div>}
@@ -124,6 +128,7 @@ function DiscoverySession(){
         <p className="discovery-footnote">{say('未明示的價格與狀況不會被猜測為符合。','Unstated prices and conditions are never assumed to match.')}</p><button className="discovery-primary" type="submit">{cpCount!==undefined?say(`套用條件（${cpCount} 件）`,`Apply filters (${cpCount} ${cpCount===1?'item':'items'})`):say('套用條件','Apply filters')}</button>
       </form>
     </MarketplaceDialog>}
+    {giftOpen&&token&&<MarketplaceDialog title={say('贈物通知','Giveaway notices')} closeLabel={say('關閉','Close')} onClose={()=>setGiftOpen(false)}><GiftWatchControls token={token} preset={filters.sub}/></MarketplaceDialog>}
     {detail && <MarketplaceDialog wide title={say('商品詳情', 'Item details')} closeLabel={say('關閉', 'Close')} onClose={() => setDetail(null)} footer={<DiscoveryProductActions item={detail} />}><DiscoveryProductDetail key={detail.key} item={detail} /></MarketplaceDialog>}
   </section>;
 }

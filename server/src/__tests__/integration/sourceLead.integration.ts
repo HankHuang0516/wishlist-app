@@ -184,7 +184,7 @@ run('independent source lead map -> inquiry (synthetic local DB)', () => {
         const privateMsg=await request(server).post(path).set('x-api-key',key).send({requestId:require('crypto').randomUUID(),action:'ASK',text:'請回覆 seller@example.com',consent:true,transferHash:latest.transferHash});expect(privateMsg.body.errorCode).toBe('PRIVATE_CONTACT_NOT_FORWARDED');
         expect((await request(server).get('/leads/'+lid+'/inquiry').set('x-api-key',key)).body.events).toHaveLength(1);
     });
-    test('seller reply requires item/post/verified route/actual receipt; repeats cannot cross buyer threads',async()=>{
+    test('seller reply requires item/post/same seller/actual receipt; repeats cannot cross buyer threads',async()=>{
         const imported=await importLead([body('SYNTHETIC-REPLY')]);const lid=imported.body.ids[0];const l=await prisma.externalSourceLead.findUniqueOrThrow({where:{id:lid}});
         const review={leadId:lid,sourceUrl:l.canonicalUrl,contentHash:l.contentHash,status:'UNAVAILABLE',identityEvidenceRef:'review:synthetic-author-observed',routeEvidenceRef:'review:synthetic-page-cannot-message',reason:'以品牌粉專核對原賣家訊息入口，平台顯示無法聯絡；未外送。',checkedAt:new Date().toISOString()};
         const reviewPath='/admin/'+lid+'/seller-route-review';
@@ -215,12 +215,15 @@ run('independent source lead map -> inquiry (synthetic local DB)', () => {
         await prisma.sourceLeadInquiry.update({where:{id:room.id},data:{delivery:{...delivery,receipt:{...delivery.receipt,sentAt:oldTime}}}});
         await prisma.externalSourceLead.update({where:{id:lid},data:{sellerRoute:{...originalRoute,verifiedAt:oldTime}}});
         const lateReply={...reply,requestId:require('crypto').randomUUID(),text:'合成賣家隔日回覆',receiptRef:'review:synthetic-nextday-reply',receivedAt:new Date().toISOString()};
-        expect((await request(server).post(endpoint).set('x-admin-key',admin).send(lateReply)).status).toBe(409);
+        // 2026-11-30: a seller who answers after the route check has aged is still heard; the reply is bound to the delivered
+        // round and the same seller, and the route check only guards new sends.
+        expect((await request(server).post(endpoint).set('x-admin-key',admin).send(lateReply)).status).toBe(200);
+        const laterReply={...lateReply,requestId:require('crypto').randomUUID(),text:'合成賣家再補充',receiptRef:'review:synthetic-later-reply'};
         const reverify=(publicRouteUrl:string)=>request(server).post('/admin/'+lid+'/seller-route').set('x-admin-key',admin).send({leadId:lid,contentHash:l.contentHash,sourceUrl:l.canonicalUrl,channel:originalRoute.channel,publicRouteUrl,identityEvidenceRef:originalRoute.identityEvidenceRef,routeEvidenceRef:'review:synthetic-new-attestation',confirmOriginalSeller:true});
         await reverify('https://m.me/wrong-seller');
-        expect((await request(server).post(endpoint).set('x-admin-key',admin).send(lateReply)).status).toBe(409);
+        expect((await request(server).post(endpoint).set('x-admin-key',admin).send(laterReply)).status).toBe(409);
         await reverify(originalRoute.publicRouteUrl);
-        expect((await request(server).post(endpoint).set('x-admin-key',admin).send(lateReply)).status).toBe(200);
+        expect((await request(server).post(endpoint).set('x-admin-key',admin).send(laterReply)).status).toBe(200);
         expect(((await prisma.sourceLeadInquiry.findUniqueOrThrow({where:{id:room.id}})).delivery as any).receipt.routeHash).toBe(delivery.receipt.routeHash);
 
     });

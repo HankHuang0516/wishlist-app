@@ -4,6 +4,7 @@ import {parsePhotoInventory, photoCompleteness} from './sourcePhotoInventory';
 import {countyIllustration, isCountyIllustration, COUNTY_ILLUSTRATION_SOURCE, COUNTY_ILLUSTRATION_LABEL, UNKNOWN_SOURCE_DISTRICT} from './sourceCountyIllustration';
 import {isContactLocation, CONTACT_LOCATION_NOTICE} from './sourceContactLocation';
 import {publicCommentRoute} from './sourcePublicComment';
+import {platformRoute, PLATFORM_CHANNELS} from './sourcePlatformRelay';
 import { sourceLeadMediaDTO } from './sourceLeadMedia';
 import type { ExternalSourceLead } from '@prisma/client';
 import { archiveGate } from './sourceLeadDateGate';
@@ -106,7 +107,9 @@ export function currentInquiryQuestions(events: LeadEvent[]) {
 export function transferSnapshot(lead: ExternalSourceLead, events: LeadEvent[]) { return { leadId: lead.id, contentHash: lead.contentHash, canonicalUrl: lead.canonicalUrl, questions: currentInquiryQuestions(events).map(e => ({ requestId: e.requestId, text: e.text })) }; }
 export function routeCurrent(lead: ExternalSourceLead, now = new Date()) { try {
     const r = object(lead.sellerRoute);
-    return (r.routeKind===undefined||publicCommentRoute(r,lead.canonicalUrl)) && r.leadId === lead.id && r.contentHash === lead.contentHash && r.sourceUrl === lead.canonicalUrl && ['FACEBOOK_UI', 'ECLAW', 'EMAIL'].includes(r.channel) && ref(r.identityEvidenceRef) && ref(r.routeEvidenceRef) && publicUrl(r.publicRouteUrl) && date(r.verifiedAt) <= now && now.getTime() - date(r.verifiedAt).getTime() < 24 * 3600000;
+    // A route without a kind is a legacy direct-message route (Facebook, EClaw, e-mail); a platform channel needs its kind.
+    const kindOk = r.routeKind === undefined ? ['FACEBOOK_UI', 'ECLAW', 'EMAIL'].includes(r.channel) : publicCommentRoute(r, lead.canonicalUrl) || platformRoute(r, lead.canonicalUrl);
+    return kindOk && r.leadId === lead.id && r.contentHash === lead.contentHash && r.sourceUrl === lead.canonicalUrl && ['FACEBOOK_UI', 'ECLAW', 'EMAIL', ...PLATFORM_CHANNELS].includes(r.channel) && ref(r.identityEvidenceRef) && ref(r.routeEvidenceRef) && publicUrl(r.publicRouteUrl) && date(r.verifiedAt) <= now && now.getTime() - date(r.verifiedAt).getTime() < 24 * 3600000;
 }
 catch {
     return false;

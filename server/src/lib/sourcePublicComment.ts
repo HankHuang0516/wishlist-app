@@ -33,10 +33,23 @@ export function publishableQuestions(questions: unknown): string[] | null {
  if (lines.some(q => !q || privateContactField({ title: q }) || PUBLIC_CONTACT.some(re => re.test(q))) || lines.join('').length > MAX_BUYER_TEXT) return null;
  return lines;
 }
-export function publicCommentText(title: unknown, questions?: unknown) {
- const name = typeof title === 'string' ? title.replace(/^來源線索：/, '').replace(/[\u0000-\u001f\u007f「」]/g, '').trim().slice(0, 80) : '';
- const item = name ? '「' + name + '」' : '這件商品', asked = publishableQuestions(questions);
- return asked ? '您好，請問' + item + '還在嗎？有買家想問：' + asked.map(q => '「' + q + '」').join('') + '謝謝。' : '您好，請問' + item + '目前仍在售嗎？售價及取貨方式為何？謝謝。';
+const itemName = (title: unknown, max: number) => typeof title === 'string' ? title.replace(/^來源線索：/, '').replace(/[\u0000-\u001f\u007f「」]/g, '').trim().slice(0, max) : '';
+const commentWith = (name: string, asked: string[] | null) => { const item = name ? '「' + name + '」' : '這件商品';
+ return asked ? '您好，請問' + item + '還在嗎？有買家想問：' + asked.map(q => '「' + q + '」').join('') + '謝謝。' : '您好，請問' + item + '目前仍在售嗎？售價及取貨方式為何？謝謝。'; };
+export function publicCommentText(title: unknown, questions?: unknown) { return commentWith(itemName(title, 80), publishableQuestions(questions)); }
+// Some platforms cap what one question may hold (露天問與答: 250 characters). The buyer's words matter more than the full
+// item name, so a long name is shortened first (to no fewer than 12 characters); only when the question still does not
+// fit does the comment ask without it.
+export function boundedCommentText(title: unknown, questions: unknown, maxChars: number) {
+ const full = itemName(title, 80);
+ const fit = (asked: string[] | null, minName: number) => {
+  const text = commentWith(full, asked); if (text.length <= maxChars) return text;
+  // 「name」 replaces 這件商品 (4 characters): the name may hold maxChars - (length without it) + 2 characters, one of them …
+  const room = maxChars - commentWith('', asked).length + 2 - 1;
+  return room >= minName ? commentWith(full.slice(0, room) + '…', asked) : null;
+ };
+ const asked = publishableQuestions(questions), withBuyer = asked && fit(asked, 12);
+ return withBuyer ? { text: withBuyer, buyerTextIncluded: true } : { text: fit(null, 1) ?? commentWith('', null), buyerTextIncluded: false };
 }
 export function publicCommentPayload(route: any, sourceUrl: string, title?: unknown, questions?: unknown) {
  if (!activePublicCommentRoute(route,sourceUrl)) throw new Error('BOUND_ACTIVE_PUBLIC_COMMENT_ROUTE_REQUIRED');

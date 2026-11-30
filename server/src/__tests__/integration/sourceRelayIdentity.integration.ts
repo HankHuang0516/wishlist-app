@@ -6,6 +6,7 @@ import prisma from '../../lib/prisma';
 import {createSourceLeadAdmin,createSourceLeadRoutes} from '../../routes/sourceLeadRoutes';
 import {digest,parseLead} from '../../lib/sourceLeadRules';
 import {RELAY_PAGE_ID,WISHLIST_PAGE_ID,relayIdentity} from '../../lib/sourcePublicComment';
+import {platformRelayIdentity} from '../../lib/sourcePlatformRelay';
 const run=process.env.TEST_DATABASE_URL?describe:describe.skip;
 run('relay identity and rejected-send progress (isolated DB)',()=>{
  const admin='synthetic-relay-admin',key=randomUUID(),other=randomUUID(),leads:string[]=[];
@@ -41,7 +42,7 @@ run('relay identity and rejected-send progress (isolated DB)',()=>{
  const proof=(f:any)=>{const v=f.prepared.reservation;return {requestId:randomUUID(),reservationId:v.id,payloadHash:v.payloadHash,routeHash:v.routeHash,leadId:f.lead.id,sourceUrl:f.lead.canonicalUrl,channel:'FACEBOOK_UI',receiptRef:'self:synthetic-not-real-send',sentAt:new Date().toISOString(),outcome:'CONFIRMED_SENT'};};
  test('identity discovery is admin-only and side-effect free',async()=>{
   expect((await http().get('/admin/relay-identity')).status).toBe(401);
-  const before=await prisma.sourceLeadInquiry.count();expect((await http().get('/admin/relay-identity').set('x-admin-key',admin)).body).toEqual(relayIdentity());expect(await prisma.sourceLeadInquiry.count()).toBe(before);
+  const before=await prisma.sourceLeadInquiry.count();expect((await http().get('/admin/relay-identity').set('x-admin-key',admin)).body).toEqual({...relayIdentity(),platforms:platformRelayIdentity()});expect(await prisma.sourceLeadInquiry.count()).toBe(before);
  });
  test('both pages bind a route; an unknown identity is refused; the buyer\'s question goes out as written',async()=>{
   const f=await fixture();expect((await post('/admin/'+f.lead.id+'/seller-route',{...f.route,actingPageId:'personal'})).status).toBe(409);

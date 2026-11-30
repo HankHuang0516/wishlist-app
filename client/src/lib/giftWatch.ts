@@ -12,29 +12,26 @@ export const GIFT_TYPES:{id:string;label:string;en:string}[]=[
   {id:'fashion',label:'服飾配件',en:'Fashion'},{id:'kids',label:'親子育兒',en:'Baby & kids'},{id:'outdoors',label:'運動戶外',en:'Sports & outdoors'},
   {id:'books',label:'書籍文具',en:'Books & stationery'},{id:'collectibles',label:'興趣收藏',en:'Hobbies'},{id:'beauty',label:'美妝保養',en:'Beauty'},
   {id:'pets',label:'寵物生活',en:'Pets'},{id:'other',label:'其他商品',en:'Other'}];
-export type GiftAllowance={premium:boolean;freeRemaining:number;freeWeeklyLimit:number;resetsAt:string};
-export type GiftWatch={types:string[];email:boolean;emailAvailable:boolean;pushDevices:number;updatedAt:string|null;autoAsk:boolean;askPerDay:1|2|3;askedToday:number;allowance:GiftAllowance};
-export type GiftWatchDraft=Pick<GiftWatch,'types'|'email'|'autoAsk'|'askPerDay'>;
+// New gifts are asked about without a limit and without using the inquiry allowance (Hank 2026-11-30:「贈物代問應該限制要
+// 拔除變成無限制」); the answer (?v=2) is exactly these six fields.
+export type GiftWatch={types:string[];email:boolean;emailAvailable:boolean;pushDevices:number;updatedAt:string|null;autoAsk:boolean};
+export type GiftWatchDraft=Pick<GiftWatch,'types'|'email'|'autoAsk'>;
+const FIELDS=['autoAsk','email','emailAvailable','pushDevices','types','updatedAt'];
 export function parseGiftWatch(value:unknown):GiftWatch{
-  const v=value as GiftWatch,ids=GIFT_TYPES.map(t=>t.id),a=v?.allowance;
-  if(!v||typeof v!=='object'||!Array.isArray(v.types)||v.types.some(t=>!ids.includes(t))||typeof v.email!=='boolean'||typeof v.emailAvailable!=='boolean'||!Number.isSafeInteger(v.pushDevices)||v.pushDevices<0||(v.updatedAt!==null&&typeof v.updatedAt!=='string')
-    ||typeof v.autoAsk!=='boolean'||![1,2,3].includes(v.askPerDay)||!Number.isSafeInteger(v.askedToday)||v.askedToday<0
-    ||!a||typeof a.premium!=='boolean'||!Number.isSafeInteger(a.freeRemaining)||a.freeRemaining<0||!Number.isSafeInteger(a.freeWeeklyLimit)||typeof a.resetsAt!=='string')throw Error('Invalid gift notice settings');
-  return {types:ids.filter(id=>v.types.includes(id)),email:v.email,emailAvailable:v.emailAvailable,pushDevices:v.pushDevices,updatedAt:v.updatedAt,autoAsk:v.autoAsk,askPerDay:v.askPerDay,askedToday:v.askedToday,
-    allowance:{premium:a.premium,freeRemaining:a.freeRemaining,freeWeeklyLimit:a.freeWeeklyLimit,resetsAt:a.resetsAt}};
+  const v=value as GiftWatch,ids=GIFT_TYPES.map(t=>t.id);
+  if(!v||typeof v!=='object'||Array.isArray(v)||Object.keys(v).sort().join()!==FIELDS.join()||!Array.isArray(v.types)||v.types.some(t=>!ids.includes(t))||typeof v.email!=='boolean'||typeof v.emailAvailable!=='boolean'
+    ||!Number.isSafeInteger(v.pushDevices)||v.pushDevices<0||(v.updatedAt!==null&&typeof v.updatedAt!=='string')||typeof v.autoAsk!=='boolean')throw Error('Invalid gift notice settings');
+  return {types:ids.filter(id=>v.types.includes(id)),email:v.email,emailAvailable:v.emailAvailable,pushDevices:v.pushDevices,updatedAt:v.updatedAt,autoAsk:v.autoAsk};
 }
-export const readGiftWatch=(token:string)=>api<unknown>(token,'/notifications/gift-watch').then(parseGiftWatch);
-export const saveGiftWatch=(token:string,draft:GiftWatchDraft)=>api<unknown>(token,'/notifications/gift-watch',{method:'PUT',body:JSON.stringify(draft)}).then(parseGiftWatch);
+const PATH='/notifications/gift-watch?v=2';
+export const readGiftWatch=(token:string)=>api<unknown>(token,PATH).then(parseGiftWatch);
+export const saveGiftWatch=(token:string,draft:GiftWatchDraft)=>api<unknown>(token,PATH,{method:'PUT',body:JSON.stringify({types:GIFT_TYPES.map(t=>t.id).filter(id=>draft.types.includes(id)),email:draft.email,autoAsk:draft.autoAsk})}).then(parseGiftWatch);
 export const giftKindsLabel=(types:string[])=>types.map(id=>{const t=GIFT_TYPES.find(g=>g.id===id)!;return say(t.label,t.en);}).join(say('、',', '));
-export function giftAllowanceNote(a:GiftAllowance){
-  return a.premium?say('每次自動代問用掉 1 次代問額度；尊榮版不限次數。','Each auto-ask uses one inquiry; Premium has no limit.')
-    :say(`每次自動代問用掉 1 次代問額度。本週還有 ${a.freeRemaining} 次，週一 00:00 重置；尊榮版不限次數。額度用完就只通知、不代問。`,`Each auto-ask uses one inquiry. ${a.freeRemaining} left this week, reset Monday 00:00; Premium has no limit. With none left you are only notified.`);
-}
 /** The line a buyer's room shows for its place in a gift's round (server giftView). */
 export function giftRoundLine(g:{status:string;entrants:number|null}){
   return g.status==='WON'?say('你抽中了！請看贈送者的回覆，盡快聯絡取件。','You were drawn! Read the giver’s reply and arrange the pickup soon.')
     :g.status==='NOT_DRAWN'?say(`這次沒抽中（共 ${g.entrants} 人排隊）。`,`Not drawn this time (${g.entrants} in the queue).`)
-    :g.status==='QUEUED_AFTER_DRAW'?say('已有人排隊，這次沒有幫你代問，代問額度已退回。','Others were already queued; nothing was asked for you and the inquiry was returned.')
+    :g.status==='QUEUED_AFTER_DRAW'?say('已有人排隊，這次沒有幫你代問。','Others were already queued; nothing was asked for you.')
     :say(`已排隊，贈送者答應給之後會抽籤${g.entrants?`（共 ${g.entrants} 人）`:''}。`,`Queued. Once the giver agrees, one person is drawn${g.entrants?` (${g.entrants} in the queue)`:''}.`);
 }
 
@@ -47,17 +44,17 @@ export function useGiftWatch(token:string,preset?:string){
   const [reading,setReading]=useState<'first'|'again'|null>('first'),[saving,setSaving]=useState<'first'|'again'|null>(null),[notice,setNotice]=useState(''),[refused,setRefused]=useState('');
   const timer=useRef<number|undefined>(undefined),live=useRef(true);
   useEffect(()=>{live.current=true;let n=0;
-    const read=()=>readGiftWatch(token).then(w=>{if(!live.current)return;setSaved(w);setReading(null);setDraft({types:!w.types.length&&preset&&GIFT_TYPES.some(t=>t.id===preset)?[preset]:w.types,email:w.email,autoAsk:w.autoAsk,askPerDay:w.askPerDay});})
+    const read=()=>readGiftWatch(token).then(w=>{if(!live.current)return;setSaved(w);setReading(null);setDraft({types:!w.types.length&&preset&&GIFT_TYPES.some(t=>t.id===preset)?[preset]:w.types,email:w.email,autoAsk:w.autoAsk});})
       .catch(e=>{if(!live.current)return;if(e instanceof ApiFailure&&e.status===401){setReading(null);setRefused(say('登入已過期，請重新登入。','Your sign-in has ended. Please sign in again.'));return;}setReading('again');timer.current=window.setTimeout(read,wait(n++));});
     void read();return()=>{live.current=false;window.clearTimeout(timer.current);};},[token]);
   const save=useCallback((next:GiftWatchDraft)=>{let n=0;setNotice('');setRefused('');setSaving('first');
-    const send=()=>saveGiftWatch(token,next).then(w=>{if(!live.current)return;setSaved(w);setDraft({types:w.types,email:w.email,autoAsk:w.autoAsk,askPerDay:w.askPerDay});setSaving(null);
+    const send=()=>saveGiftWatch(token,next).then(w=>{if(!live.current)return;setSaved(w);setDraft({types:w.types,email:w.email,autoAsk:w.autoAsk});setSaving(null);
         setNotice(w.types.length?say('已儲存，之後有新的贈物就會通知你。','Saved. You will be told about new giveaways.'):say('已停止贈物通知。','Giveaway notices are off.'));})
       .catch(e=>{if(!live.current)return;
         if(e instanceof ApiFailure&&e.status===400){setSaving(null);setRefused(say('這個設定沒有被接受，請重新選擇類型後儲存。','This choice was not accepted. Choose the kinds again and save.'));return;}
         if(e instanceof ApiFailure&&e.status===401){setSaving(null);setRefused(say('登入已過期，請重新登入後再儲存。','Your sign-in has ended. Sign in again to save.'));return;}
         setSaving('again');timer.current=window.setTimeout(send,wait(n++));});
     void send();},[token]);
-  const changed=!!saved&&!!draft&&(draft.email!==saved.email||draft.types.join()!==saved.types.join()||draft.autoAsk!==saved.autoAsk||draft.askPerDay!==saved.askPerDay);
+  const changed=!!saved&&!!draft&&(draft.email!==saved.email||draft.types.join()!==saved.types.join()||draft.autoAsk!==saved.autoAsk);
   return {saved,draft,setDraft,reading,saving,notice,refused,changed,save};
 }

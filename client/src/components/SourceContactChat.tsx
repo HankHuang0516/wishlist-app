@@ -6,9 +6,12 @@ import { useState } from 'react';
 import { ListingPhoto } from './ListingPhoto';
 import { useSourceInquiry } from '../lib/useSourceInquiry';
 import { sourceContactText as text, sourceRelayIntro } from '../lib/sourceContactCopy';
-import { sourceLeadPrice } from '../lib/sourceLeadPrice';
-export type SourceProductContext = { id: string; title: string; canonicalUrl: string; county?: string; district?: string; locationPrecision?: 'COUNTY_ILLUSTRATION' | 'CONTACT_FOR_LOCATION'; contactRouting?: { status: 'VERIFIED' | 'UNAVAILABLE' | 'UNVERIFIED'; reason: string; checkedAt: string | null }; publicFacts?: { priceText: string }; media?: { id: string; imageUrl: string; thumbnailUrl: string; alt: string }[] };
+import { sourceLeadPrice, sourceLeadIsGift } from '../lib/sourceLeadPrice';
+import { getDisplayLocale } from '../utils/localization';
+export type SourceProductContext = { id: string; title: string; canonicalUrl: string; county?: string; district?: string; locationPrecision?: 'COUNTY_ILLUSTRATION' | 'CONTACT_FOR_LOCATION'; contactRouting?: { status: 'VERIFIED' | 'UNAVAILABLE' | 'UNVERIFIED'; reason: string; checkedAt: string | null }; publicFacts?: { priceText: string; currencyStatus?: string }; media?: { id: string; imageUrl: string; thumbnailUrl: string; alt: string }[] };
 const buttonClass = 'min-h-12 rounded-xl px-3 py-2 disabled:opacity-50';
+// Asking about a gift has no limit and uses no inquiry allowance (Hank 2026-11-30), so the allowance is not shown for one.
+const giftNote = () => getDisplayLocale().startsWith('zh') ? '贈物代問不限次數，也不用代問額度；多人想要時，贈送者答應後抽籤選一位。' : 'Asking about a giveaway has no limit and uses no inquiries; when several people want it, one is drawn once the giver agrees.';
 export default function SourceContactChat({ source: selected, onBack }: { source: SourceProductContext; onBack: () => void }) {
  const { scope, token, room, recovery, ready, error, notice, question, setQuestion, busy, waiting, action } = useSourceInquiry(selected.id);
  const [editorScope, setEditorScope] = useState('');
@@ -29,7 +32,7 @@ export default function SourceContactChat({ source: selected, onBack }: { source
    {pending && <div className="rounded-xl border border-amber-300 bg-amber-50 p-4" role="status"><p>{text(pending.operation.version === 0 ? 'legacy' : 'pending')}</p>{recovery.inquiry?.operation.version === 1 && recovery.inquiry.operation.payload.text && <><p className="mt-2 font-semibold">{text('savedQuestion')}</p><p className="whitespace-pre-wrap">{recovery.inquiry.operation.payload.text}</p></>}</div>}
   </div>
   {room&&<SourceReplyReadControls roomId={room.id} loadedReplies={room.events.filter(e=>e.action==='SELLER_REPLY').length}/>}
-  <footer className="space-y-2 border-t bg-white p-4"><InquiryAllowance revision={room?.events.length ?? 0}/>{error && <p role="alert" className="text-red-700">{error}</p>}{notice && <p role="status">{notice}</p>}{waiting > 0 && <p role="status">{text('wait', { seconds: waiting })}</p>}
+  <footer className="space-y-2 border-t bg-white p-4">{sourceLeadIsGift(selected.publicFacts)?<aside className="rounded-xl bg-stone-100 p-3 text-sm" role="note">{giftNote()}</aside>:<InquiryAllowance revision={room?.events.length ?? 0}/>}{error && <p role="alert" className="text-red-700">{error}</p>}{notice && <p role="status">{notice}</p>}{waiting > 0 && <p role="status">{text('wait', { seconds: waiting })}</p>}
    {!token ? <Link className="inline-flex min-h-12 items-center" to="/login">{text('login')}</Link> : <><button className={buttonClass} disabled={busy || waiting > 0} onClick={() => action('READ')}>{text(ready ? 'read' : 'restore')}</button>
     {pending?.operation.version === 1 && <button className={buttonClass + ' border border-amber-600'} disabled={busy || waiting > 0 || !ready} onClick={() => action('RETRY')}>{text('retry')}</button>}
     {editable && (correction || reopening) && !editing && <button className={buttonClass + ' bg-green-800 text-white'} disabled={locked} onClick={startEditing}>{text(reopening ? 'reopen' : 'revise')}</button>}

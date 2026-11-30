@@ -46,7 +46,9 @@ describe('gift round in the source inquiry room', () => {
   expect(giftRoundText({ status: 'QUEUED', entrants: 3, drawnAt: null })).toBe('已排隊，贈送者答應給之後會抽籤（共 3 人）');
   expect(giftRoundText({ status: 'WON', entrants: 3, drawnAt: '2026-11-30T09:00:00.000Z' })).toBe('你抽中了！請看贈送者的回覆，盡快聯絡取件');
   expect(giftRoundText({ status: 'NOT_DRAWN', entrants: 5, drawnAt: '2026-11-30T09:00:00.000Z' })).toBe('這次沒抽中（共 5 人排隊）');
-  expect(giftRoundText({ status: 'QUEUED_AFTER_DRAW', entrants: null, drawnAt: null })).toBe('已有人排隊，這次沒有幫你代問，代問額度已退回');
+  // Gift asks never use 代問額度, so nothing is refunded and the line does not say so.
+  expect(giftRoundText({ status: 'QUEUED_AFTER_DRAW', entrants: null, drawnAt: null })).toBe('已有人排隊，這次沒有幫你代問');
+  expect(giftRoundText({ status: 'QUEUED_AFTER_DRAW', entrants: 4, drawnAt: '2026-11-30T09:00:00.000Z' })).not.toMatch(/額度|退回/);
  });
  it('asks for the gift round on every room read, receipts included (gift=1 is opt-in)', () => {
   const source = readFileSync(new URL('../useNativeSourceInquiry.ts', import.meta.url), 'utf8');

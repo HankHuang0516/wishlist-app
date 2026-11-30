@@ -21,14 +21,16 @@ async function gate(tx:Prisma.TransactionClient,req:AuthRequest,userId:number){
 const preferenceSelect={chat:true,meetup:true,sourceReply:true,preview:true,version:true};
 const current=async(tx:Prisma.TransactionClient,userId:number)=>await tx.notificationPreference.findUnique({where:{userId},select:preferenceSelect})??defaultNotificationPreferences;
 const receipt=(r:{clientActionId:string;requestHash:string;state:string;appliedVersion:number|null;createdAt:Date})=>({clientActionId:r.clientActionId,requestHash:r.requestHash,state:r.state,appliedVersion:r.appliedVersion,createdAt:r.createdAt});
-function endpoint(run:(req:AuthRequest,userId:number)=>Promise<unknown>){return async(req:AuthRequest,res:Response)=>{
+// versioned: the only query an endpoint takes is v=2 (the gift-watch answer without the old auto-ask limit fields).
+function endpoint(run:(req:AuthRequest,userId:number)=>Promise<unknown>,versioned=false){return async(req:AuthRequest,res:Response)=>{
  res.set('Cache-Control','private, no-store');if(!req.user)return res.status(401).json({errorCode:'MISSING_TOKEN'});
- try{if(Object.keys(req.query).length)throw new ChatInputError();return res.json(await run(req,req.user.id));}
+ const keys=Object.keys(req.query);
+ try{if(keys.length&&!(versioned&&keys.length===1&&req.query.v==='2'))throw new ChatInputError();return res.json(await run(req,req.user.id));}
  catch(e){return res.status(e instanceof NotificationAccessError?e.status:e instanceof ChatInputError?400:503).json({errorCode:e instanceof NotificationAccessError?'NOTIFICATION_SESSION_EXPIRED':e instanceof ChatInputError?'NOTIFICATION_INPUT_REJECTED':'NOTIFICATION_UNCONFIRMED'});}
 };}
-// 贈物通知 (giftWatch.ts): the followed 贈物專區 types, replaced whole by PUT.
-export const getGiftWatch=endpoint(async(req,userId)=>prisma.$transaction(async tx=>{await gate(tx,req,userId);return giftWatchView(tx,userId);}));
-export const putGiftWatch=endpoint(async(req,userId)=>{const input=giftWatchInput(req.body);return prisma.$transaction(async tx=>{await gate(tx,req,userId);return saveGiftWatch(tx,userId,input);});});
+// 贈物通知 (giftWatch.ts): the followed 贈物專區 types, replaced whole by PUT. ?v=2 is the unlimited auto-ask shape.
+export const getGiftWatch=endpoint(async(req,userId)=>prisma.$transaction(async tx=>{await gate(tx,req,userId);return giftWatchView(tx,userId,req.query.v==='2');}),true);
+export const putGiftWatch=endpoint(async(req,userId)=>{const input=giftWatchInput(req.body);return prisma.$transaction(async tx=>{await gate(tx,req,userId);return saveGiftWatch(tx,userId,input,req.query.v==='2');});},true);
 export const getNotificationPreferences=endpoint(async(req,userId)=>prisma.$transaction(async tx=>{await gate(tx,req,userId);return current(tx,userId);}));
 export const getNotificationOperation=endpoint(async(req,userId)=>prisma.$transaction(async tx=>{await gate(tx,req,userId);const clientActionId=chatIdentity(req.params.clientActionId),r=await tx.notificationPreferenceOperation.findUnique({where:{userId_clientActionId:{userId,clientActionId}}});return {receipt:r?receipt(r):null,current:await current(tx,userId)};}));
 export const submitNotificationOperation=endpoint(async(req,userId)=>{

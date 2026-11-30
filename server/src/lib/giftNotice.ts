@@ -26,7 +26,7 @@ export function giftRoundText(title: string, room: { id: string; delivery: unkno
   if (!v) return null;
   return v.status === 'WON' ? `你抽中了${item}！打開 Wishlist 看贈送者的回覆，盡快聯絡取件。`
     : v.status === 'NOT_DRAWN' ? `${item}這次沒抽中，共 ${v.entrants} 人排隊。`
-    : v.status === 'QUEUED_AFTER_DRAW' ? `${item}已有人排隊，贈送者已選好人，這次沒有幫你代問，代問額度已退回。`
+    : v.status === 'QUEUED_AFTER_DRAW' ? `${item}已有人排隊，贈送者已選好人，這次沒有幫你代問。`
     : `${item}已有人排隊，已幫你加入抽籤；贈送者答應給之後會抽出一位。`;
 }
 

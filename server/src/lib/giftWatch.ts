@@ -23,33 +23,38 @@ const ARRIVAL_KEEP_MS = 30 * 86_400_000, EMAIL_ITEMS = 20, WORKER_EVERY_MS = 2 *
 // Columns are timestamps without a zone, holding UTC (publicCatalog.ts does the same).
 const utc = (date: Date) => Prisma.sql`(${date.toISOString()}::timestamptz AT TIME ZONE 'UTC')`;
 
-/** PUT /api/notifications/gift-watch: every followed type (none = follow nothing), whether to email as well and, from
- *  Web 2.0.863, 新贈物自動代問 (autoAsk, askPerDay; Wishlist writes the words). Web 2.0.862 sends the first two only. */
+/** PUT /api/notifications/gift-watch: every followed type (none = follow nothing), whether to email as well and
+ *  新贈物自動代問 (autoAsk; Wishlist writes the words). From Web 2.0.864 / App 2.0.25 (?v=2) the body is these three keys:
+ *  auto-ask has no limit and uses no inquiry allowance (Hank 2026-11-30:「贈物代問應該限制要拔除變成無限制」).
+ *  Web 2.0.862 sends the first two only; Web 2.0.863 / App 2.0.24 also send askPerDay, which is accepted and ignored. */
 export function giftWatchInput(value: unknown) {
   const body = chatObject(value, ['types', 'email', 'autoAsk', 'askPerDay']), types = body.types, keys = Object.keys(body).length;
-  if ((keys !== 2 && keys !== 4) || typeof body.email !== 'boolean' || !Array.isArray(types) || types.length > giftTypes.length
+  if (keys < 2 || typeof body.email !== 'boolean' || !Array.isArray(types) || types.length > giftTypes.length
     || types.some(t => typeof t !== 'string' || !giftTypes.includes(t)) || new Set(types).size !== types.length) throw new ChatInputError('贈物通知設定格式不正確');
   const base = { types: giftTypes.filter(t => types.includes(t)), email: body.email };
-  if (keys === 2) return base;
-  if (typeof body.autoAsk !== 'boolean' || ![1, 2, 3].includes(body.askPerDay as number)) throw new ChatInputError('贈物通知設定格式不正確');
-  return { ...base, autoAsk: body.autoAsk, askPerDay: body.askPerDay as number };
+  if (keys === 2) { if ('autoAsk' in body || 'askPerDay' in body) throw new ChatInputError('贈物通知設定格式不正確'); return base; }
+  if (typeof body.autoAsk !== 'boolean' || (keys === 3 ? 'askPerDay' in body : ![1, 2, 3].includes(body.askPerDay as number))) throw new ChatInputError('贈物通知設定格式不正確');
+  return { ...base, autoAsk: body.autoAsk };
 }
-const taipeiDay = (now: Date) => new Date(now.getTime() + 8 * 3_600_000).toISOString().slice(0, 10);
 
-/** What the settings show: the followed types, the email choice, and whether each channel can reach the person now. */
-export async function giftWatchView(tx: Prisma.TransactionClient, userId: number) {
+/** What the settings show: the followed types, the email choice, and whether each channel can reach the person now.
+ *  v2 (Web 2.0.864 / App 2.0.25): exactly these six keys. The older shape, still read by Web 2.0.863 and App 2.0.24 whose
+ *  parsers take exactly nine keys, adds askPerDay / askedToday / allowance; they no longer limit anything. */
+export async function giftWatchView(tx: Prisma.TransactionClient, userId: number, v2 = false) {
   const now = new Date(), [watch, user, devices] = await Promise.all([
-    tx.giftWatch.findUnique({ where: { userId }, select: { types: true, email: true, updatedAt: true, autoAsk: true, askPerDay: true, askDay: true, askCount: true } }),
+    tx.giftWatch.findUnique({ where: { userId }, select: { types: true, email: true, updatedAt: true, autoAsk: true, askPerDay: true } }),
     tx.user.findUnique({ where: { id: userId }, select: { email: true, isEmailVerified: true } }),
     tx.pushDevice.count({ where: { userId, expoPushToken: { not: null } } })]);
-  const allowance = await inquiryAllowance(tx, userId, await verifiedPremium(tx, userId, now), now);
-  return { types: watch?.types.filter(t => giftTypes.includes(t)) ?? [], email: watch?.email ?? false, emailAvailable: !!user?.email && !!user.isEmailVerified,
-    pushDevices: devices, updatedAt: watch?.updatedAt.toISOString() ?? null,
-    autoAsk: watch?.autoAsk ?? false, askPerDay: watch?.askPerDay ?? 1, askedToday: watch?.askDay === taipeiDay(now) ? watch.askCount : 0,
+  const view = { types: watch?.types.filter(t => giftTypes.includes(t)) ?? [], email: watch?.email ?? false, emailAvailable: !!user?.email && !!user.isEmailVerified,
+    pushDevices: devices, updatedAt: watch?.updatedAt.toISOString() ?? null, autoAsk: watch?.autoAsk ?? false };
+  if (v2) return view;
+  // A premium entitlement that is not freshly verified must not turn this read into an error for the older apps.
+  const premium = await verifiedPremium(tx, userId, now).catch(() => false), allowance = await inquiryAllowance(tx, userId, premium, now);
+  return { ...view, askPerDay: [1, 2, 3].includes(watch?.askPerDay ?? 0) ? watch!.askPerDay : 1, askedToday: 0,
     allowance: { premium: allowance.premium, freeRemaining: allowance.freeRemaining, freeWeeklyLimit: allowance.freeWeeklyLimit, resetsAt: allowance.resetsAt } };
 }
 
-export async function saveGiftWatch(tx: Prisma.TransactionClient, userId: number, input: ReturnType<typeof giftWatchInput>) {
+export async function saveGiftWatch(tx: Prisma.TransactionClient, userId: number, input: ReturnType<typeof giftWatchInput>, v2 = false) {
   // Following starts now: gifts that arrived before are not told about, also for a type added later.
   // Email switched on starts now too.
   // Auto-ask switched on starts now too: it never asks about a gift that arrived before.
@@ -57,7 +62,7 @@ export async function saveGiftWatch(tx: Prisma.TransactionClient, userId: number
   const added = input.types.some(t => !old?.types.includes(t)), mailOn = input.email && !old?.email, askOn = 'autoAsk' in input && input.autoAsk && !old?.autoAsk;
   await tx.giftWatch.upsert({ where: { userId }, create: { userId, ...input, pushedThrough: now, emailedThrough: now, askedThrough: now },
     update: { ...input, ...(added ? { pushedThrough: now } : {}), ...(added || mailOn ? { emailedThrough: now } : {}), ...(added || askOn ? { askedThrough: now } : {}) } });
-  return giftWatchView(tx, userId);
+  return giftWatchView(tx, userId, v2);
 }
 
 type Arrival = { productKey: string; type: string; title: string; detailPath: string; arrivedAt: Date };
@@ -98,14 +103,10 @@ export async function processGiftArrivals(now = new Date(), send: typeof sendEma
     for (const w of watches) {
       const types = w.types.filter(t => giftTypes.includes(t));
       // 新贈物自動代問 first, oldest gift first, at once and whatever the push pace; only public sources can be asked.
+      // No limit and no inquiry allowance (Hank 2026-11-30): one comment asks for everyone (giftRound.ts).
       if (w.autoAsk) {
-        const day = taipeiDay(now); let count = w.askDay === day ? w.askCount : 0;
-        for (const a of news(arrivals, w.askedThrough, types).filter(a => a.productKey.startsWith('source:'))) {
-          if (count >= w.askPerDay) break;
-          const result = await autoAskGift(tx, w.userId, a.productKey.slice(7), now);
-          if (result === 'ASKED' || result === 'JOINED') count++;
-        }
-        await tx.giftWatch.update({ where: { userId: w.userId }, data: { askedThrough: now, askDay: day, askCount: count } });
+        for (const a of news(arrivals, w.askedThrough, types).filter(a => a.productKey.startsWith('source:'))) await autoAskGift(tx, w.userId, a.productKey.slice(7), now);
+        await tx.giftWatch.update({ where: { userId: w.userId }, data: { askedThrough: now } });
       }
       const push = news(arrivals, w.pushedThrough, types);
       if (push.length && (!w.pushedAt || now.getTime() - w.pushedAt.getTime() >= GIFT_PUSH_EVERY_MS)) {

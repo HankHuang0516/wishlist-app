@@ -18,8 +18,8 @@ const run = randomUUID().slice(0, 8), flags = { off: process.env.PUBLIC_CATALOG_
 let ip = 1, watcher: number, mailer: number, other: number, owner: number;
 const listings: string[] = [];
 const token = (id: number) => jwt.sign({ id, authVersion: 0 }, secret, { expiresIn: '1h' });
-const call = (method: 'get' | 'put', id?: number) => {
-  const r = http[method]('/api/notifications/gift-watch').set('X-Forwarded-For', '198.51.100.' + (ip++ % 250 + 1));
+const call = (method: 'get' | 'put', id?: number, query = '') => {
+  const r = http[method]('/api/notifications/gift-watch' + query).set('X-Forwarded-For', '198.51.100.' + (ip++ % 250 + 1));
   return id === undefined ? r : r.set('Authorization', 'Bearer ' + token(id));
 };
 async function list(title: string, price: number, category = 'home') {
@@ -53,6 +53,13 @@ it('needs a signed-in account, starts with nothing followed and says which chann
   expect((await call('get')).status).toBe(401);
   expect((await call('get', watcher)).body).toMatchObject({ types: [], email: false, emailAvailable: false, pushDevices: 1, updatedAt: null, autoAsk: false, askPerDay: 1, askedToday: 0, allowance: { premium: false, freeRemaining: 3 } });
   expect((await call('get', mailer)).body).toMatchObject({ types: [], emailAvailable: true, pushDevices: 0 });
+  // Web 2.0.864 / App 2.0.25: auto-ask has no limit, so the answer carries no count or allowance; exactly six keys.
+  const v2 = (await call('get', watcher, '?v=2')).body;
+  expect(Object.keys(v2).sort()).toEqual(['autoAsk', 'email', 'emailAvailable', 'pushDevices', 'types', 'updatedAt']);
+  const saved = (await call('put', mailer, '?v=2').send({ types: ['kids'], email: true, autoAsk: true })).body;
+  expect(saved).toEqual({ types: ['kids'], email: true, emailAvailable: true, pushDevices: 0, updatedAt: expect.any(String), autoAsk: true });
+  expect((await call('put', mailer, '?v=2').send({ types: [], email: false, autoAsk: false })).body).toMatchObject({ types: [], autoAsk: false });
+  for (const query of ['?v=3', '?v=2&x=1', '?x=1']) expect((await call('get', watcher, query)).status).toBe(400);
 });
 
 it('replaces the followed types whole and refuses a type that is not one of the zone', async () => {

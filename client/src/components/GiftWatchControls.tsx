@@ -1,7 +1,7 @@
 import {useState} from 'react';
 import {Bell,Check} from 'lucide-react';
 import MarketplaceDialog from './MarketplaceDialog';
-import {GIFT_TYPES,giftAllowanceNote,giftKindsLabel,useGiftWatch,type GiftWatchDraft} from '../lib/giftWatch';
+import {GIFT_TYPES,giftKindsLabel,useGiftWatch,type GiftWatchDraft} from '../lib/giftWatch';
 import {getDisplayLocale} from '../utils/localization';
 import './giftWatch.css';
 const say=(zh:string,en:string)=>getDisplayLocale().startsWith('zh')?zh:en;
@@ -23,11 +23,7 @@ function GiftWatchFields({w}:{w:ReturnType<typeof useGiftWatch>}){
     <p className="gift-lead">{say('選擇想關注的贈物類型，贈物專區有新的就通知你：推播到已登入的 Wishlist App，也可以寄到已驗證的信箱。','Choose the kinds of giveaways to follow. New ones are pushed to your signed-in Wishlist app, and can be emailed to a verified address.')}</p>
     <fieldset><legend>{say('關注的類型','Kinds to follow')}</legend><div className="gift-pills">{GIFT_TYPES.map(t=><button type="button" key={t.id} aria-pressed={d.types.includes(t.id)} disabled={busy} className={d.types.includes(t.id)?'on':''} onClick={()=>kind(t.id)}>{d.types.includes(t.id)&&<Check size={14} aria-hidden="true"/>}{say(t.label,t.en)}</button>)}</div></fieldset>
     <div className="gift-row"><div><b>{say('也寄 Email','Email me too')}</b><span>{s.emailAvailable?say('最多每 3 小時一封，列出這段時間的新贈物','At most one email every 3 hours, listing the new giveaways'):say('帳號信箱驗證後才能寄送','Available after your account email is verified')}</span></div>{toggle(d.email&&s.emailAvailable,say('也寄 Email','Email me too'),busy||!s.emailAvailable||!d.types.length,v=>set({email:v}))}</div>
-    <div className="gift-row"><div><b>{say('新贈物自動代問','Auto-ask for new giveaways')}</b><span>{say('有新的贈物時，由 Wishlist 統一幫你向贈送者表示想索取，不用自己寫；多人想要時，贈送者答應後抽籤選一位','When a new giveaway arrives, Wishlist asks the giver for you in its own words; when several people want it, one is drawn once the giver agrees')}</span></div>{toggle(d.autoAsk,say('新贈物自動代問','Auto-ask for new giveaways'),busy||!d.types.length,v=>set({autoAsk:v}))}</div>
-    {d.autoAsk&&<>
-      <div className="gift-per-day"><span>{say('每天最多自動代問','Auto-ask at most')}</span><div role="radiogroup" aria-label={say('每天最多自動代問','Auto-ask at most')}>{([1,2,3] as const).map(n=><button type="button" role="radio" key={n} aria-checked={d.askPerDay===n} className={d.askPerDay===n?'on':''} disabled={busy} onClick={()=>set({askPerDay:n})}>{say(`${n} 件`,`${n} a day`)}</button>)}</div></div>
-      <p className="gift-quota">{giftAllowanceNote(s.allowance)}</p>
-    </>}
+    <div className="gift-row"><div><b>{say('新贈物自動代問','Auto-ask for new giveaways')}</b><span>{say('有新的贈物時，由 Wishlist 統一幫你向贈送者表示想索取，不用自己寫；不限次數，也不用代問額度。多人想要時，贈送者答應後抽籤選一位','When a new giveaway arrives, Wishlist asks the giver for you in its own words; there is no limit and it uses no inquiries. When several people want it, one is drawn once the giver agrees')}</span></div>{toggle(d.autoAsk,say('新贈物自動代問','Auto-ask for new giveaways'),busy||!d.types.length,v=>set({autoAsk:v}))}</div>
     {s.pushDevices===0&&d.types.length>0&&!(d.email&&s.emailAvailable)&&<p className="gift-note">{s.emailAvailable?say('這個帳號還沒有開啟通知的 Wishlist App；勾選 Email 也能收到。','No Wishlist app with notifications is signed in yet; tick email to be told by email.'):say('在手機 App 登入同一個帳號並允許通知，才收得到推播。','Sign in to the Wishlist app on your phone and allow notifications to receive them.')}</p>}
     {w.refused&&<p role="alert" className="gift-refused">{w.refused}</p>}
     {w.notice&&<p role="status" aria-live="polite">{w.notice}</p>}
@@ -48,7 +44,7 @@ function SummaryRows({token}:{token:string}){
     {!s?<p role="status">{w.refused||(w.reading==='again'?say('正在重新讀取…','Reading again…'):say('正在讀取贈物通知設定…','Reading giveaway notice settings…'))}</p>:<>
       <div><span>{say('關注的類型','Kinds followed')}</span><em>{s.types.length?giftKindsLabel(s.types):say('沒有','None')}</em></div>
       <div><span>{say('通知方式','How you are told')}</span><em>{[s.pushDevices?say(`App 推播（${s.pushDevices} 支手機）`,`App push (${s.pushDevices})`):say('App 推播（尚未有手機開啟通知）','App push (no phone signed in yet)'),...(s.email&&s.emailAvailable?['Email']:[])].join(' ＋ ')}</em></div>
-      <div><span>{say('新贈物自動代問','Auto-ask')}</span><em>{s.autoAsk?say(`開啟 · 每天最多 ${s.askPerDay} 件`,`On · at most ${s.askPerDay} a day`)+(s.allowance.premium?'':say(` · 本週代問額度剩 ${s.allowance.freeRemaining} 次`,` · ${s.allowance.freeRemaining} inquiries left this week`)):say('關閉','Off')}</em></div>
+      <div><span>{say('新贈物自動代問','Auto-ask')}</span><em>{s.autoAsk?say('開啟 · 不限次數','On · no limit'):say('關閉','Off')}</em></div>
     </>}
   </>;
 }

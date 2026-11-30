@@ -518,7 +518,8 @@ export function createSourceLeadRoutes() {
                 // original round. New consent/follow-up/reopen consumes once.
                 const newRound = state === 'WAITING_ROUTE' && room.state !== 'WAITING_ROUTE' &&
                     ['CONSENT','ASK','REOPEN','REVISE'].includes(b.action);
-                if (newRound) await reserveInquiry(tx, req.user!.id, await verifiedPremium(tx, req.user!.id));
+                // Asking about a gift uses no inquiry allowance (Hank 2026-11-30): one comment asks for everyone (giftRound.ts).
+                if (newRound && !leadIsGift(room.lead)) await reserveInquiry(tx, req.user!.id, await verifiedPremium(tx, req.user!.id));
                 const event = { requestId: b.requestId, action: b.action, at: new Date().toISOString(), ...(b.text !== undefined ? { text: b.text } : {}), ...(questionAction && b.consent === true ? {consent:true,payloadHash:b.transferHash}:{}), ...(b.action === 'CONSENT' ? { consent: true, questionIds: transferSnapshot(room.lead,events).questions.map(e => e.requestId), payloadHash: b.transferHash } : {}) };
                 const saved = await tx.sourceLeadInquiry.update({ where: { id: room.id }, data: { state, consentHash, ...(followupDelivery?{delivery:followupDelivery}:{}), ...(b.action === 'CANCEL' && room.delivery ? { delivery: { ...object(room.delivery), cancelRequestedAt: new Date().toISOString() } } : {}), events: [...events, event] as unknown as Prisma.InputJsonValue } });
                 return dto(saved, room.lead, req.query.presentation === '1', req.query.progress === '1', req.query.relay === '2', req.query.gift === '1');

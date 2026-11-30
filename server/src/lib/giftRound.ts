@@ -4,13 +4,12 @@
 // how many people want it and how many of them set up an auto-ask; the other rooms waiting then join that round and get
 // the giver's reply too. A room that comes after the comment joins the round without another comment. When the relay
 // records that the giver agrees to give it, one room of the round is drawn at random. A room that comes after the draw
-// is told that people are already queued; nothing is asked for it and its inquiry allowance is given back.
+// is told that people are already queued; nothing is asked for it. Asking about a gift, by hand or automatically, has no
+// limit and uses no inquiry allowance (Hank 2026-11-30:「贈物代問應該限制要拔除變成無限制」).
 import { randomInt, randomUUID } from 'crypto';
 import { Prisma } from '@prisma/client';
 import { object, digest, transferSnapshot, leadCurrent, LeadEvent, LeadError } from './sourceLeadRules';
 import { sourcePrice, givenAway } from './discoveryCatalog';
-import { reserveInquiry, InquiryAllowanceError, inquiryWeek } from './inquiryAllowance';
-import { verifiedPremium } from './billingService';
 import { queuePush } from './pushOutbox';
 import { pendingRoundQuestions } from './sourceInquiryRounds';
 
@@ -59,13 +58,10 @@ async function joinRound(tx: Tx, room: Room, primaryId: string, now: Date) {
   await queuePush(tx, room.buyerUserId, 'gift-round.' + room.id + '.joined', 'GIFT_ROUND', { inquiryId: room.id });
 }
 
-// Nothing is asked for a room that comes after the draw: it is told people are queued, and its allowance comes back.
+// Nothing is asked for a room that comes after the draw: it is told people are queued. (Asking about a gift uses no
+// inquiry allowance since 2026-11-30, so there is nothing to give back.)
 async function lateAfterDraw(tx: Tx, room: Room, now: Date) {
   await tx.sourceLeadInquiry.update({ where: { id: room.id }, data: { delivery: { ...saved(room.delivery), giftLate: { at: now.toISOString() } } } });
-  if (!await verifiedPremium(tx, room.buyerUserId, now)) {
-    const week = inquiryWeek(now);
-    await tx.user.updateMany({ where: { id: room.buyerUserId, inquiryWeekStart: week.startsAt, inquiryFreeUsed: { gt: 0 } }, data: { inquiryFreeUsed: { decrement: 1 } } });
-  }
   await queuePush(tx, room.buyerUserId, 'gift-round.' + room.id + '.late', 'GIFT_ROUND', { inquiryId: room.id });
 }
 
@@ -126,7 +122,7 @@ export async function giftReplied(tx: Tx, primaryId: string, reply: LeadEvent, g
 }
 
 /** 新贈物自動代問: ask for this person, as if they had asked and agreed in the room themselves; Wishlist writes the words. */
-export async function autoAskGift(tx: Tx, userId: number, leadId: string, now = new Date()): Promise<'ASKED' | 'JOINED' | 'QUEUED_AFTER_DRAW' | 'NO_QUOTA' | 'ALREADY' | 'UNAVAILABLE'> {
+export async function autoAskGift(tx: Tx, userId: number, leadId: string, now = new Date()): Promise<'ASKED' | 'JOINED' | 'QUEUED_AFTER_DRAW' | 'ALREADY' | 'UNAVAILABLE'> {
   await tx.$executeRaw`SELECT pg_advisory_xact_lock(${7300000000 + userId}::bigint)`;
   await tx.$executeRaw`SELECT id FROM "ExternalSourceLead" WHERE id=${leadId} FOR UPDATE`;
   const lead = await tx.externalSourceLead.findUnique({ where: { id: leadId } });
@@ -135,8 +131,6 @@ export async function autoAskGift(tx: Tx, userId: number, leadId: string, now = 
   if (round?.drawn) return 'QUEUED_AFTER_DRAW';
   const old = await tx.sourceLeadInquiry.findUnique({ where: { leadId_buyerUserId: { leadId, buyerUserId: userId } } });
   if (old && (old.state !== 'INQUIRY' || old.delivery)) return 'ALREADY';
-  try { await reserveInquiry(tx, userId, await verifiedPremium(tx, userId, now), now); }
-  catch (e) { if (e instanceof InquiryAllowanceError) return 'NO_QUOTA'; throw e; }
   const room = old ?? await tx.sourceLeadInquiry.create({ data: { leadId, buyerUserId: userId, leadContentHash: lead.contentHash } });
   const before = room.events as unknown as LeadEvent[];
   const ask = { requestId: randomUUID(), action: 'ASK', text: GIFT_AUTO_ASK, at: now.toISOString(), consent: true, payloadHash: digest(transferSnapshot(lead, before)), origin: 'GIFT_AUTO' };

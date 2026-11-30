@@ -2,7 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { Linking, Platform, Pressable, Text, View } from 'react-native';
 import { getAvailablePurchases, useIAP, type Purchase } from 'expo-iap';
 import Constants from 'expo-constants';
-import { validateApiUrl } from './api';
+import { ApiError, validateApiUrl } from './api';
 import { SafeAreaModal } from './SafeAreaModal';
 import { parseBillingBenefits, type BillingBenefits } from './billingBenefits';
 import { billingPlans, purchaseRequest, type BillingPlan } from './billingPlans';
@@ -95,8 +95,12 @@ function StoreCheckout({ api, benefits, credits, onClose, onBusyChange }: { api:
             remember(null); setUncertain(false);
             setMessage(result.active ? result.environment === 'Sandbox' ? '測試交易已核對。請返回我的，重新讀取權益。' : '付款已核對。請返回我的，重新讀取權益。' : '原交易已失效或撤銷，未開通權益。');
             return true;
-        } catch {
-            if (active.current) { remember(purchase); setUncertain(true); setMessage(purchase.purchaseState === 'pending'
+        } catch (error) {
+            // A store TEST purchase (Play license tester / sandbox) by an account without test benefits: the result is known,
+            // nothing was charged and nothing was granted, so it is not kept as an unconfirmed purchase (and is not finished).
+            if (active.current && error instanceof ApiError && error.code === 'BILLING_ENVIRONMENT_MISMATCH') {
+                remember(null); setUncertain(false); setMessage('這筆是商店的測試購買，不會扣款；這個帳號沒有開放測試權益，所以沒有開通尊榮版。');
+            } else if (active.current) { remember(purchase); setUncertain(true); setMessage(purchase.purchaseState === 'pending'
                 ? '商店正在等待付款核准。請稍後查核原交易，不要重複購買。' : '付款結果尚未確認。請保留原交易並查核，不要再次購買。'); }
             return false;
         } finally { clearTimeout(timeout); verifying.current = false; locked.current = false; if (active.current) setBusy(false); }

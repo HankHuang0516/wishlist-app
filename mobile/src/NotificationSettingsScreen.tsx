@@ -4,7 +4,7 @@ import {Ionicons} from '@expo/vector-icons';
 import {createApi} from './api';
 import {useNotificationPreferences} from './useNotificationPreferences';
 import {useGiftWatch} from './useGiftWatch';
-import {GIFT_TYPES,giftAllowanceText,giftWatchSummary} from './giftWatch';
+import {GIFT_TYPES,giftWatchSummary} from './giftWatch';
 import type {useNativeNotifications} from './nativeNotifications';
 import {NativeDisclosure} from './NativeDisclosure';
 import {AppVersionLabel} from './AppVersionLabel';
@@ -28,7 +28,7 @@ export function NotificationSettingsScreen({api,apiUrl,userId,runtime,onClose}:{
  {p.pending&&<View><Text style={s.text}>有一筆原通知偏好待確認。</Text>{p.result?action('清理已確認記錄',()=>void p.recover('cleanup'),p.busy||!p.ready):<>{action('只查核原回執',()=>void p.recover('read'),p.busy||!p.ready)}<NativeDisclosure title="更多復原選項"><Text style={s.small}>停止只會阻止尚未完成的原操作，不會撤回已套用的偏好。</Text>{action('明確重試原偏好',()=>void p.recover('retry'),p.busy||!p.ready)}{action('停止尚未完成的原操作',()=>void p.recover('abandon'),p.busy||!p.ready)}</NativeDisclosure></>}</View>}
  </View></ScrollView>;
 }
-// 贈物通知 (giftWatch.ts): followed 贈物專區 kinds, email, 新贈物自動代問; one button saves all of it.
+// 贈物通知 (giftWatch.ts): followed 贈物專區 kinds, email, 新贈物自動代問 (unlimited, no 代問額度); one button saves all of it.
 function GiftWatchCard({api,userId,runtime}:{api:ReturnType<typeof createApi>;userId:number;runtime:ReturnType<typeof useNativeNotifications>}){
  const g=useGiftWatch(api,userId),d=g.draft,w=g.watch;
  if(g.reading==='unsupported')return null;
@@ -42,12 +42,7 @@ function GiftWatchCard({api,userId,runtime}:{api:ReturnType<typeof createApi>;us
  <View style={gs.divider}/>
  {toggle('也寄 Email',w.emailAvailable?'最多每 3 小時一封，寄到已驗證的信箱':'帳號信箱驗證後才能寄送',d.email,()=>g.update({email:!d.email}),!w.emailAvailable)}
  <View style={gs.divider}/>
- {toggle('新贈物自動代問','有新的贈物時，由 Wishlist 統一幫你向贈送者表示想索取，不用自己寫；多人想要時，贈送者答應後抽籤選一位',d.autoAsk,()=>g.update({autoAsk:!d.autoAsk}))}
- {d.autoAsk&&<>
-  <Text style={gs.label}>每天最多自動代問</Text>
-  <View accessibilityRole="radiogroup" style={gs.segments}>{([1,2,3] as const).map(n=><Pressable key={n} accessibilityRole="radio" accessibilityLabel={`每天最多自動代問 ${n} 件`} accessibilityState={{selected:d.askPerDay===n}} onPress={()=>g.update({askPerDay:n})} style={[gs.segment,d.askPerDay===n&&gs.segmentOn]}><Text style={[gs.pillText,d.askPerDay===n&&gs.selectedText]}>{n} 件</Text></Pressable>)}</View>
-  <View style={gs.note}><Text style={gs.noteText}>{giftAllowanceText(w.allowance)}</Text></View>
- </>}
+ {toggle('新贈物自動代問','有新的贈物時，由 Wishlist 統一幫你向贈送者表示想索取，不用自己寫；不限次數，也不用代問額度。多人想要時，贈送者答應後抽籤選一位',d.autoAsk,()=>g.update({autoAsk:!d.autoAsk}))}
  <Pressable accessibilityRole="button" disabled={g.saving==='sending'} onPress={save} style={({pressed})=>[gs.save,pressed&&{backgroundColor:iosColors.tintPressed},g.saving==='sending'&&s.disabled]}><Text style={gs.saveText}>{g.saving==='sending'?'正在儲存…':'儲存贈物通知'}</Text></Pressable>
  {g.saving==='resending'&&<View style={gs.status}><ActivityIndicator/><Text accessibilityLiveRegion="polite" style={s.small}>正在重新傳送…</Text></View>}
  {!!g.issue&&<Text accessibilityRole="alert" style={s.error}>{g.issue}</Text>}
@@ -55,5 +50,5 @@ function GiftWatchCard({api,userId,runtime}:{api:ReturnType<typeof createApi>;us
  {g.saved&&g.saved.types.length>0&&!runtime.registered&&!runtime.busy&&<Text style={s.small}>這支手機的推播還沒開啟，可在下方「此裝置的系統通知」開啟後收到贈物通知。</Text>}
  </>}</View>;
 }
-const gs=StyleSheet.create({card:{padding:20,gap:14},status:{minHeight:44,flexDirection:'row',alignItems:'center',gap:10},pills:{flexDirection:'row',flexWrap:'wrap',gap:10},pill:{minHeight:minimumTapSize,paddingHorizontal:16,flexDirection:'row',alignItems:'center',gap:4,borderRadius:iosRadius.pill,borderWidth:1,borderColor:iosColors.separator,backgroundColor:iosColors.surface},pillOn:{backgroundColor:iosColors.tintSoft,borderColor:iosColors.tintSoft},pillText:{...iosType.callout,color:iosColors.label},selectedText:{color:iosColors.tint,fontWeight:'700'},divider:{height:StyleSheet.hairlineWidth,backgroundColor:iosColors.separator},toggle:{minHeight:60,flexDirection:'row',alignItems:'center',gap:12},rowTitle:{...iosType.headline,color:iosColors.label},label:{...iosType.subheadline,color:iosColors.secondaryLabel},segments:{flexDirection:'row',gap:10},segment:{flex:1,minHeight:48,alignItems:'center',justifyContent:'center',borderRadius:iosRadius.control,borderWidth:1,borderColor:iosColors.separator,backgroundColor:iosColors.surface},segmentOn:{backgroundColor:iosColors.tintSoft,borderColor:iosColors.tintSoft},note:{padding:14,borderRadius:iosRadius.control,backgroundColor:iosColors.brandSoft},noteText:{...iosType.subheadline,color:iosColors.brand},save:{minHeight:52,alignItems:'center',justifyContent:'center',padding:12,borderRadius:iosRadius.control,backgroundColor:iosColors.tint},saveText:{...iosType.headline,color:iosColors.white},saved:{flexDirection:'row',alignItems:'flex-start',gap:6},savedText:{flex:1,...iosType.subheadline,fontWeight:'700',color:iosColors.successText}});
+const gs=StyleSheet.create({card:{padding:20,gap:14},status:{minHeight:44,flexDirection:'row',alignItems:'center',gap:10},pills:{flexDirection:'row',flexWrap:'wrap',gap:10},pill:{minHeight:minimumTapSize,paddingHorizontal:16,flexDirection:'row',alignItems:'center',gap:4,borderRadius:iosRadius.pill,borderWidth:1,borderColor:iosColors.separator,backgroundColor:iosColors.surface},pillOn:{backgroundColor:iosColors.tintSoft,borderColor:iosColors.tintSoft},pillText:{...iosType.callout,color:iosColors.label},selectedText:{color:iosColors.tint,fontWeight:'700'},divider:{height:StyleSheet.hairlineWidth,backgroundColor:iosColors.separator},toggle:{minHeight:60,flexDirection:'row',alignItems:'center',gap:12},rowTitle:{...iosType.headline,color:iosColors.label},save:{minHeight:52,alignItems:'center',justifyContent:'center',padding:12,borderRadius:iosRadius.control,backgroundColor:iosColors.tint},saveText:{...iosType.headline,color:iosColors.white},saved:{flexDirection:'row',alignItems:'flex-start',gap:6},savedText:{flex:1,...iosType.subheadline,fontWeight:'700',color:iosColors.successText}});
 const s=StyleSheet.create({body:{padding:16,gap:16,paddingBottom:32},header:{flexDirection:'row',flexWrap:'wrap',alignItems:'center',gap:12},title:{...iosType.title2,color:iosColors.label},card:{padding:16,gap:12,borderRadius:iosRadius.card,backgroundColor:iosColors.surface},text:{...iosType.body,color:iosColors.label},small:{...iosType.subheadline,color:iosColors.secondaryLabel},action:{minHeight:44,paddingVertical:12,justifyContent:'center'},link:{...iosType.body,color:iosColors.tint},row:{minHeight:52,flexDirection:'row',alignItems:'center',gap:12,borderBottomWidth:StyleSheet.hairlineWidth,borderBottomColor:iosColors.separator,paddingVertical:12},grow:{...iosType.body,color:iosColors.label,flex:1},error:{...iosType.subheadline,color:iosColors.danger},disabled:{opacity:0.45}});

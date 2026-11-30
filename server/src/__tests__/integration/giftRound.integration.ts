@@ -71,8 +71,8 @@ run('gift rounds: auto-ask, one comment for everyone, the draw (isolated DB)', (
     const amy = (await room('amy', lead.id)).body, ben = (await room('ben', lead.id)).body;
     expect([amy.state, ben.state]).toEqual(['WAITING_ROUTE', 'WAITING_ROUTE']);
     expect(amy.events.at(-1)).toMatchObject({ action: 'ASK', text: '想索取這件贈物（由 Wishlist 自動代問）' });
-    expect([await used('amy'), await used('ben')]).toEqual([1, 1]);
-    expect(await prisma.giftWatch.findUnique({ where: { userId: users.amy.id } })).toMatchObject({ askCount: 1 });
+    // Asking about a gift has no limit and uses no inquiry allowance (Hank 2026-11-30).
+    expect([await used('amy'), await used('ben')]).toEqual([0, 0]);
 
     expect((await post('/admin/' + lead.id + '/seller-route', route)).status).toBe(200);
     const prepared = await post('/admin/inquiries/' + amy.id + '/prepare-transfer', { requestId: randomUUID() }); expect(prepared.status).toBe(200);
@@ -85,8 +85,8 @@ run('gift rounds: auto-ask, one comment for everyone, the draw (isolated DB)', (
     expect((await room('ben', lead.id)).body).toMatchObject({ state: 'DELIVERED', delivered: true, giftRound: { status: 'QUEUED', entrants: null } });
     expect((await room('amy', lead.id)).body.giftRound).toEqual({ status: 'QUEUED', entrants: 2, drawnAt: null });
 
-    // Cat asks by hand after the comment: no second comment, she joins the round.
-    const cat = await ask('cat', lead.id, '我也想要');
+    // Cat asks by hand after the comment: no second comment, she joins the round, and it uses no allowance either.
+    const cat = await ask('cat', lead.id, '我也想要'); expect(await used('cat')).toBe(0);
     const joined = await post('/admin/inquiries/' + cat + '/prepare-transfer', { requestId: randomUUID() });
     expect(joined.body).toMatchObject({ noSend: 'JOINED_ROUND', outboundSent: false });
     expect((await room('cat', lead.id)).body).toMatchObject({ state: 'DELIVERED', giftRound: { status: 'QUEUED' } });
@@ -106,10 +106,16 @@ run('gift rounds: auto-ask, one comment for everyone, the draw (isolated DB)', (
     expect(again.body.giftDraw.drawnAt).toBe(replied.body.giftDraw.drawnAt);
 
     // Dan asks by hand after the draw: nothing is asked, he is told people are queued, and his inquiry comes back.
-    const dan = await ask('dan', lead.id, '還有嗎'); expect(await used('dan')).toBe(1);
+    const dan = await ask('dan', lead.id, '還有嗎'); expect(await used('dan')).toBe(0);
     expect((await post('/admin/inquiries/' + dan + '/prepare-transfer', { requestId: randomUUID() })).body).toMatchObject({ noSend: 'QUEUED_AFTER_DRAW' });
     expect((await room('dan', lead.id)).body.giftRound).toEqual({ status: 'QUEUED_AFTER_DRAW', entrants: null, drawnAt: null });
     expect(await used('dan')).toBe(0);
+    // More gifts than any old per-day setting (it was 1 here): every new gift is still asked about.
+    const more = await Promise.all([1, 2, 3].map(n => giftLead('來源線索：合成書櫃' + n)));
+    await rebuildCatalogRows(more.map(m => ({ kind: 'source' as const, refId: m.lead.id })));
+    await processGiftArrivals(new Date(), async () => ({ success: true }));
+    expect(await prisma.sourceLeadInquiry.count({ where: { buyerUserId: users.amy.id, leadId: { in: more.map(m => m.lead.id) } } })).toBe(3);
+    expect(await used('amy')).toBe(0);
     // Auto-ask after the draw asks nothing and uses nothing.
     expect(await prisma.$transaction(tx => autoAskGift(tx, users.eve.id, lead.id))).toBe('QUEUED_AFTER_DRAW');
     expect(await prisma.sourceLeadInquiry.count({ where: { buyerUserId: users.eve.id } })).toBe(0);
@@ -117,7 +123,7 @@ run('gift rounds: auto-ask, one comment for everyone, the draw (isolated DB)', (
 
   test('a single asker gets an ordinary question; agreeing to give is refused where there is no gift round', async () => {
     const { lead, route } = await giftLead('來源線索：合成二手檯燈', '原貼文標示 350 元');
-    const plain = await ask('plain', lead.id, '請問還在嗎');
+    const plain = await ask('plain', lead.id, '請問還在嗎'); expect(await used('plain')).toBe(1); // a priced item still uses one
     expect((await post('/admin/' + lead.id + '/seller-route', route)).status).toBe(200);
     const prepared = await post('/admin/inquiries/' + plain + '/prepare-transfer', { requestId: randomUUID() });
     expect(prepared.body.platformMessage.text).toBe('您好，請問「合成二手檯燈」還在嗎？有買家想問：「請問還在嗎」謝謝。');

@@ -1,4 +1,4 @@
-import { boundedCommentText } from './sourcePublicComment';
+import { boundedCommentText, type CommentQueue } from './sourcePublicComment';
 // Hank 2026-11-30: buyers ask about items from every platform we list, not only Facebook groups. On these platforms the
 // question goes out from our own account on that platform, through the platform's normal page:
 //  露天   the item's 問與答 (public, answered under the question; 250 characters at most)
@@ -28,10 +28,10 @@ export function platformRoute(route: any, sourceUrl: string): boolean {
  const p = PLATFORM_RELAYS[key];
  return route.channel === p.channel && route.routeKind === p.routeKind && route.publicRouteUrl === sourceUrl && typeof route.actingAccountRef === 'string' && ACCOUNT_REF.test(route.actingAccountRef) && route.actingAccountRef.startsWith(key.toLowerCase() + ':');
 }
-export function platformMessagePayload(route: any, sourceUrl: string, title?: unknown, questions?: unknown) {
+export function platformMessagePayload(route: any, sourceUrl: string, title?: unknown, questions?: unknown, queue?: CommentQueue | null) {
  if (!platformRoute(route, sourceUrl)) throw new Error('BOUND_ACTIVE_PLATFORM_ROUTE_REQUIRED');
  const key = platformOf(sourceUrl)!, p = PLATFORM_RELAYS[key];
- return { platform: key, channel: p.channel, routeKind: p.routeKind, label: p.label, actingAccountRef: route.actingAccountRef, postUrl: sourceUrl, maxChars: p.maxChars, requiresNormalUiAndReadback: true, ...boundedCommentText(title, questions, p.maxChars) };
+ return { platform: key, channel: p.channel, routeKind: p.routeKind, label: p.label, actingAccountRef: route.actingAccountRef, postUrl: sourceUrl, maxChars: p.maxChars, requiresNormalUiAndReadback: true, ...boundedCommentText(title, questions, p.maxChars, queue) };
 }
 // What the relay tool reads to know which platforms this server accepts.
 export const platformRelayIdentity = () => (Object.keys(PLATFORM_RELAYS) as PlatformRelayKey[]).map(k => ({ platform: k, channel: PLATFORM_RELAYS[k].channel, routeKind: PLATFORM_RELAYS[k].routeKind, host: PLATFORM_RELAYS[k].host, maxChars: PLATFORM_RELAYS[k].maxChars, label: PLATFORM_RELAYS[k].label, accountRefPrefix: k.toLowerCase() + ':' }));

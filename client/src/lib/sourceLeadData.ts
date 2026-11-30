@@ -111,8 +111,10 @@ export type LeadRoom = {
     checkoutEnabled: false;
     orderCreated: false;
     notice: string;
+    // 贈物代問 (asked with gift=1): this room's place in the gift's round.
+    giftRound?: { status: 'QUEUED' | 'WON' | 'NOT_DRAWN' | 'QUEUED_AFTER_DRAW'; entrants: number | null; drawnAt: string | null };
 };
-export function parseLeadRoom(v: unknown, leadId: string): LeadRoom { const r = obj(v); if (Object.keys(r).some(k => !['id', 'leadId', 'state', 'available', 'events', 'transferHash', 'routeVerified', 'delivered', 'delivery', 'transferIssue', 'checkoutEnabled', 'orderCreated', 'notice'].includes(k)) || !uuid(r.id) || r.leadId !== leadId || !['INQUIRY', 'WAITING_ROUTE', 'TRANSFER_RESERVED', 'CANCEL_REQUESTED', 'CANCELLED', 'DELIVERED', 'DELIVERY_REQUIRES_REVIEW'].includes(r.state) || typeof r.available !== 'boolean' || typeof r.routeVerified !== 'boolean' || typeof r.delivered !== 'boolean' || r.checkoutEnabled !== false || r.orderCreated !== false || !/^[a-f0-9]{64}$/.test(r.transferHash) || !Array.isArray(r.events) || r.events.length > 201 || r.events.length===201&&r.events[200]?.action!=='CANCEL' || r.events.some((e: any) => e.reservationId!==undefined&&!uuid(e.reservationId) || !uuid(e.requestId) || !['ASK', 'CONSENT', 'CANCEL', 'SELLER_REPLY', 'REVISE', 'REOPEN'].includes(e.action) || !Number.isFinite(Date.parse(e.at)) || (e.text !== undefined && (typeof e.text !== 'string' || e.text.length > 1500))))
+export function parseLeadRoom(v: unknown, leadId: string): LeadRoom { const r = obj(v); if (Object.keys(r).some(k => !['id', 'leadId', 'state', 'available', 'events', 'transferHash', 'routeVerified', 'delivered', 'delivery', 'transferIssue', 'checkoutEnabled', 'orderCreated', 'notice', 'giftRound'].includes(k)) || !uuid(r.id) || r.leadId !== leadId || !['INQUIRY', 'WAITING_ROUTE', 'TRANSFER_RESERVED', 'CANCEL_REQUESTED', 'CANCELLED', 'DELIVERED', 'DELIVERY_REQUIRES_REVIEW'].includes(r.state) || typeof r.available !== 'boolean' || typeof r.routeVerified !== 'boolean' || typeof r.delivered !== 'boolean' || r.checkoutEnabled !== false || r.orderCreated !== false || !/^[a-f0-9]{64}$/.test(r.transferHash) || !Array.isArray(r.events) || r.events.length > 201 || r.events.length===201&&r.events[200]?.action!=='CANCEL' || r.events.some((e: any) => e.reservationId!==undefined&&!uuid(e.reservationId) || !uuid(e.requestId) || !['ASK', 'CONSENT', 'CANCEL', 'SELLER_REPLY', 'REVISE', 'REOPEN'].includes(e.action) || !Number.isFinite(Date.parse(e.at)) || (e.text !== undefined && (typeof e.text !== 'string' || e.text.length > 1500))))
     throw new Error('線索收件錯誤'); if (r.delivery !== null) {
     const d = obj(r.delivery);
     if (Object.keys(d).some(k => !['at', 'channel', 'verification'].includes(k)) || !Number.isFinite(Date.parse(d.at)) || !['FACEBOOK_UI', 'ECLAW', 'EMAIL', 'RUTEN_UI', 'DCARD_UI', 'CAROUSELL_UI', 'SHOPEE_UI'].includes(d.channel) || d.verification !== 'MANUAL_UI_RECEIPT')
@@ -121,6 +123,10 @@ export function parseLeadRoom(v: unknown, leadId: string): LeadRoom { const r = 
     const issue = obj(r.transferIssue); let safe = false;
     try { const url = new URL(issue.originalPostUrl); safe = url.protocol === 'https:' && url.hostname === 'www.facebook.com' && !url.username && !url.password && !url.port && !url.search && !url.hash && /^\/groups\/\d+\/posts\/\d+\/?$/.test(url.pathname); } catch { /* Invalid original source stays unreadable. */ }
     if (Object.keys(issue).some(k => !['code', 'checkedAt', 'originalPostUrl'].includes(k)) || issue.code !== 'FACEBOOK_COMMENT_REJECTED' || !Number.isFinite(Date.parse(issue.checkedAt)) || !safe || r.state !== 'DELIVERY_REQUIRES_REVIEW' || r.delivered || r.delivery !== null) throw new Error('代問未送達紀錄錯誤');
+} if (r.giftRound !== undefined) {
+    const g = obj(r.giftRound);
+    if (Object.keys(g).some(k => !['status', 'entrants', 'drawnAt'].includes(k)) || !['QUEUED', 'WON', 'NOT_DRAWN', 'QUEUED_AFTER_DRAW'].includes(g.status) || !(g.entrants === null || Number.isSafeInteger(g.entrants) && g.entrants >= 1) || !(g.drawnAt === null || typeof g.drawnAt === 'string' && Number.isFinite(Date.parse(g.drawnAt))))
+        throw new Error('贈物排隊紀錄錯誤');
 } return r as LeadRoom; }
 
 export const sourceLocationLabel=(lead:Pick<SourceLead,'locationPrecision'>)=>lead.locationPrecision==='COUNTY_ILLUSTRATION'?'概略位置，非取貨點':lead.locationPrecision==='CONTACT_FOR_LOCATION'?'未提供地區，面交地點需聯絡賣家；寄送不受影響':'公共面交點';

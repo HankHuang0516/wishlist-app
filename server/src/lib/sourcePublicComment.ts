@@ -34,24 +34,33 @@ export function publishableQuestions(questions: unknown): string[] | null {
  return lines;
 }
 const itemName = (title: unknown, max: number) => typeof title === 'string' ? title.replace(/^來源線索：/, '').replace(/[\u0000-\u001f\u007f「」]/g, '').trim().slice(0, max) : '';
-const commentWith = (name: string, asked: string[] | null) => { const item = name ? '「' + name + '」' : '這件商品';
- return asked ? '您好，請問' + item + '還在嗎？有買家想問：' + asked.map(q => '「' + q + '」').join('') + '謝謝。' : '您好，請問' + item + '目前仍在售嗎？售價及取貨方式為何？謝謝。'; };
-export function publicCommentText(title: unknown, questions?: unknown) { return commentWith(itemName(title, 80), publishableQuestions(questions)); }
+// A gift round (giftRound.ts) says how many people want it and how many of them set up an auto-ask, as it is
+// (Hank 2026-11-30:「代問就實話說有幾個人自動代問 得標後抽籤」).
+export type CommentQueue = { askers: number; auto: number };
+export function queueSentence(queue?: CommentQueue | null) {
+ if (!queue || queue.askers < 1) return '';
+ if (queue.askers === 1) return queue.auto ? '（這是 Wishlist 使用者設定的自動代問。）' : '';
+ const who = queue.auto === queue.askers ? '目前有 ' + queue.askers + ' 位 Wishlist 使用者透過自動代問想索取' : queue.auto ? '目前有 ' + queue.askers + ' 位 Wishlist 使用者想索取（其中 ' + queue.auto + ' 位是自動代問）' : '目前有 ' + queue.askers + ' 位 Wishlist 使用者想索取';
+ return who + '，若您願意贈送，我們會抽籤選出一位。';
+}
+const commentWith = (name: string, asked: string[] | null, queue?: CommentQueue | null) => { const item = name ? '「' + name + '」' : '這件商品';
+ return asked ? '您好，請問' + item + '還在嗎？有買家想問：' + asked.map(q => '「' + q + '」').join('') + queueSentence(queue) + '謝謝。' : '您好，請問' + item + '目前仍在售嗎？售價及取貨方式為何？' + queueSentence(queue) + '謝謝。'; };
+export function publicCommentText(title: unknown, questions?: unknown, queue?: CommentQueue | null) { return commentWith(itemName(title, 80), publishableQuestions(questions), queue); }
 // Some platforms cap what one question may hold (露天問與答: 250 characters). The buyer's words matter more than the full
 // item name, so a long name is shortened first (to no fewer than 12 characters); only when the question still does not
 // fit does the comment ask without it.
-export function boundedCommentText(title: unknown, questions: unknown, maxChars: number) {
+export function boundedCommentText(title: unknown, questions: unknown, maxChars: number, queue?: CommentQueue | null) {
  const full = itemName(title, 80);
  const fit = (asked: string[] | null, minName: number) => {
-  const text = commentWith(full, asked); if (text.length <= maxChars) return text;
+  const text = commentWith(full, asked, queue); if (text.length <= maxChars) return text;
   // 「name」 replaces 這件商品 (4 characters): the name may hold maxChars - (length without it) + 2 characters, one of them …
-  const room = maxChars - commentWith('', asked).length + 2 - 1;
-  return room >= minName ? commentWith(full.slice(0, room) + '…', asked) : null;
+  const room = maxChars - commentWith('', asked, queue).length + 2 - 1;
+  return room >= minName ? commentWith(full.slice(0, room) + '…', asked, queue) : null;
  };
  const asked = publishableQuestions(questions), withBuyer = asked && fit(asked, 12);
- return withBuyer ? { text: withBuyer, buyerTextIncluded: true } : { text: fit(null, 1) ?? commentWith('', null), buyerTextIncluded: false };
+ return withBuyer ? { text: withBuyer, buyerTextIncluded: true } : { text: fit(null, 1) ?? commentWith('', null, queue), buyerTextIncluded: false };
 }
-export function publicCommentPayload(route: any, sourceUrl: string, title?: unknown, questions?: unknown) {
+export function publicCommentPayload(route: any, sourceUrl: string, title?: unknown, questions?: unknown, queue?: CommentQueue | null) {
  if (!activePublicCommentRoute(route,sourceUrl)) throw new Error('BOUND_ACTIVE_PUBLIC_COMMENT_ROUTE_REQUIRED');
- return {...pageIdentity(route.actingPageId)!,postUrl:sourceUrl,text:publicCommentText(title,questions),buyerTextIncluded:!!publishableQuestions(questions)};
+ return {...pageIdentity(route.actingPageId)!,postUrl:sourceUrl,text:publicCommentText(title,questions,queue),buyerTextIncluded:!!publishableQuestions(questions)};
 }

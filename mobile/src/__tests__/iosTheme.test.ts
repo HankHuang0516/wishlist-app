@@ -17,6 +17,9 @@ describe('iOS visual system', () => {
   it('keeps primary text above WCAG AA contrast on grouped and card surfaces', () => {
     expect(contrast(iosColors.label, iosColors.background)).toBeGreaterThanOrEqual(4.5);
     expect(contrast(iosColors.label, iosColors.surface)).toBeGreaterThanOrEqual(4.5);
+    expect(contrast(iosColors.successText, iosColors.surface)).toBeGreaterThanOrEqual(4.5);
+    expect(contrast(iosColors.brand, iosColors.brandSoft)).toBeGreaterThanOrEqual(4.5);
+    expect(contrast(iosColors.tint, iosColors.tintSoft)).toBeGreaterThanOrEqual(4.5);
   });
 
   it('keeps primary action text legible and touch targets at least 44 points', () => {

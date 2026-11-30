@@ -1318,6 +1318,7 @@ model PushOutbox {
  // GIFT: the newest of the gifts this notice tells about, and how many there are (giftWatch.ts).
  giftKey String?
  giftCount Int?
+ giftAsked Int?
  createdAt DateTime @default(now())
  nextAttemptAt DateTime @default(now())
  lockedUntil DateTime?
@@ -1342,6 +1343,13 @@ model GiftWatch {
  emailedThrough DateTime @default(now())
  pushedAt DateTime?
  emailedAt DateTime?
+ // 新贈物自動代問 (giftRound.ts): ask in these words for new gifts of the followed types, at most askPerDay a Taipei day.
+ autoAsk Boolean @default(false)
+ askText String @default("")
+ askPerDay Int @default(1)
+ askedThrough DateTime @default(now())
+ askDay String?
+ askCount Int @default(0)
  createdAt DateTime @default(now())
  updatedAt DateTime @default(now()) @updatedAt
  user User @relation(fields:[userId],references:[id],onDelete:Cascade)

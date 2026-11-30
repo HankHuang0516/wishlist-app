@@ -8,12 +8,16 @@ import {ApiError,createApi,validateApiUrl} from './api';
 import {uuid} from './listingForm';
 import {parseChatRoom} from './chatData';
 import type {SourceChatContext} from './SourceLeadExplorer';
-export type NotificationTarget={eventId:string;userId:number;kind:'chat';roomId:string}|{eventId:string;userId:number;kind:'source';leadId:string};
+import {giftProductKey,isGiftType,type GiftType} from './giftWatch';
+import {parseNativeDiscovery,type DiscoveryProduct} from './discoveryData';
+// gift: a new gift in 贈物專區 of a kind the person follows (server giftWatch.ts); productKey names that product.
+export type NotificationTarget={eventId:string;userId:number;kind:'chat';roomId:string}|{eventId:string;userId:number;kind:'source';leadId:string}|{eventId:string;userId:number;kind:'gift';productKey:string;type:GiftType};
 export function parseNotificationTarget(value:unknown):NotificationTarget{
  if(!value||typeof value!=='object'||Array.isArray(value))throw Error('Invalid notification target');const r=value as Record<string,unknown>;
  if(!uuid(r.eventId)||!Number.isSafeInteger(r.userId)||Number(r.userId)<1||Number(r.userId)>2147483647)throw Error('Invalid notification recipient');
  if(r.kind==='chat'&&uuid(r.roomId)&&Object.keys(r).sort().join(',')==='eventId,kind,roomId,userId')return r as NotificationTarget;
  if(r.kind==='source'&&uuid(r.leadId)&&Object.keys(r).sort().join(',')==='eventId,kind,leadId,userId')return r as NotificationTarget;
+ if(r.kind==='gift'&&giftProductKey(r.productKey)&&isGiftType(r.type)&&Object.keys(r).sort().join(',')==='eventId,kind,productKey,type,userId')return r as NotificationTarget;
  throw Error('Untrusted notification route');
 }
 let serialized:Promise<unknown>=Promise.resolve();
@@ -29,7 +33,8 @@ const samePushToken=(a:Notifications.DevicePushToken|null,b:Notifications.Device
 async function prefix(apiUrl:string){return 'wishlist.push.v1.'+await Crypto.digestStringAsync(Crypto.CryptoDigestAlgorithm.SHA256,validateApiUrl(apiUrl,__DEV__));}
 async function knownInstallation(scope:string):Promise<Installation|null>{const saved=await SecureStore.getItemAsync(scope+'.installation');if(!saved)return null;const r=JSON.parse(saved);if(!uuid(r.id)||!Number.isSafeInteger(r.version)||r.version<0||r.version>=2147483647)throw Error('Push installation cannot be restored');return r;}
 async function installation(scope:string):Promise<Installation>{const saved=await knownInstallation(scope);if(saved)return saved;const value={id:Crypto.randomUUID(),version:0};await SecureStore.setItemAsync(scope+'.installation',JSON.stringify(value),{keychainAccessible:SecureStore.WHEN_UNLOCKED_THIS_DEVICE_ONLY});return value;}
-export type AuthorizedNotificationTarget={kind:'chat';roomId:string}|{kind:'source';context:SourceChatContext};
+// gift: product is null when it cannot be opened directly; 探索 then shows 贈物專區 of that kind.
+export type AuthorizedNotificationTarget={kind:'chat';roomId:string}|{kind:'source';context:SourceChatContext}|{kind:'gift';type:GiftType;product:DiscoveryProduct|null};
 export function useNativeNotifications(api:ReturnType<typeof createApi>,apiUrl:string,userId:number|undefined,activeRoom:string|null,onOpen:(target:AuthorizedNotificationTarget)=>void){
  const [permission,setPermission]=useState('unknown'),[registered,setRegistered]=useState(false),[busy,setBusy]=useState(false),[issue,setIssue]=useState('');
  const owner=useRef({userId,apiUrl,api}),callback=useRef(onOpen),opening=useRef(false),lastSync=useRef(0),roomRef=useRef(activeRoom),queuedTarget=useRef<unknown|null>(null),handled=useRef(new Set<string>()),openLatest=useRef<(value:unknown)=>Promise<void>>(async()=>{});owner.current={userId,apiUrl,api};callback.current=onOpen;roomRef.current=activeRoom;
@@ -83,8 +88,12 @@ export function useNativeNotifications(api:ReturnType<typeof createApi>,apiUrl:s
  if(!userId||target.userId!==userId){setIssue('account');return;}
  let authorized:AuthorizedNotificationTarget;
  if(target.kind==='chat'){const room=parseChatRoom(await api('/chat/conversations/'+target.roomId),userId);if(room.id!==target.roomId)throw Error();authorized={kind:'chat',roomId:room.id};}
- else{const result=await api<{inquiryId:string;context:SourceChatContext}>('/notifications/source-target/'+target.leadId),c=result.context;
+ else if(target.kind==='source'){const result=await api<{inquiryId:string;context:SourceChatContext}>('/notifications/source-target/'+target.leadId),c=result.context;
  if(!uuid(result.inquiryId)||!c||c.id!==target.leadId||typeof c.title!=='string'||!c.title.trim()||c.title.length>100||typeof c.county!=='string'||typeof c.district!=='string'||typeof c.priceText!=='string'||c.priceText.length>300)throw Error();const url=new URL(c.canonicalUrl);if(url.protocol!=='https:'||url.username||url.password)throw Error();authorized={kind:'source',context:{id:c.id,title:c.title,canonicalUrl:c.canonicalUrl,county:c.county,district:c.district,priceText:c.priceText}};}
+ else{const key=giftProductKey(target.productKey)!;let product:DiscoveryProduct|null=null;
+ // A public product, read again now: one that is gone or unreadable opens the zone's kind in 探索 instead.
+ try{const found=parseNativeDiscovery(await api<unknown>('/discovery/products/'+key.kind+'/'+key.id),apiUrl,__DEV__).items[0];if(found?.key.toLowerCase()===target.productKey.toLowerCase())product=found;}catch{}
+ authorized={kind:'gift',type:target.type,product};}
  if(!same(target.userId))return;await SecureStore.deleteItemAsync(scope+'.target');setIssue('');handled.current.add(target.eventId);if(handled.current.size>128)handled.current.delete(handled.current.values().next().value!);callback.current(authorized);
  }catch(e){if(e instanceof ApiError&&[403,404].includes(e.status)){try{await SecureStore.deleteItemAsync((await prefix(apiUrl))+'.target');}catch{}setIssue('unavailable');}else setIssue('target');}finally{opening.current=false;const queued=queuedTarget.current;queuedTarget.current=null;if(queued)void openLatest.current(queued);}}
  openLatest.current=openTarget;

@@ -79,7 +79,25 @@ export function parseLead(v: unknown): SourceLead { const r = obj(v); const cont
 export function parseLeadPage(v: unknown) { const r = obj(v); if (typeof r.enabled !== 'boolean' || !Array.isArray(r.items) || r.items.length > 25 || !(r.nextCursor === null || uuid(r.nextCursor)) || (!r.enabled && (r.items.length || r.nextCursor !== null)))
     throw new Error('線索分頁錯誤'); const items = r.items.map(parseLead); if (new Set(items.map((r: SourceLead) => r.id)).size !== items.length)
     throw new Error('線索重複'); return { items: items as SourceLead[], nextCursor: r.nextCursor as string | null, enabled: r.enabled as boolean }; }
+// A gift asked once for everyone (server giftRound.ts); only sent when the room is read with gift=1.
+export type GiftRound = { status: 'QUEUED' | 'WON' | 'NOT_DRAWN' | 'QUEUED_AFTER_DRAW'; entrants: number | null; drawnAt: string | null };
+/** The room's place in a gift round, or null when absent (older servers) or malformed: the room still shows. */
+export function parseGiftRound(value: unknown): GiftRound | null {
+ if (!value || typeof value !== 'object' || Array.isArray(value)) return null; const g = value as Record<string, unknown>;
+ if (Object.keys(g).sort().join(',') !== 'drawnAt,entrants,status' || !['QUEUED', 'WON', 'NOT_DRAWN', 'QUEUED_AFTER_DRAW'].includes(g.status as string)
+  || !(g.entrants === null || typeof g.entrants === 'number' && Number.isSafeInteger(g.entrants) && g.entrants >= 0 && g.entrants <= 100000)
+  || !(g.drawnAt === null || typeof g.drawnAt === 'string' && g.drawnAt.length <= 64 && Number.isFinite(Date.parse(g.drawnAt)))) return null;
+ return { status: g.status as GiftRound['status'], entrants: g.entrants as number | null, drawnAt: g.drawnAt as string | null };
+}
+/** The short status line at the top of the room. */
+export function giftRoundText(round: GiftRound) {
+ return round.status === 'QUEUED' ? '已排隊，贈送者答應給之後會抽籤' + (round.entrants ? `（共 ${round.entrants} 人）` : '')
+  : round.status === 'WON' ? '你抽中了！請看贈送者的回覆，盡快聯絡取件'
+  : round.status === 'NOT_DRAWN' ? '這次沒抽中' + (round.entrants ? `（共 ${round.entrants} 人排隊）` : '')
+  : '已有人排隊，這次沒有幫你代問，代問額度已退回';
+}
 export type LeadRoom = {
+    giftRound?: GiftRound;
     transferIssue?: { code: 'FACEBOOK_COMMENT_REJECTED'; checkedAt: string; originalPostUrl: string };
     id: string;
     leadId: string;
@@ -104,7 +122,7 @@ export type LeadRoom = {
     orderCreated: false;
     notice: string;
 };
-export function parseLeadRoom(v: unknown, leadId: string): LeadRoom { const r = obj(v); if (Object.keys(r).some(k => !['id', 'leadId', 'state', 'available', 'events', 'transferHash', 'routeVerified', 'delivered', 'delivery', 'transferIssue', 'checkoutEnabled', 'orderCreated', 'notice'].includes(k)) || !uuid(r.id) || r.leadId !== leadId || !['INQUIRY', 'WAITING_ROUTE', 'TRANSFER_RESERVED', 'CANCEL_REQUESTED', 'CANCELLED', 'DELIVERED', 'DELIVERY_REQUIRES_REVIEW'].includes(r.state) || typeof r.available !== 'boolean' || typeof r.routeVerified !== 'boolean' || typeof r.delivered !== 'boolean' || r.checkoutEnabled !== false || r.orderCreated !== false || !/^[a-f0-9]{64}$/.test(r.transferHash) || !Array.isArray(r.events) || r.events.length > 201 || r.events.length===201&&r.events[200]?.action!=='CANCEL' || r.events.some((e: any) => e.reservationId!==undefined&&!uuid(e.reservationId) || !uuid(e.requestId) || !['ASK', 'CONSENT', 'CANCEL', 'SELLER_REPLY', 'REVISE', 'REOPEN'].includes(e.action) || !Number.isFinite(Date.parse(e.at)) || (e.text !== undefined && (typeof e.text !== 'string' || e.text.length > 1500))))
+export function parseLeadRoom(v: unknown, leadId: string): LeadRoom { const r = obj(v); if (Object.keys(r).some(k => !['id', 'leadId', 'state', 'available', 'events', 'transferHash', 'routeVerified', 'delivered', 'delivery', 'transferIssue', 'giftRound', 'checkoutEnabled', 'orderCreated', 'notice'].includes(k)) || !uuid(r.id) || r.leadId !== leadId || !['INQUIRY', 'WAITING_ROUTE', 'TRANSFER_RESERVED', 'CANCEL_REQUESTED', 'CANCELLED', 'DELIVERED', 'DELIVERY_REQUIRES_REVIEW'].includes(r.state) || typeof r.available !== 'boolean' || typeof r.routeVerified !== 'boolean' || typeof r.delivered !== 'boolean' || r.checkoutEnabled !== false || r.orderCreated !== false || !/^[a-f0-9]{64}$/.test(r.transferHash) || !Array.isArray(r.events) || r.events.length > 201 || r.events.length===201&&r.events[200]?.action!=='CANCEL' || r.events.some((e: any) => e.reservationId!==undefined&&!uuid(e.reservationId) || !uuid(e.requestId) || !['ASK', 'CONSENT', 'CANCEL', 'SELLER_REPLY', 'REVISE', 'REOPEN'].includes(e.action) || !Number.isFinite(Date.parse(e.at)) || (e.text !== undefined && (typeof e.text !== 'string' || e.text.length > 1500))))
     throw new Error('線索收件錯誤'); if (r.delivery !== null) {
     const d = obj(r.delivery);
     if (Object.keys(d).some(k => !['at', 'channel', 'verification'].includes(k)) || !Number.isFinite(Date.parse(d.at)) || !['FACEBOOK_UI', 'ECLAW', 'EMAIL', 'RUTEN_UI', 'DCARD_UI', 'CAROUSELL_UI', 'SHOPEE_UI'].includes(d.channel) || d.verification !== 'MANUAL_UI_RECEIPT')
@@ -113,7 +131,8 @@ export function parseLeadRoom(v: unknown, leadId: string): LeadRoom { const r = 
     const issue = obj(r.transferIssue); let safe = false;
     try { const url = new URL(issue.originalPostUrl); safe = url.protocol === 'https:' && url.hostname === 'www.facebook.com' && !url.username && !url.password && !url.port && !url.search && !url.hash && /^\/groups\/\d+\/posts\/\d+\/?$/.test(url.pathname); } catch { /* Invalid original source stays unreadable. */ }
     if (Object.keys(issue).some(k => !['code', 'checkedAt', 'originalPostUrl'].includes(k)) || issue.code !== 'FACEBOOK_COMMENT_REJECTED' || !Number.isFinite(Date.parse(issue.checkedAt)) || !safe || r.state !== 'DELIVERY_REQUIRES_REVIEW' || r.delivered || r.delivery !== null) throw new Error('代問未送達紀錄錯誤');
-} return r as LeadRoom; }
+} const { giftRound, ...room } = r, round = giftRound === undefined ? null : parseGiftRound(giftRound);
+ return (round ? { ...room, giftRound: round } : room) as LeadRoom; }
 
 export const sourceLocationLabel=(lead:Pick<SourceLead,'locationPrecision'>)=>lead.locationPrecision==='COUNTY_ILLUSTRATION'?'概略位置，非取貨點':lead.locationPrecision==='CONTACT_FOR_LOCATION'?'未提供地區，面交地點需聯絡賣家；寄送不受影響':'公共面交點';
 export type LocatedSourceLead = SourceLead & { county: string; district: string; publicPlaceName: string; publicAddress: string; latitude: number; longitude: number; coordinateSourceUrl: string };

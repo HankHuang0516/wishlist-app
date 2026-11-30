@@ -51,7 +51,7 @@ afterAll(async () => {
 
 it('needs a signed-in account, starts with nothing followed and says which channels can reach the person', async () => {
   expect((await call('get')).status).toBe(401);
-  expect((await call('get', watcher)).body).toEqual({ types: [], email: false, emailAvailable: false, pushDevices: 1, updatedAt: null });
+  expect((await call('get', watcher)).body).toMatchObject({ types: [], email: false, emailAvailable: false, pushDevices: 1, updatedAt: null, autoAsk: false, askPerDay: 1, askedToday: 0, allowance: { premium: false, freeRemaining: 3 } });
   expect((await call('get', mailer)).body).toMatchObject({ types: [], emailAvailable: true, pushDevices: 0 });
 });
 

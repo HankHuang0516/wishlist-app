@@ -1,5 +1,5 @@
 import NotificationPreferencesControls from '../components/NotificationPreferencesControls';
-import GiftWatchControls from '../components/GiftWatchControls';
+import { GiftWatchSummary } from '../components/GiftWatchControls';
 import { getDisplayLocale } from '../utils/localization';
 import { ArrowLeft, Check } from 'lucide-react';
 import { Link } from 'react-router-dom';
@@ -35,7 +35,7 @@ function NotificationsSession({ token, userId }: { token: string; userId: number
         </Link>
         <h1 className="text-2xl font-bold text-muji-primary mb-6">{t('settings.notifications')}</h1>
         <NotificationPreferencesControls token={token} userId={userId}/>
-        <section id="gift-watch" className="mb-5 space-y-3 rounded-2xl border bg-white p-5"><h2 className="text-lg font-semibold">{getDisplayLocale().startsWith('zh') ? '贈物通知' : 'Giveaway notices'}</h2><GiftWatchControls token={token} /></section>
+        <section id="gift-watch" className="mb-5 space-y-3 rounded-2xl border bg-white p-5"><h2 className="text-lg font-semibold">{getDisplayLocale().startsWith('zh') ? '贈物通知' : 'Giveaway notices'}</h2><GiftWatchSummary token={token} /></section>
         <Card className="bg-white">
             <CardHeader><CardTitle className="text-lg">{t('settings.emailNotifs')}</CardTitle></CardHeader>
             <CardContent className="space-y-4">

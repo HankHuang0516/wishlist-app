@@ -10,6 +10,7 @@ export const iosColors = Object.freeze({
   tintPressed: '#0055AD',
   tintSoft: '#EAF3FF',
   success: '#34C759',
+  successText: '#1E7B34',
   warning: '#935300',
   danger: '#C62828',
   dangerSoft: '#FFF1F0',

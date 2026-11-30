@@ -2,7 +2,7 @@ import { NativeInquiryAllowance } from './NativeBilling';
 import {SourceLeadDetailContent} from './SourceLeadDetailContent';
 import {ProductInterest} from './ProductInterestView';
 import {useNativeSourceInquiry} from './useNativeSourceInquiry';
-import {sourceContactText as t} from './sourceContactCopy';
+import {sourceContactText as t, sourceRelayIntro} from './sourceContactCopy';
 import {NativeDisclosure} from './NativeDisclosure';
 import { iosColors } from './iosTheme';
 import { DeviceEventEmitter } from 'react-native';
@@ -136,7 +136,7 @@ export function SourceLeadInquiry({api,apiUrl,userId,context,onBack}:{api:Return
  <View style={chatPresentation.header}><Pressable accessibilityRole="button" accessibilityLabel="返回商品" style={{minHeight:48,minWidth:72,justifyContent:'center'}} onPress={onBack}><Text>{t('back')}</Text></Pressable><Text accessibilityRole="header" numberOfLines={1} style={[chatPresentation.heading,{flex:1,textAlign:'center',marginHorizontal:12}]}>{t('title')}</Text><Pressable accessibilityRole="button" accessibilityLabel="更新線索詢問" style={{minHeight:48,minWidth:48,justifyContent:'center'}} disabled={busy||waiting>0} onPress={()=>void action('READ')}><Text>{t('update')}</Text></Pressable></View>
  <View style={chatPresentation.context}><ListingPhoto uri={context.thumbnailUrl} label={context.title}/><View style={{flex:1}}><Text style={listingPresentation.title}>{context.title}</Text><Text style={listingPresentation.price}>{context.priceText}</Text><Text style={listingPresentation.small}>{context.county}{context.district} · {t('external')}</Text><Pressable accessibilityRole="link" style={{minHeight:48,justifyContent:'center'}} onPress={()=>void Linking.openURL(context.canonicalUrl)}><Text>{t('original')}</Text></Pressable></View></View>
  <ScrollView style={chatPresentation.body} keyboardShouldPersistTaps="handled" contentContainerStyle={{paddingBottom:20,gap:12}}>
- <ChatMessageBubble mine={false} label="Wishlist AI · 流程提示" text={t('intro')}/><ChatMessageBubble mine={false} label="下一步" text={status}/>
+ <ChatMessageBubble mine={false} label="Wishlist AI · 流程提示" text={sourceRelayIntro(context.canonicalUrl)}/><ChatMessageBubble mine={false} label="下一步" text={status}/>
  {context.locationPrecision==='CONTACT_FOR_LOCATION'&&<Text style={chatPresentation.meta}>{t('contactLocation')}</Text>}
  {room?.transferIssue&&<View style={{padding:16,backgroundColor:'#fff4d6',borderRadius:12}}><Text>{t('selfAskNotice')}</Text><Pressable accessibilityRole="link" style={{minHeight:48,justifyContent:'center'}} onPress={()=>void Linking.openURL(room.transferIssue!.originalPostUrl)}><Text>{t('selfAskOriginal')}</Text></Pressable></View>}
  {room&&<><NativeDisclosure title="對話資訊"><Text style={chatPresentation.meta}>{t('receipt')}{room.id} · {room.state==='DELIVERED'&&room.delivered?t('delivered'):room.delivered?t('evidence'):t('notSent')}</Text></NativeDisclosure>{room.events.map(e=><ChatMessageBubble key={e.requestId} mine={e.action!=='SELLER_REPLY'} label={e.action==='SELLER_REPLY'?t('seller'):e.action==='REVISE'?t('revisedEvent'):e.action==='REOPEN'?t('reopenedEvent'):'你'} time={e.at} text={e.text??(e.action==='CONSENT'?t('consentEvent'):t('cancelEvent'))}/>)}</>}

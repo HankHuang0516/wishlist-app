@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { Camera, Images, Search, RefreshCw, ChevronDown } from 'lucide-react';
 import { api } from '../lib/marketplaceApi';
-import type { DiscoveryProduct } from '../lib/discovery';
+import { productPrice, type DiscoveryProduct } from '../lib/discovery';
 import { parseWishMatches, type WishMatchGroup } from '../lib/wishMatches';
 import { homeText } from '../lib/homeText';
 import { getDisplayLocale } from '../utils/localization';
@@ -13,7 +13,7 @@ import { OwnerProductWishProvider } from './ProductWishButton';
 import '../pages/exploreDiscovery.css';
 
 const money = (price: number) => 'NT$ ' + new Intl.NumberFormat(getDisplayLocale(), { maximumFractionDigits: 2 }).format(price);
-const price = (item: DiscoveryProduct) => item.price !== null && item.currency === 'TWD' ? money(item.price) : item.priceText;
+const price = (item: DiscoveryProduct) => productPrice(item);
 
 /** A matched product: its photo, name, price and why it matches. Opening it shows its details right here. */
 function Match({ item, hero = false, onOpen }: { item: DiscoveryProduct; hero?: boolean; onOpen: (item: DiscoveryProduct) => void }) {

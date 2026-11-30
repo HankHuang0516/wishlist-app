@@ -1,7 +1,7 @@
 import {Router} from 'express';
 import rateLimit from 'express-rate-limit';
 import {authenticateToken} from '../middleware/auth';
-import {getSourceNotificationTarget,getSourceNotificationReadState,markSourceNotificationRead,getNotificationPreferences,getNotificationOperation,submitNotificationOperation,abandonNotificationOperation,registerPushDevice,removePushDevice} from '../controllers/notificationController';
+import {getSourceNotificationTarget,getSourceNotificationReadState,markSourceNotificationRead,getNotificationPreferences,getNotificationOperation,submitNotificationOperation,abandonNotificationOperation,registerPushDevice,removePushDevice,getGiftWatch,putGiftWatch} from '../controllers/notificationController';
 const router=Router();router.use(authenticateToken);router.use(rateLimit({windowMs:60000,limit:60,standardHeaders:'draft-8',legacyHeaders:false}));
 router.get('/source-target/:leadId',getSourceNotificationTarget);
 router.get('/source-read/:inquiryId',getSourceNotificationReadState);
@@ -10,6 +10,8 @@ router.get('/preferences',getNotificationPreferences);
 router.get('/preference-operations/:clientActionId',getNotificationOperation);
 router.post('/preference-operations/:clientActionId',submitNotificationOperation);
 router.post('/preference-operations/:clientActionId/abandon',abandonNotificationOperation);
+router.get('/gift-watch',getGiftWatch);
+router.put('/gift-watch',putGiftWatch);
 router.post('/devices',registerPushDevice);
 router.delete('/devices',removePushDevice);
 export default router;

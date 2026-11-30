@@ -2,13 +2,13 @@ import ProductInterest from './ProductInterest';
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { ArrowLeft, ArrowRight, Image as ImageIcon, MapPin } from 'lucide-react';
-import type { DiscoveryProduct } from '../lib/discovery';
+import { productPrice, type DiscoveryProduct } from '../lib/discovery';
 import { getDisplayLocale } from '../utils/localization';
 import OriginalSourceLink from './OriginalSourceLink';
 import RetailPriceNote from './RetailPriceNote';
 import ProductSaveShare from './ProductSaveShare';
 const say = (zh: string, en: string) => getDisplayLocale().startsWith('zh') ? zh : en;
-const price = (item: DiscoveryProduct) => item.price !== null && item.currency==='TWD' ? 'NT$ ' + new Intl.NumberFormat(getDisplayLocale(), { maximumFractionDigits: 2 }).format(item.price) : item.priceText || say('價格待詢問', 'Ask for price');
+const price = (item: DiscoveryProduct) => productPrice(item, say('價格待詢問', 'Ask for price'));
 const condition = (item: DiscoveryProduct) => item.condition === 'NEW' ? say('全新', 'New') : item.condition === 'USED' ? say('二手', 'Used') : say('狀況待確認', 'Condition unconfirmed');
 export function DiscoveryPhoto({ src, title }: { src: string | null; title: string }) {
   return <PhotoImage key={src ?? 'no-photo'} src={src} title={title} />;

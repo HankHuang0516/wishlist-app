@@ -42,7 +42,8 @@ export async function readAccountDeletionImpact(userId: number) {
         const additionalCounts={
           productInterests:await tx.productInterest.count({where:{userId}}),
           productInterestOperations:await tx.productInterestOperation.count({where:{userId}}),
-          notificationPreferences:await tx.notificationPreference.count({where:{userId}}),
+          // 贈物通知 follows are notification preferences too; released apps expect exactly these keys.
+          notificationPreferences:await tx.notificationPreference.count({where:{userId}})+await tx.giftWatch.count({where:{userId}}),
           notificationOperations:await tx.notificationPreferenceOperation.count({where:{userId}}),
           pushDevices:await tx.pushDevice.count({where:{userId}}),
           pushEvents:await tx.pushOutbox.count({where:{userId}}),

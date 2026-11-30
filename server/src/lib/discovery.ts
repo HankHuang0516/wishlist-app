@@ -6,7 +6,7 @@ import { NON_SALE_QA_PREFIX } from './listingRules';
 import { privateReviewListingIds } from './privateReviewDemo';
 import { leadCurrent, leadDTO } from './sourceLeadRules';
 import { externalCandidateSelect, publicCandidate } from '../routes/externalListingRoutes';
-import { classifyDiscovery, discoveryCatalog, sourcePrice, statedCondition } from './discoveryCatalog';
+import { classifyDiscovery, discoveryCatalog, givenAway, sourcePrice, statedCondition } from './discoveryCatalog';
 import { wishKeywords, normalizeWish } from './wishlistMatch';
 import { privateStorePreviewProducts } from './privateStorePreview';
 import type { CatalogPart } from './publicCatalog';
@@ -81,7 +81,7 @@ export type DiscoveryListingRow = Prisma.ListingGetPayload<{select: typeof publi
 export type DiscoveryCandidateRow = Prisma.ExternalListingCandidateGetPayload<{select: typeof externalCandidateSelect}>;
 export const discoveryListingWhere = (now: Date): Prisma.ListingWhereInput => ({status:{in:['ACTIVE','RESERVED']},expiresAt:{gt:now},NOT:{title:{startsWith:NON_SALE_QA_PREFIX}}});
 export function listingProduct(r: DiscoveryListingRow, now: Date, mapPresentation: boolean): DiscoveryProduct {
-  const c = classifyDiscovery(r.title,r.category);
+  const c = classifyDiscovery(r.title,r.category,givenAway(r.price));
   return {kind:'listing',id:r.id,key:'listing:'+r.id,title:r.title,description:r.description??'',...c,classificationMethod:c.method,
     brand:r.brand,price:r.currency==='TWD'&&r.price!==null?Number(r.price):null,priceText:r.price?.toString()??'',currency:r.currency,priceUnitVerified:true,
     thumbnailUrl:r.media[0]?.thumbnailUrl??null,photos:r.media.map(m=>({id:m.id,url:m.imageUrl,thumbnailUrl:m.thumbnailUrl})),
@@ -91,7 +91,7 @@ export function listingProduct(r: DiscoveryListingRow, now: Date, mapPresentatio
 }
 export function leadProduct(r: Parameters<typeof leadCurrent>[0], now: Date, mapPresentation: boolean): DiscoveryProduct | null {
   if (!leadCurrent(r,now)) return null;
-  const d=leadDTO(r,true,true), c=classifyDiscovery(r.title), p=sourcePrice(d.publicFacts);
+  const d=leadDTO(r,true,true), p=sourcePrice(d.publicFacts), c=classifyDiscovery(r.title,null,givenAway(p.price));
   return {kind:'source',id:r.id,key:'source:'+r.id,title:r.title,description:r.summary,...c,classificationMethod:c.method,
     price:p.price,priceText:p.text,currency:p.currency,priceUnitVerified:p.unitVerified,thumbnailUrl:d.media?.[0]?.thumbnailUrl??null,
     photos:(d.media??[]).map(m=>({id:m.id,url:m.imageUrl,thumbnailUrl:m.thumbnailUrl})),county:r.county,district:r.district,
@@ -101,7 +101,7 @@ export function leadProduct(r: Parameters<typeof leadCurrent>[0], now: Date, map
     ...(mapPresentation?{mapLocation:d.locationPrecision!=='CONTACT_FOR_LOCATION'&&d.longitude!==null&&d.latitude!==null?{coordinates:[d.longitude,d.latitude] as [number,number],precision:d.locationPrecision==='COUNTY_ILLUSTRATION'?'COUNTY_ILLUSTRATION' as const:'PUBLIC_MEETING_POINT' as const}:null}:{})};
 }
 export function candidateProduct(row: DiscoveryCandidateRow, now: Date, mapPresentation: boolean): DiscoveryProduct | null {
-  const d=publicCandidate(row,now); if(!d)return null; const c=classifyDiscovery(d.title);
+  const d=publicCandidate(row,now); if(!d)return null; const c=classifyDiscovery(d.title,null,givenAway(d.priceTwd));
   return {kind:'external',id:d.id,key:'external:'+d.id,title:d.title,description:d.description??'',...c,classificationMethod:c.method,
     price:d.priceTwd===undefined?null:Number(d.priceTwd),priceText:d.priceTwd??'',currency:'TWD',priceUnitVerified:true,thumbnailUrl:d.thumbnailUrl,
     photos:d.imageUrl?[{id:d.id,url:d.imageUrl,thumbnailUrl:d.thumbnailUrl??d.imageUrl}]:[],county:d.county,district:d.district,condition:d.condition,

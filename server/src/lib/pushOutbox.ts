@@ -2,8 +2,9 @@ import {Prisma} from '@prisma/client';
 import prisma from './prisma';
 import {defaultNotificationPreferences} from './notificationRules';
 import {lockPushDeviceRegistry,revokePushBinding} from './pushDeviceRegistry';
+import {giftPushText} from './giftNotice';
 const SEND='https://exp.host/--/api/v2/push/send',RECEIPTS='https://exp.host/--/api/v2/push/getReceipts';
-export async function queuePush(tx:Prisma.TransactionClient,userId:number,eventKey:string,kind:'CHAT'|'MEETUP'|'SOURCE_REPLY',reference:{messageId?:string;meetupId?:string;inquiryId?:string}){
+export async function queuePush(tx:Prisma.TransactionClient,userId:number,eventKey:string,kind:'CHAT'|'MEETUP'|'SOURCE_REPLY'|'GIFT',reference:{messageId?:string;meetupId?:string;inquiryId?:string;giftKey?:string;giftCount?:number}){
  // No provider request inside a user transaction. A committed event is bound
  // to existing content; erasure cascades remove its pending deliveries too.
  if(!await tx.pushDevice.findFirst({where:{userId,expoPushToken:{not:null}},select:{id:true}}))return;
@@ -19,14 +20,16 @@ export async function processPushOutbox(fetcher:typeof fetch=fetch){
  const claimed=await prisma.$transaction(async tx=>{
   const rows=await tx.$queryRaw<{id:string}[]>`SELECT id FROM "PushOutbox" WHERE "processedAt" IS NULL AND "nextAttemptAt"<=NOW() AND ("lockedUntil" IS NULL OR "lockedUntil"<NOW()) ORDER BY "createdAt" LIMIT 1 FOR UPDATE SKIP LOCKED`;
   if(!rows.length)return null;
-  return tx.pushOutbox.update({where:{id:rows[0].id},data:{lockedUntil:new Date(Date.now()+60000),attempts:{increment:1}},include:{user:{select:{authVersion:true,notificationPreference:true}},message:{select:{text:true,photoHash:true,conversationId:true,conversation:{select:{participants:{select:{userId:true}},buyerUserId:true,sellerUserId:true}}}},meetup:{select:{conversationId:true,conversation:{select:{participants:{select:{userId:true}},buyerUserId:true,sellerUserId:true}}}},inquiry:{select:{leadId:true,buyerUserId:true}}}});
+  return tx.pushOutbox.update({where:{id:rows[0].id},data:{lockedUntil:new Date(Date.now()+60000),attempts:{increment:1}},include:{user:{select:{authVersion:true,notificationPreference:true}},message:{select:{text:true,photoHash:true,conversationId:true,conversation:{select:{participants:{select:{userId:true}},buyerUserId:true,sellerUserId:true}}}},meetup:{select:{conversationId:true,conversation:{select:{participants:{select:{userId:true}},buyerUserId:true,sellerUserId:true}}}},inquiry:{select:{leadId:true,buyerUserId:true}},gift:{select:{type:true,title:true}}}});
  });
  if(claimed){
   try{
    const pref=claimed.user.notificationPreference??defaultNotificationPreferences;
-   const allowed=claimed.kind==='CHAT'?pref.chat:claimed.kind==='MEETUP'?pref.meetup:pref.sourceReply;
+   // GIFT (giftWatch.ts): still following that gift's type when the notice leaves.
+   const gift=claimed.kind==='GIFT'?claimed.gift:null,watch=gift?await prisma.giftWatch.findUnique({where:{userId:claimed.userId},select:{types:true}}):null;
+   const allowed=claimed.kind==='GIFT'?!!gift&&!!watch?.types.includes(gift.type):claimed.kind==='CHAT'?pref.chat:claimed.kind==='MEETUP'?pref.meetup:pref.sourceReply;
    const conversation=claimed.message?.conversation??claimed.meetup?.conversation;
-   const member=conversation?conversation.participants.some(p=>p.userId===claimed.userId):claimed.inquiry?.buyerUserId===claimed.userId;
+   const member=claimed.kind==='GIFT'||(conversation?conversation.participants.some(p=>p.userId===claimed.userId):claimed.inquiry?.buyerUserId===claimed.userId);
    const blocked=conversation&&conversation.buyerUserId!==null&&conversation.sellerUserId!==null?!!await prisma.userBlock.findFirst({where:{OR:[{blockerUserId:conversation.buyerUserId,blockedUserId:conversation.sellerUserId},{blockerUserId:conversation.sellerUserId,blockedUserId:conversation.buyerUserId}]},select:{blockerUserId:true}}):false;
    if(!allowed||!member||blocked||now.getTime()-claimed.createdAt.getTime()>86400000){await prisma.pushOutbox.update({where:{id:claimed.id},data:{processedAt:now,lockedUntil:null}});return;}
    const devices=await prisma.pushDevice.findMany({where:{userId:claimed.userId,authVersion:claimed.user.authVersion,expoPushToken:{not:null},registeredAt:{lte:claimed.createdAt}},take:10});
@@ -36,8 +39,8 @@ export async function processPushOutbox(fetcher:typeof fetch=fetch){
    const targets=deliveries.filter(d=>!!d.device.expoPushToken&&d.bindingId===d.device.bindingId&&d.device.userId===claimed.userId&&d.device.authVersion===claimed.user.authVersion);
    if(targets.length){
     const badge=await notificationUnreadCount(claimed.userId),roomId=claimed.message?.conversationId??claimed.meetup?.conversationId;
-    const body=claimed.kind==='CHAT'?pref.preview?(claimed.message?.photoHash?'收到一張商品照片':[...(claimed.message?.text??'')].slice(0,100).join('')??'你有新的商品聊天訊息'):'你有新的商品聊天訊息':claimed.kind==='MEETUP'?'面交預約有更新，請開啟查看最新條件':'代問商品收到原賣家回覆，請開啟查看';
-    const payload=targets.map(d=>({to:d.device.expoPushToken,title:'Wishlist',body,sound:'default',badge,channelId:'transactions',tag:claimed.id,collapseId:claimed.id,data:{eventId:claimed.id,userId:claimed.userId,...(roomId?{kind:'chat',roomId}:{kind:'source',leadId:claimed.inquiry!.leadId})}}));
+    const body=gift?giftPushText(claimed.giftCount??1,gift):claimed.kind==='CHAT'?pref.preview?(claimed.message?.photoHash?'收到一張商品照片':[...(claimed.message?.text??'')].slice(0,100).join('')??'你有新的商品聊天訊息'):'你有新的商品聊天訊息':claimed.kind==='MEETUP'?'面交預約有更新，請開啟查看最新條件':'代問商品收到原賣家回覆，請開啟查看';
+    const payload=targets.map(d=>({to:d.device.expoPushToken,title:'Wishlist',body,sound:'default',badge,channelId:'transactions',tag:claimed.id,collapseId:claimed.id,data:{eventId:claimed.id,userId:claimed.userId,...(gift?{kind:'gift',productKey:claimed.giftKey,type:gift.type}:roomId?{kind:'chat',roomId}:{kind:'source',leadId:claimed.inquiry!.leadId})}}));
     const response=await fetcher(SEND,{method:'POST',headers:headers(),body:JSON.stringify(payload),redirect:'error',signal:AbortSignal.timeout(15000)});
     if(!response.ok)throw Error('Provider unavailable');const result=await response.json() as {data?:{status?:string;id?:string;details?:{error?:string}}[]};
     if(!Array.isArray(result.data)||result.data.length!==targets.length)throw Error('Provider reply invalid');

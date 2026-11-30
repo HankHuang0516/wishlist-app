@@ -2,7 +2,7 @@ export type Category = { id: string; label: string; en: string; icon: string; ch
 const category = (id: string, label: string, en: string, icon: string, children: [string, string, string][]): Category => ({ id, label, en, icon, children: [...children.map(([id, label, en]) => ({ id, label, en })), ...(id !== 'other' ? [{id:'unclassified',label:'尚未細分類',en:'Not yet classified'}] : [])] });
 // Stable discovery IDs are additive. They never replace the APP's seven legacy
 // Listing.category values or modify seller/source assertions.
-export const discoveryCatalog: Category[] = [
+const productCatalog: Category[] = [
   category('electronics', '3C數位', 'Electronics', 'monitor', [
     ['phones','手機','Phones'],['tablets','平板','Tablets'],['laptops','筆記型電腦','Laptops'],['desktops','桌機','Desktops'],['monitors','電腦螢幕','Monitors'],['audio','耳機音響','Audio'],['cameras','相機攝影','Cameras'],['gaming','遊戲主機','Gaming'],['accessories','周邊配件','Accessories']]),
   category('appliances','家電','Appliances','cooking-pot',[
@@ -26,6 +26,13 @@ export const discoveryCatalog: Category[] = [
   category('other','其他商品','Other','shapes',[
     ['food','食品飲料','Food & drinks'],['vehicle','汽機車用品','Vehicle accessories'],['misc','尚未細分類','Not yet classified']])
 ];
+// 贈物專區 (Hank 2026-11-30:「設立一個贈物專區專收 讓分類可以選擇到贈物區」): products given away for nothing, a price of 0
+// or a source that says 免費贈送. A giveaway is listed in the zone instead of its own category, and the zone's
+// sub-categories are the product categories: a free sofa is 贈物專區 › 家具家居. People follow some of them (giftWatch.ts).
+export const GIFT_ZONE = 'gifts';
+export const giftZone: Category = { id: GIFT_ZONE, label: '贈物專區', en: 'Free giveaways', icon: 'gift', children: productCatalog.map(c => ({ id: c.id, label: c.label, en: c.en })) };
+export const giftTypes = giftZone.children.map(c => c.id);
+export const discoveryCatalog: Category[] = [...productCatalog.slice(0, -1), giftZone, productCatalog[productCatalog.length - 1]];
 type Rule = [string, string, RegExp];
 const rules: Rule[] = [
   ['electronics','accessories',/手機殼|保護殼|保護貼|充電線|充電器|變壓器|電源供應器|轉接|鍵盤|滑鼠|記憶卡|硬碟|ssd|router|路由器|防潮櫃/i],
@@ -82,14 +89,19 @@ const rules: Rule[] = [
   ['other','food',/餅乾|零食|水餃|碗麵|泡麵|洋芋片|飲料|咖啡豆/i]
 ];
 const fallback: Record<string, [string,string]> = { electronics:['electronics','unclassified'],home:['home','unclassified'],fashion:['fashion','unclassified'],sports:['outdoors','unclassified'],books:['books','general'],toys:['kids','unclassified'] };
-export function classifyDiscovery(title: string, legacyCategory?: string | null) {
+/** A price that gives the product away: exactly 0, in any currency. 1 元 and unstated prices are not giveaways. */
+export const givenAway = (price: unknown) => price !== null && price !== undefined && price !== '' && Number(price) === 0;
+/** The category of a product. `free`: the product is given away (givenAway), so it is in 贈物專區 under its own category. */
+export function classifyDiscovery(title: string, legacyCategory?: string | null, free = false) {
   const text = title.normalize('NFKC');
   // Seller condition notes and included accessories must not replace the actual
   // product subject (e.g. an iPhone with a damaged screen is still a phone).
   const subject = text.split(/[（(，,；;]/u)[0].split(/(?:\s|[＋+、])(?:附(?:贈|送)?|含|搭配)/u)[0].trim();
   const found = rules.find(([, , pattern]) => pattern.test(subject)) ?? rules.find(([, , pattern]) => pattern.test(text));
   const [mainId, subId] = found ? found : fallback[legacyCategory ?? ''] ?? ['other','misc'];
-  return { mainId, subId, method: found ? 'TITLE_RULE' : legacyCategory && fallback[legacyCategory] ? 'LEGACY_CATEGORY' : 'UNCLASSIFIED', version: 2 };
+  const method = found ? 'TITLE_RULE' : legacyCategory && fallback[legacyCategory] ? 'LEGACY_CATEGORY' : 'UNCLASSIFIED';
+  // The version is unchanged: other products keep the same entry, so the catalogue rewrites only the giveaways.
+  return free ? { mainId: GIFT_ZONE, subId: mainId, method, version: 2 } : { mainId, subId, method, version: 2 };
 }
 export function sourcePrice(facts: unknown): { price: number | null; text: string; currency: 'TWD' | null; unitVerified: boolean } {
   const f = facts && typeof facts === 'object' ? facts as Record<string,unknown> : {};
@@ -97,6 +109,8 @@ export function sourcePrice(facts: unknown): { price: number | null; text: strin
   const currencyText = String(f.currencyStatus ?? '');
   const currency = /TWD|NT(?:\$|\b)|台幣|臺幣/i.test(currencyText) && !/UNKNOWN|未.*(?:確認|核實)|不明/i.test(currencyText) ? 'TWD' as const : null;
   const part = text.split(/[；;。]/)[0].replace(/^原(?:貼文|帖)(?:標示|標價|價格)\s*[:：]?\s*/, '').trim();
+  // 免費贈送, 贈送, 免費 or 0 元 alone (a note in brackets may follow) gives the product away, whatever the currency line says.
+  if (/^(?:免費(?:贈送|贈物|送|索取|自取)?|贈送|贈物|0\s*元\s*(?:免費)?(?:贈送)?)\s*(?:[（(][^）)]*[）)])?$/.test(part)) return { price: 0, text, currency: 'TWD', unitVerified: f.priceUnitStatus === 'SOURCE_STATED' };
   const m = part.match(/^(?:NT\$?|TWD|NTD|\$)?\s*((?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d{1,2})?)\s*(?:元|TWD|NTD)?$/i);
   const n = m ? Number(m[1].replace(/,/g,'')) : NaN;
   return { price: currency && Number.isFinite(n) && n >= 0 && n <= 9_999_999_999.99 ? n : null, text, currency,

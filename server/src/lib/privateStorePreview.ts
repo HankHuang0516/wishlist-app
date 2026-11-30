@@ -1,7 +1,7 @@
 import { appReviewDemoUserId } from './appReviewAccess';
 import prisma from './prisma';
 import { publicListingSelect } from '../controllers/listingController';
-import { classifyDiscovery } from './discoveryCatalog';
+import { classifyDiscovery, givenAway } from './discoveryCatalog';
 import type { DiscoveryProduct } from './discovery';
 
 const uuid = /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/;
@@ -38,7 +38,7 @@ export async function privateStorePreviewProducts(viewerId: number | undefined, 
         /^(?:live|farm\d+)\.staticflickr\.com$/.test(u.hostname) && !u.username && !u.password; } catch { return false; } };
       return safe(m.flickrImageUrl) && safe(m.flickrThumbnailUrl) ? [{ id: m.id, url: m.flickrImageUrl!, thumbnailUrl: m.flickrThumbnailUrl! }] : [];
     });
-    const c = classifyDiscovery(r.title, r.category);
+    const c = classifyDiscovery(r.title, r.category, givenAway(r.price));
     return { kind: 'listing', id: r.id, key: 'listing:' + r.id, title: r.title, description: r.description ?? '',
       ...c, classificationMethod: c.method, brand: r.brand, price: r.price === null ? null : Number(r.price),
       priceText: r.price?.toString() ?? '', currency: r.currency, priceUnitVerified: true,

@@ -92,6 +92,7 @@ model User {
   conversationParticipants ConversationParticipant[]
   pushDevices PushDevice[]
   notificationPreference NotificationPreference?
+  giftWatch GiftWatch?
   notificationOperations NotificationPreferenceOperation[]
   pushEvents PushOutbox[]
   messages Message[]
@@ -1314,6 +1315,9 @@ model PushOutbox {
  messageId String?
  meetupId String?
  inquiryId String?
+ // GIFT: the newest of the gifts this notice tells about, and how many there are (giftWatch.ts).
+ giftKey String?
+ giftCount Int?
  createdAt DateTime @default(now())
  nextAttemptAt DateTime @default(now())
  lockedUntil DateTime?
@@ -1323,8 +1327,35 @@ model PushOutbox {
  message Message? @relation(fields:[messageId],references:[id],onDelete:Cascade)
  meetup MeetupAppointment? @relation(fields:[meetupId],references:[id],onDelete:Cascade)
  inquiry SourceLeadInquiry? @relation(fields:[inquiryId],references:[id],onDelete:Cascade)
+ gift GiftArrival? @relation(fields:[giftKey],references:[productKey],onDelete:Cascade)
  deliveries PushDelivery[]
  @@index([processedAt,nextAttemptAt])
+}
+// 贈物通知 (Hank 2026-11-30:「用戶可以選擇關注某些類型的贈物 只要有新的贈物上架就會通知」). The 贈物專區 types a person
+// follows (product main categories, discoveryCatalog.ts giftTypes); an empty list follows none.
+model GiftWatch {
+ userId Int @id
+ types String[]
+ email Boolean @default(false)
+ // Gifts that arrived up to these moments have been told about by push and by email.
+ pushedThrough DateTime @default(now())
+ emailedThrough DateTime @default(now())
+ pushedAt DateTime?
+ emailedAt DateTime?
+ createdAt DateTime @default(now())
+ updatedAt DateTime @default(now()) @updatedAt
+ user User @relation(fields:[userId],references:[id],onDelete:Cascade)
+}
+// A product the first time it is public in 贈物專區, as the public catalogue shows it. Written only by the gift worker.
+model GiftArrival {
+ productKey String @id
+ type String
+ title String
+ detailPath String
+ productDate DateTime
+ arrivedAt DateTime @default(now())
+ pushEvents PushOutbox[]
+ @@index([arrivedAt])
 }
 model PushDelivery {
  outboxId String

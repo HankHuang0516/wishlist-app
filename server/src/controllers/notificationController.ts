@@ -7,6 +7,7 @@ import {decodeUserSessionJwt} from '../lib/jwtConfig';
 import {chatIdentity,chatObject,chatSequence,ChatInputError} from '../lib/chatRules';
 import {defaultNotificationPreferences,notificationDeviceInput,notificationPreferenceInput} from '../lib/notificationRules';
 import {lockPushDeviceRegistry,revokePushBinding,pruneExpiredPushSessions,MAX_PUSH_INSTALLATION_HISTORY} from '../lib/pushDeviceRegistry';
+import {giftWatchInput,giftWatchView,saveGiftWatch} from '../lib/giftWatch';
 class NotificationAccessError extends Error{constructor(public status=401){super();}}
 async function gate(tx:Prisma.TransactionClient,req:AuthRequest,userId:number){
  await tx.$executeRaw`SELECT pg_advisory_xact_lock(${4294967296+userId}::bigint)`;
@@ -25,6 +26,9 @@ function endpoint(run:(req:AuthRequest,userId:number)=>Promise<unknown>){return 
  try{if(Object.keys(req.query).length)throw new ChatInputError();return res.json(await run(req,req.user.id));}
  catch(e){return res.status(e instanceof NotificationAccessError?e.status:e instanceof ChatInputError?400:503).json({errorCode:e instanceof NotificationAccessError?'NOTIFICATION_SESSION_EXPIRED':e instanceof ChatInputError?'NOTIFICATION_INPUT_REJECTED':'NOTIFICATION_UNCONFIRMED'});}
 };}
+// 贈物通知 (giftWatch.ts): the followed 贈物專區 types, replaced whole by PUT.
+export const getGiftWatch=endpoint(async(req,userId)=>prisma.$transaction(async tx=>{await gate(tx,req,userId);return giftWatchView(tx,userId);}));
+export const putGiftWatch=endpoint(async(req,userId)=>{const input=giftWatchInput(req.body);return prisma.$transaction(async tx=>{await gate(tx,req,userId);return saveGiftWatch(tx,userId,input);});});
 export const getNotificationPreferences=endpoint(async(req,userId)=>prisma.$transaction(async tx=>{await gate(tx,req,userId);return current(tx,userId);}));
 export const getNotificationOperation=endpoint(async(req,userId)=>prisma.$transaction(async tx=>{await gate(tx,req,userId);const clientActionId=chatIdentity(req.params.clientActionId),r=await tx.notificationPreferenceOperation.findUnique({where:{userId_clientActionId:{userId,clientActionId}}});return {receipt:r?receipt(r):null,current:await current(tx,userId)};}));
 export const submitNotificationOperation=endpoint(async(req,userId)=>{

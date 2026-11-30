@@ -9,7 +9,7 @@ import prisma from '../../lib/prisma';
 import { createSourceLeadAdmin, createSourceLeadRoutes } from '../../routes/sourceLeadRoutes';
 import { parseLead } from '../../lib/sourceLeadRules';
 import { platformRelayIdentity } from '../../lib/sourcePlatformRelay';
-import { buildCatalog, catalogSync } from '../../lib/publicCatalog';
+import { catalogSync } from '../../lib/publicCatalog';
 import { processGiftArrivals } from '../../lib/giftWatch';
 import { autoAskGift } from '../../lib/giftRound';
 const run = process.env.TEST_DATABASE_URL ? describe : describe.skip;
@@ -62,8 +62,9 @@ run('gift rounds: auto-ask, one comment for everyone, the draw (isolated DB)', (
   });
 
   test('auto-ask, one comment counting everyone, later askers join, the giver agrees, one is drawn; after the draw nobody else is asked', async () => {
+    // Only this lead's entry is needed: the shared CI database may already hold tens of thousands of other entries.
     const { lead, route } = await giftLead();
-    await buildCatalog(); await catalogSync();
+    await catalogSync();
     expect((await prisma.publicCatalogEntry.findUnique({ where: { key: 'source:' + lead.id } }))?.mainId).toBe('gifts');
     await processGiftArrivals(new Date(), async () => ({ success: true }));
     const amy = (await room('amy', lead.id)).body, ben = (await room('ben', lead.id)).body;
@@ -110,7 +111,7 @@ run('gift rounds: auto-ask, one comment for everyone, the draw (isolated DB)', (
     // Auto-ask after the draw asks nothing and uses nothing.
     expect(await prisma.$transaction(tx => autoAskGift(tx, users.eve.id, lead.id, '想要'))).toBe('QUEUED_AFTER_DRAW');
     expect(await prisma.sourceLeadInquiry.count({ where: { buyerUserId: users.eve.id } })).toBe(0);
-  });
+  }, 60_000);
 
   test('a single asker gets an ordinary question; agreeing to give is refused where there is no gift round', async () => {
     const { lead, route } = await giftLead('來源線索：合成二手檯燈', '原貼文標示 350 元');

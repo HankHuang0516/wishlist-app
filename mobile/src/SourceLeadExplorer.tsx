@@ -4,7 +4,8 @@ import {ProductInterest} from './ProductInterestView';
 import {useNativeSourceInquiry} from './useNativeSourceInquiry';
 import {sourceContactText as t, sourceRelayIntro} from './sourceContactCopy';
 import {NativeDisclosure} from './NativeDisclosure';
-import { iosColors } from './iosTheme';
+import { iosColors, iosRadius, iosType } from './iosTheme';
+import { Ionicons } from '@expo/vector-icons';
 import { DeviceEventEmitter } from 'react-native';
 import { useSourceReplyRead } from './useSourceReplyRead';
 import { ChatMessageBubble, chatPresentation } from './ChatPresentation';
@@ -19,7 +20,7 @@ import { createApi, ApiError } from './api';
 import type { Bounds } from './listingSearch';
 import { uuid } from './listingForm';
 import { pendingRequestKey, privatePendingStore } from './nativePendingStore';
-import { sourceLocationLabel, isLocatedLead, type LocatedSourceLead, parseLeadPage, parseLead, parseLeadRoom, type SourceLead, type LeadRoom, type ContactRouting } from './sourceLeadData';
+import { sourceLocationLabel, isLocatedLead, type LocatedSourceLead, parseLeadPage, parseLead, parseLeadRoom, giftRoundText, type SourceLead, type LeadRoom, type ContactRouting } from './sourceLeadData';
 export type SourceChatContext = {id:string;title:string;canonicalUrl:string;county:string;district:string;priceText:string;thumbnailUrl?:string;contactRouting?:ContactRouting;locationPrecision?:'COUNTY_ILLUSTRATION'|'CONTACT_FOR_LOCATION'};
 export const sourceChatContext=(r:SourceLead):SourceChatContext=>({id:r.id,title:r.title,canonicalUrl:r.canonicalUrl,county:r.county??'',district:r.district??'',locationPrecision:r.locationPrecision,priceText:r.publicFacts?.priceText||"售價待詢問",thumbnailUrl:r.media?.[0]?.thumbnailUrl,contactRouting:r.contactRouting});
 export function useSourceLeads({ api, apiUrl, userId, bounds, q, hidden, onOpenSourceChat,initialSourceId,onInitialSourceHandled }: {
@@ -136,6 +137,7 @@ export function SourceLeadInquiry({api,apiUrl,userId,context,onBack}:{api:Return
  <View style={chatPresentation.header}><Pressable accessibilityRole="button" accessibilityLabel="返回商品" style={{minHeight:48,minWidth:72,justifyContent:'center'}} onPress={onBack}><Text>{t('back')}</Text></Pressable><Text accessibilityRole="header" numberOfLines={1} style={[chatPresentation.heading,{flex:1,textAlign:'center',marginHorizontal:12}]}>{t('title')}</Text><Pressable accessibilityRole="button" accessibilityLabel="更新線索詢問" style={{minHeight:48,minWidth:48,justifyContent:'center'}} disabled={busy||waiting>0} onPress={()=>void action('READ')}><Text>{t('update')}</Text></Pressable></View>
  <View style={chatPresentation.context}><ListingPhoto uri={context.thumbnailUrl} label={context.title}/><View style={{flex:1}}><Text style={listingPresentation.title}>{context.title}</Text><Text style={listingPresentation.price}>{context.priceText}</Text><Text style={listingPresentation.small}>{context.county}{context.district} · {t('external')}</Text><Pressable accessibilityRole="link" style={{minHeight:48,justifyContent:'center'}} onPress={()=>void Linking.openURL(context.canonicalUrl)}><Text>{t('original')}</Text></Pressable></View></View>
  <ScrollView style={chatPresentation.body} keyboardShouldPersistTaps="handled" contentContainerStyle={{paddingBottom:20,gap:12}}>
+ {room?.giftRound&&<View accessibilityRole="summary" accessibilityLiveRegion="polite" style={{flexDirection:'row',alignItems:'center',gap:8,padding:14,borderRadius:iosRadius.control,backgroundColor:room.giftRound.status==='WON'?iosColors.tintSoft:iosColors.brandSoft}}><Ionicons name={room.giftRound.status==='WON'?'gift':'gift-outline'} size={20} color={room.giftRound.status==='WON'?iosColors.tint:iosColors.brand}/><Text style={{flex:1,...iosType.subheadline,fontWeight:'700',color:room.giftRound.status==='WON'?iosColors.tint:iosColors.brand}}>{giftRoundText(room.giftRound)}</Text></View>}
  <ChatMessageBubble mine={false} label="Wishlist AI · 流程提示" text={sourceRelayIntro(context.canonicalUrl)}/><ChatMessageBubble mine={false} label="下一步" text={status}/>
  {context.locationPrecision==='CONTACT_FOR_LOCATION'&&<Text style={chatPresentation.meta}>{t('contactLocation')}</Text>}
  {room?.transferIssue&&<View style={{padding:16,backgroundColor:'#fff4d6',borderRadius:12}}><Text>{t('selfAskNotice')}</Text><Pressable accessibilityRole="link" style={{minHeight:48,justifyContent:'center'}} onPress={()=>void Linking.openURL(room.transferIssue!.originalPostUrl)}><Text>{t('selfAskOriginal')}</Text></Pressable></View>}

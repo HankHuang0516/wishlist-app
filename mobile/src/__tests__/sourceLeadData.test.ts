@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest';
-import { parseLead, parseLeadPage, parseLeadRoom, sourceLeadCutoff } from '../sourceLeadData';
+import { readFileSync } from 'node:fs';
+import { giftRoundText, parseGiftRound, parseLead, parseLeadPage, parseLeadRoom, sourceLeadCutoff } from '../sourceLeadData';
 const id = '11111111-1111-4111-8111-111111111111';
 const lead = () => ({ id, kind: 'SOURCE_LEAD', title: '來源線索：書籍', summary: '自撰事實摘要', canonicalUrl: 'https://www.facebook.com/groups/123/posts/456', county: '臺南市', district: '永康區', publicPlaceName: '公共地標', publicAddress: '臺南市永康區合成路123號', latitude: 23, longitude: 120.23, postedEarliestAt: new Date(Date.now() - 86400000).toISOString(), postedLatestAt: new Date(Date.now() - 86400000).toISOString(), checkedAt: new Date().toISOString(), stockStatus: 'UNKNOWN', qualifiedSupply: false, checkoutEnabled: false, notice: '待確認', publicFacts: null, coordinateSourceUrl: 'https://www.openstreetmap.org/node/2884639590', coordinateAttribution: { text: '© OpenStreetMap contributors', url: 'https://www.openstreetmap.org/copyright', license: 'ODbL-1.0', licenseUrl: 'https://opendatacommons.org/licenses/odbl/1-0/' } });
 describe('source leads stay separate from stock and checkout', () => {
@@ -22,3 +23,33 @@ it('separates county illustration from public pickup; accepts explicit Taipei un
   expect(parseLead(sample).postedLatestAt).toBeNull();expect(parseLead(sample).firstObservedAt).toBe(at);
   for(const patch of [{postedLatestAt:at},{dateBasis:undefined},{canonicalUrl:'https://example.com/product/123/456'},{firstObservedAt:new Date(Date.now()+86400000).toISOString()}])expect(()=>parseLead({...sample,...patch})).toThrow();
  });
+
+describe('gift round in the source inquiry room', () => {
+ const room = () => ({ id, leadId: id, state: 'DELIVERED', available: true, events: [], transferHash: 'a'.repeat(64), routeVerified: true, delivered: true, delivery: { at: new Date().toISOString(), channel: 'FACEBOOK_UI', verification: 'MANUAL_UI_RECEIPT' }, checkoutEnabled: false, orderCreated: false, notice: '只協助收件' });
+ it('shows the place in a gift round when the server sends one', () => {
+  const parsed = parseLeadRoom({ ...room(), giftRound: { status: 'QUEUED', entrants: 3, drawnAt: null } }, id);
+  expect(parsed.giftRound).toEqual({ status: 'QUEUED', entrants: 3, drawnAt: null }); expect(parsed.state).toBe('DELIVERED');
+  expect(parseLeadRoom({ ...room(), giftRound: { status: 'WON', entrants: 4, drawnAt: '2026-11-30T09:00:00.000Z' } }, id).giftRound?.status).toBe('WON');
+ });
+ it('tolerates older servers without the field', () => {
+  const parsed = parseLeadRoom(room(), id); expect(parsed.giftRound).toBeUndefined(); expect('giftRound' in parsed).toBe(false);
+ });
+ it('drops a malformed gift round without breaking the room', () => {
+  for (const giftRound of [null, 'WON', [], { status: 'LOST', entrants: 1, drawnAt: null }, { status: 'WON', entrants: -1, drawnAt: null }, { status: 'WON', entrants: 1.5, drawnAt: null }, { status: 'WON', entrants: '3', drawnAt: null },
+   { status: 'WON', entrants: 3, drawnAt: 'yesterday' }, { status: 'WON', entrants: 3 }, { status: 'WON', entrants: 3, drawnAt: null, winner: 7 }]) {
+   const parsed = parseLeadRoom({ ...room(), giftRound }, id); expect(parsed.id).toBe(id); expect(parsed.giftRound).toBeUndefined(); expect(parseGiftRound(giftRound)).toBeNull();
+  }
+  expect(() => parseLeadRoom({ ...room(), giftRound: { status: 'WON', entrants: 1, drawnAt: null }, buyerUserId: 3 }, id)).toThrow();
+ });
+ it('says each status in plain words, with the count only when the server gave one', () => {
+  expect(giftRoundText({ status: 'QUEUED', entrants: null, drawnAt: null })).toBe('已排隊，贈送者答應給之後會抽籤');
+  expect(giftRoundText({ status: 'QUEUED', entrants: 3, drawnAt: null })).toBe('已排隊，贈送者答應給之後會抽籤（共 3 人）');
+  expect(giftRoundText({ status: 'WON', entrants: 3, drawnAt: '2026-11-30T09:00:00.000Z' })).toBe('你抽中了！請看贈送者的回覆，盡快聯絡取件');
+  expect(giftRoundText({ status: 'NOT_DRAWN', entrants: 5, drawnAt: '2026-11-30T09:00:00.000Z' })).toBe('這次沒抽中（共 5 人排隊）');
+  expect(giftRoundText({ status: 'QUEUED_AFTER_DRAW', entrants: null, drawnAt: null })).toBe('已有人排隊，這次沒有幫你代問，代問額度已退回');
+ });
+ it('asks for the gift round on every room read, receipts included (gift=1 is opt-in)', () => {
+  const source = readFileSync(new URL('../useNativeSourceInquiry.ts', import.meta.url), 'utf8');
+  expect(source.match(/relay=2&gift=1`/g)).toHaveLength(3); expect(source).not.toMatch(/relay=2`/);
+ });
+});

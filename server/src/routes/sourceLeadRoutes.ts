@@ -29,6 +29,8 @@ import { marketplaceAdmin } from '../middleware/marketplaceAdmin';
 import { isListingId } from '../lib/listingRules';
 import { LeadError, object, exact, parseLead, leadCurrent, leadDTO, digest, transferSnapshot, routeCurrent, contactRoutingDTO, publicUrl, ref, date, LeadEvent } from '../lib/sourceLeadRules';
 import { PLATFORM_CHANNELS, platformRoute, platformMessagePayload, platformRelayIdentity, buyerChannel } from '../lib/sourcePlatformRelay';
+import { giftPrepare, giftDelivered, giftReplyRoom, giftReplied, leadIsGift, testBuyer } from '../lib/giftRound';
+import { giftView } from '../lib/giftNotice';
 const enabled = () => process.env.SOURCE_LEADS_PUBLIC_ENABLED === '1';
 const fail = (res: Response, e: unknown) => {
     if (e instanceof InquiryAllowanceError) return res.status(403).json({ error: e.message, errorCode: e.code, resetsAt: e.resetsAt.toISOString() });
@@ -38,13 +40,13 @@ const fail = (res: Response, e: unknown) => {
 };
 // Preserve seller identity across renewed route checks without rewriting the original send receipt.
 const sellerBindingHash=(value:unknown)=>{const r=object(value);return digest(Object.fromEntries(['leadId','contentHash','sourceUrl','channel','publicRouteUrl','identityEvidenceRef'].map(k=>[k,r[k]])));};
-// A buyer account the relay schedule must not ask for on its own: our QA accounts (reserved test e-mail domains, QA or test names).
-const testBuyer=(b:{email?:string|null,name?:string|null}|null|undefined)=>!!b&&(/@(?:[^@]+\.)?(?:invalid|test|example|localhost)$|@example\.(?:com|org|net)$/i.test(b.email??'')||/\bQA\b|測試|test/i.test(b.name??''));
 const commentQuestions=(qs:any[])=>qs.map((q:any)=>q.text);
 // The text the server writes for the route, Facebook comment or platform page; a route of neither kind gets none.
-const outboundPayload=(lead:any,qs:any[])=>publicCommentRoute(lead.sellerRoute,lead.canonicalUrl)?{publicComment:publicCommentPayload(lead.sellerRoute,lead.canonicalUrl,lead.title,commentQuestions(qs))}:platformRoute(lead.sellerRoute,lead.canonicalUrl)?{platformMessage:platformMessagePayload(lead.sellerRoute,lead.canonicalUrl,lead.title,commentQuestions(qs))}:{};
+// A gift round's comment also says how many people want it (giftRound.ts); the reservation keeps that count.
+const outboundPayload=(lead:any,qs:any[],queue?:any)=>publicCommentRoute(lead.sellerRoute,lead.canonicalUrl)?{publicComment:publicCommentPayload(lead.sellerRoute,lead.canonicalUrl,lead.title,commentQuestions(qs),queue)}:platformRoute(lead.sellerRoute,lead.canonicalUrl)?{platformMessage:platformMessagePayload(lead.sellerRoute,lead.canonicalUrl,lead.title,commentQuestions(qs),queue)}:{};
 const serverWritten=(lead:any)=>publicCommentRoute(lead.sellerRoute,lead.canonicalUrl)||platformRoute(lead.sellerRoute,lead.canonicalUrl);
-const dto = (r: any, l: any, presentation = false, progress = false, platformAware = false) => ({ ...(progress && r.delivery?.transferIssue?.code === 'FACEBOOK_COMMENT_REJECTED' ? { transferIssue: { code: 'FACEBOOK_COMMENT_REJECTED', checkedAt: r.delivery.transferIssue.checkedAt, originalPostUrl: l.canonicalUrl } } : {}), id: r.id, leadId: r.leadId, state: r.state, available: enabled() && leadCurrent(l) && r.leadContentHash === l.contentHash, events: (r.events as LeadEvent[]).filter(e => presentation || e.action !== 'SELLER_REPLY').map(({ requestId, action, text, at, reservationId }) => ({ requestId, action, text, at, ...(presentation&&reservationId?{reservationId}:{}) })), transferHash: digest(transferSnapshot(l, r.events as LeadEvent[])), routeVerified: routeCurrent(l), delivered: !!r.delivery?.receipt, delivery: r.delivery?.receipt ? { at: r.delivery.receipt.sentAt, channel: buyerChannel(r.delivery.receipt.channel, platformAware), verification: 'MANUAL_UI_RECEIPT' } : null, checkoutEnabled: false, orderCreated: false, notice: 'Agent 只協助收件；未核原賣家路由前不發送，不代表在售或成交。' });
+// giftAware (gift=1): the room's place in a gift round; older clients reject fields they do not know.
+const dto = (r: any, l: any, presentation = false, progress = false, platformAware = false, giftAware = false) => ({ ...(progress && r.delivery?.transferIssue?.code === 'FACEBOOK_COMMENT_REJECTED' ? { transferIssue: { code: 'FACEBOOK_COMMENT_REJECTED', checkedAt: r.delivery.transferIssue.checkedAt, originalPostUrl: l.canonicalUrl } } : {}), id: r.id, leadId: r.leadId, state: r.state, available: enabled() && leadCurrent(l) && r.leadContentHash === l.contentHash, events: (r.events as LeadEvent[]).filter(e => presentation || e.action !== 'SELLER_REPLY').map(({ requestId, action, text, at, reservationId }) => ({ requestId, action, text, at, ...(presentation&&reservationId?{reservationId}:{}) })), transferHash: digest(transferSnapshot(l, r.events as LeadEvent[])), routeVerified: routeCurrent(l), delivered: !!r.delivery?.receipt, delivery: r.delivery?.receipt ? { at: r.delivery.receipt.sentAt, channel: buyerChannel(r.delivery.receipt.channel, platformAware), verification: 'MANUAL_UI_RECEIPT' } : null, ...(giftAware ? giftView(r) : {}), checkoutEnabled: false, orderCreated: false, notice: 'Agent 只協助收件；未核原賣家路由前不發送，不代表在售或成交。' });
 export function createSourceLeadAdmin(getCredential: () => unknown = () => process.env.ADMIN_API_KEY) {
     const router = Router();
     router.use(marketplaceAdmin(getCredential));
@@ -177,14 +179,17 @@ export function createSourceLeadAdmin(getCredential: () => unknown = () => proce
                 if (prior?.reservation) {
                     if (prior.reservation?.id !== b.requestId || r.state !== 'TRANSFER_RESERVED')
                         throw new LeadError('TRANSFER_ALREADY_RESERVED_OR_CLOSED');
-                    return { reservation: prior.reservation, snapshot, outboundQuestions, route: r.lead.sellerRoute, ...outboundPayload(r.lead,outboundQuestions), outboundSent: false };
+                    return { reservation: prior.reservation, snapshot, outboundQuestions, route: r.lead.sellerRoute, ...outboundPayload(r.lead,outboundQuestions,prior.reservation.giftQueue), outboundSent: false };
                 }
                 if (r.state !== 'WAITING_ROUTE' || r.consentHash !== payloadHash || r.leadContentHash !== r.lead.contentHash || !leadCurrent(r.lead) || !routeCurrent(r.lead))
                     throw new LeadError('CURRENT_CONSENT_AND_ROUTE_REQUIRED');
                 if(deliveryHistory(prior).some(r=>r.reservation.id===b.requestId))throw new LeadError('OLD_ROUND_RESERVATION');
-                const reservation = { questionIds:outboundQuestions.map((q:any)=>q.requestId), roundNumber:deliveryHistory(prior).length+1, id: b.requestId, leadId: r.leadId, sourceUrl: r.lead.canonicalUrl, payloadHash, routeHash: digest(r.lead.sellerRoute), channel: object(r.lead.sellerRoute).channel, sellerBindingHash:sellerBindingHash(r.lead.sellerRoute), preparedAt: new Date().toISOString(), expiresAt: new Date(Date.now() + 120000).toISOString() };
+                // A gift is asked once for everyone: join its delivered round, or count the others waiting now (giftRound.ts).
+                const gift = leadIsGift(r.lead) ? await giftPrepare(tx, r) : null;
+                if (gift && 'noSend' in gift) return { noSend: gift.noSend, outboundSent: false, room: dto(await tx.sourceLeadInquiry.findUniqueOrThrow({ where: { id: r.id } }), r.lead, true) };
+                const reservation = { questionIds:outboundQuestions.map((q:any)=>q.requestId), roundNumber:deliveryHistory(prior).length+1, id: b.requestId, leadId: r.leadId, sourceUrl: r.lead.canonicalUrl, payloadHash, routeHash: digest(r.lead.sellerRoute), channel: object(r.lead.sellerRoute).channel, sellerBindingHash:sellerBindingHash(r.lead.sellerRoute), preparedAt: new Date().toISOString(), expiresAt: new Date(Date.now() + 120000).toISOString(), ...(gift ? { giftAskers: gift.askers, giftQueue: gift.queue } : {}) };
                 await tx.sourceLeadInquiry.update({ where: { id: r.id }, data: { state: 'TRANSFER_RESERVED', delivery: { ...(prior??{}), reservation } } });
-                return { reservation, snapshot, outboundQuestions, route: r.lead.sellerRoute, ...outboundPayload(r.lead,outboundQuestions), outboundSent: false };
+                return { reservation, snapshot, outboundQuestions, route: r.lead.sellerRoute, ...outboundPayload(r.lead,outboundQuestions,gift?.queue), outboundSent: false };
             });
             return res.json(result);
         }
@@ -201,7 +206,7 @@ export function createSourceLeadAdmin(getCredential: () => unknown = () => proce
             if (r.state !== 'TRANSFER_RESERVED' || !v || Date.parse(v.expiresAt) <= Date.now() || !leadCurrent(r.lead) || !routeCurrent(r.lead) || r.consentHash !== v.payloadHash || r.consentHash !== digest(transferSnapshot(r.lead, r.events as unknown as LeadEvent[])) || v.routeHash !== digest(r.lead.sellerRoute))
                 throw new LeadError('TRANSFER_STOP_REQUIRED');
             const outboundQuestions=pendingRoundQuestions(transferSnapshot(r.lead,r.events as unknown as LeadEvent[]),r.delivery);
-            return res.json({ reservation: v, snapshot: transferSnapshot(r.lead, r.events as unknown as LeadEvent[]), outboundQuestions, route: r.lead.sellerRoute, ...outboundPayload(r.lead,outboundQuestions), preflightAt: new Date().toISOString(), outboundSent: false, notice: 'Immediately recheck before the normal UI send; cancellation and external UI cannot be atomic. If uncertain stop, never retry send.' });
+            return res.json({ reservation: v, snapshot: transferSnapshot(r.lead, r.events as unknown as LeadEvent[]), outboundQuestions, route: r.lead.sellerRoute, ...outboundPayload(r.lead,outboundQuestions,v.giftQueue), preflightAt: new Date().toISOString(), outboundSent: false, notice: 'Immediately recheck before the normal UI send; cancellation and external UI cannot be atomic. If uncertain stop, never retry send.' });
         }
         catch (e) {
             return fail(res, e);
@@ -236,7 +241,8 @@ export function createSourceLeadAdmin(getCredential: () => unknown = () => proce
                 const afterCancel = saved.cancelRequestedAt && sentAt >= date(saved.cancelRequestedAt), outsideWindow = sentAt > date(v.expiresAt), contextChanged = !enabled() || !leadCurrent(r.lead) || r.leadContentHash !== r.lead.contentHash || !routeCurrent(r.lead) || v.routeHash !== digest(r.lead.sellerRoute);
                 const reviewRequired = !!afterCancel || outsideWindow || contextChanged;
                 const next = await tx.sourceLeadInquiry.update({ where: { id: r.id }, data: { state: reviewRequired ? 'DELIVERY_REQUIRES_REVIEW' : 'DELIVERED', delivery: { ...saved, receipt: b, reviewRequired, principal: 'EXISTING_ADMIN_MANUAL_UI' } } });
-                return dto(next, r.lead);
+                await giftDelivered(tx, next);
+                return dto(await tx.sourceLeadInquiry.findUniqueOrThrow({ where: { id: r.id } }), r.lead);
             });
             return res.json(result);
         }
@@ -277,11 +283,14 @@ export function createSourceLeadAdmin(getCredential: () => unknown = () => proce
     // A reply belongs to the round we delivered and the same seller. It no longer needs a route checked in the last 24
     // hours: sellers answer days later, and the route check only guards new sends (2026-11-30).
     router.post('/inquiries/:id/seller-reply', async (req,res)=>{try{
-        const b=object(req.body); exact(b,['requestId','leadId','sourceUrl','routeHash','reservationId','text','receiptRef','receivedAt']);
+        // giftDecision GIVE: the giver agrees to give the gift, and the round's draw happens now (giftRound.ts).
+        const b=object(req.body); exact(b,['requestId','leadId','sourceUrl','routeHash','reservationId','text','receiptRef','receivedAt','giftDecision']);
+        if(b.giftDecision!==undefined&&b.giftDecision!=='GIVE')throw new LeadError('BOUND_SAFE_SELLER_REPLY_REQUIRED');
         if (!isListingId(req.params.id)||!isListingId(b.requestId)||!isListingId(b.leadId)||!isListingId(b.reservationId)||!ref(b.receiptRef)||typeof b.text!=='string'||!b.text.trim()||b.text.length>1500||privateContactField({title:b.text})||/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/.test(b.text)) throw new LeadError('BOUND_SAFE_SELLER_REPLY_REQUIRED');
         const at=date(b.receivedAt); if(at>new Date()||Date.now()-at.getTime()>48*3600000)throw new LeadError('RECENT_REPLY_REQUIRED');
         const result=await prisma.$transaction(async tx=>{
-            const first=await tx.sourceLeadInquiry.findUniqueOrThrow({where:{id:String(req.params.id)}});
+            // A reply to a gift round is recorded on the round's first room and reaches every room in it.
+            const asked=await tx.sourceLeadInquiry.findUniqueOrThrow({where:{id:String(req.params.id)}}),first=await tx.sourceLeadInquiry.findUniqueOrThrow({where:{id:giftReplyRoom(asked)}});
             await tx.$executeRaw`SELECT id FROM "ExternalSourceLead" WHERE id=${first.leadId} FOR UPDATE`;
             await tx.$executeRaw`SELECT id FROM "SourceLeadInquiry" WHERE id=${first.id} FOR UPDATE`;
             const r=await tx.sourceLeadInquiry.findUniqueOrThrow({where:{id:first.id},include:{lead:true}}),events=r.events as unknown as LeadEvent[];
@@ -292,9 +301,12 @@ export function createSourceLeadAdmin(getCredential: () => unknown = () => proce
             const sameSeller=delivery.reservation?.sellerBindingHash?delivery.reservation.sellerBindingHash===sellerBindingHash(r.lead.sellerRoute):digest(r.lead.sellerRoute)===b.routeHash;
             if(r.leadId!==b.leadId||r.lead.canonicalUrl!==b.sourceUrl||!receipt||receipt.leadId!==b.leadId||receipt.sourceUrl!==b.sourceUrl||receipt.reservationId!==b.reservationId||receipt.routeHash!==b.routeHash||!sameSeller||at<date(receipt.sentAt))throw new LeadError('VERIFIED_REPLY_BINDING_REQUIRED');
             if(events.length>=200)throw new LeadError('INQUIRY_LIMIT');
-            const saved=await tx.sourceLeadInquiry.update({where:{id:r.id},data:{replySequence:{increment:1},events:[...events,{requestId:b.requestId,action:'SELLER_REPLY',text:b.text,at:at.toISOString(),payloadHash:boundHash,receiptRef:b.receiptRef,reservationId:b.reservationId}] as unknown as Prisma.InputJsonValue}});
+            const reply={requestId:b.requestId,action:'SELLER_REPLY',text:b.text,at:at.toISOString(),payloadHash:boundHash,receiptRef:b.receiptRef,reservationId:b.reservationId};
+            await tx.sourceLeadInquiry.update({where:{id:r.id},data:{replySequence:{increment:1},events:[...events,reply] as unknown as Prisma.InputJsonValue}});
             await queuePush(tx,r.buyerUserId,'source-reply.'+r.id+'.'+b.requestId,'SOURCE_REPLY',{inquiryId:r.id});
-            return dto(saved,r.lead,true);
+            const draw=await giftReplied(tx,r.id,reply,b.giftDecision==='GIVE');
+            const saved=await tx.sourceLeadInquiry.findUniqueOrThrow({where:{id:r.id}});
+            return {...dto(saved,r.lead,true),...(draw?{giftDraw:{entrants:draw.entrants.length,drawnAt:draw.drawnAt}}:{})};
         });return res.json(result);
     }catch(e){return fail(res,e);}});
     return router;
@@ -410,13 +422,13 @@ export function createSourceLeadRoutes() {
             where: { leadId_buyerUserId: { leadId: String(req.params.id), buyerUserId: req.user.id } },
             include: { lead: true }
         });
-        return res.json(row ? dto(row, row.lead, req.query.presentation === '1', req.query.progress === '1', req.query.relay === '2') : null);
+        return res.json(row ? dto(row, row.lead, req.query.presentation === '1', req.query.progress === '1', req.query.relay === '2', req.query.gift === '1') : null);
     } catch (e) { return fail(res, e); } });
     // A private receipt proves the original action, including its consent
     // snapshot. Current room state alone is not an action acknowledgement.
     router.get('/:id/inquiry/:roomId/actions/:requestId', authenticateToken, async (req: AuthRequest, res) => { try {
         res.set('Cache-Control', 'private, no-store');
-        if (!req.user || ![req.params.id, req.params.roomId, req.params.requestId].every(isListingId) || Object.keys(req.query).some(k=>!['progress','relay'].includes(k)) || req.query.progress!==undefined&&req.query.progress!=='1' || req.query.relay!==undefined&&req.query.relay!=='2') return res.sendStatus(404);
+        if (!req.user || ![req.params.id, req.params.roomId, req.params.requestId].every(isListingId) || Object.keys(req.query).some(k=>!['progress','relay','gift'].includes(k)) || req.query.progress!==undefined&&req.query.progress!=='1' || req.query.relay!==undefined&&req.query.relay!=='2' || req.query.gift!==undefined&&req.query.gift!=='1') return res.sendStatus(404);
         const row = await prisma.sourceLeadInquiry.findFirst({
             where: { id: String(req.params.roomId), leadId: String(req.params.id), buyerUserId: req.user.id }, include: { lead: true }
         });
@@ -425,7 +437,7 @@ export function createSourceLeadRoutes() {
         return res.json(event ? {
             leadId: row.leadId, roomId: row.id,
             operation: { requestId: event.requestId, action: event.action, ...(event.text !== undefined ? { text: event.text } : {}), ...(event.consent !== undefined ? { consent: event.consent } : {}), ...(event.payloadHash !== undefined ? { transferHash: event.payloadHash } : {}) },
-            room: dto(row, row.lead, true, req.query.progress === '1', req.query.relay === '2')
+            room: dto(row, row.lead, true, req.query.progress === '1', req.query.relay === '2', req.query.gift === '1')
         } : null);
     } catch (e) { return fail(res, e); } });
     router.post('/:id/inquiry', authenticateToken, async (req: AuthRequest, res) => { try {
@@ -434,8 +446,8 @@ export function createSourceLeadRoutes() {
         if (req.body && Object.keys(req.body).length)
             throw new LeadError('INVALID_INPUT');
         const r = await prisma.$transaction(async (tx) => { await tx.$executeRaw `SELECT pg_advisory_xact_lock(${7300000000 + req.user!.id}::bigint)`; await tx.$executeRaw `SELECT id FROM "ExternalSourceLead" WHERE id=${req.params.id} FOR UPDATE`; const l = await tx.externalSourceLead.findUniqueOrThrow({ where: { id: String(req.params.id) } }); const old = await tx.sourceLeadInquiry.findUnique({ where: { leadId_buyerUserId: { leadId: l.id, buyerUserId: req.user!.id } } }); if (old)
-            return dto(old, l, req.query.presentation === '1', req.query.progress === '1', req.query.relay === '2'); if (!enabled() || !leadCurrent(l))
-            throw new LeadError('LEAD_UNAVAILABLE'); return dto(await tx.sourceLeadInquiry.create({ data: { leadId: l.id, buyerUserId: req.user!.id, leadContentHash: l.contentHash } }), l, req.query.presentation === '1', req.query.progress === '1', req.query.relay === '2'); });
+            return dto(old, l, req.query.presentation === '1', req.query.progress === '1', req.query.relay === '2', req.query.gift === '1'); if (!enabled() || !leadCurrent(l))
+            throw new LeadError('LEAD_UNAVAILABLE'); return dto(await tx.sourceLeadInquiry.create({ data: { leadId: l.id, buyerUserId: req.user!.id, leadContentHash: l.contentHash } }), l, req.query.presentation === '1', req.query.progress === '1', req.query.relay === '2', req.query.gift === '1'); });
         return res.json(r);
     }
     catch (e) {
@@ -467,7 +479,7 @@ export function createSourceLeadRoutes() {
                 if (old) {
                     if (old.action !== b.action || old.text !== b.text || old.consent !== b.consent || old.payloadHash !== b.transferHash)
                         throw new LeadError('REQUEST_CONFLICT');
-                    return dto(room, room.lead, req.query.presentation === '1', req.query.progress === '1', req.query.relay === '2');
+                    return dto(room, room.lead, req.query.presentation === '1', req.query.progress === '1', req.query.relay === '2', req.query.gift === '1');
                 }
                 if (b.action !== 'CANCEL' && (!enabled() || !leadCurrent(room.lead) || room.leadContentHash !== room.lead.contentHash))
                     throw new LeadError('LEAD_UNAVAILABLE');
@@ -509,7 +521,7 @@ export function createSourceLeadRoutes() {
                 if (newRound) await reserveInquiry(tx, req.user!.id, await verifiedPremium(tx, req.user!.id));
                 const event = { requestId: b.requestId, action: b.action, at: new Date().toISOString(), ...(b.text !== undefined ? { text: b.text } : {}), ...(questionAction && b.consent === true ? {consent:true,payloadHash:b.transferHash}:{}), ...(b.action === 'CONSENT' ? { consent: true, questionIds: transferSnapshot(room.lead,events).questions.map(e => e.requestId), payloadHash: b.transferHash } : {}) };
                 const saved = await tx.sourceLeadInquiry.update({ where: { id: room.id }, data: { state, consentHash, ...(followupDelivery?{delivery:followupDelivery}:{}), ...(b.action === 'CANCEL' && room.delivery ? { delivery: { ...object(room.delivery), cancelRequestedAt: new Date().toISOString() } } : {}), events: [...events, event] as unknown as Prisma.InputJsonValue } });
-                return dto(saved, room.lead, req.query.presentation === '1', req.query.progress === '1', req.query.relay === '2');
+                return dto(saved, room.lead, req.query.presentation === '1', req.query.progress === '1', req.query.relay === '2', req.query.gift === '1');
             });
             return res.json(r);
         }

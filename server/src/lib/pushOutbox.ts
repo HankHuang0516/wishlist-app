@@ -2,9 +2,9 @@ import {Prisma} from '@prisma/client';
 import prisma from './prisma';
 import {defaultNotificationPreferences} from './notificationRules';
 import {lockPushDeviceRegistry,revokePushBinding} from './pushDeviceRegistry';
-import {giftPushText} from './giftNotice';
+import {giftPushText,giftRoundText} from './giftNotice';
 const SEND='https://exp.host/--/api/v2/push/send',RECEIPTS='https://exp.host/--/api/v2/push/getReceipts';
-export async function queuePush(tx:Prisma.TransactionClient,userId:number,eventKey:string,kind:'CHAT'|'MEETUP'|'SOURCE_REPLY'|'GIFT',reference:{messageId?:string;meetupId?:string;inquiryId?:string;giftKey?:string;giftCount?:number}){
+export async function queuePush(tx:Prisma.TransactionClient,userId:number,eventKey:string,kind:'CHAT'|'MEETUP'|'SOURCE_REPLY'|'GIFT'|'GIFT_ROUND',reference:{messageId?:string;meetupId?:string;inquiryId?:string;giftKey?:string;giftCount?:number;giftAsked?:number}){
  // No provider request inside a user transaction. A committed event is bound
  // to existing content; erasure cascades remove its pending deliveries too.
  if(!await tx.pushDevice.findFirst({where:{userId,expoPushToken:{not:null}},select:{id:true}}))return;
@@ -20,7 +20,7 @@ export async function processPushOutbox(fetcher:typeof fetch=fetch){
  const claimed=await prisma.$transaction(async tx=>{
   const rows=await tx.$queryRaw<{id:string}[]>`SELECT id FROM "PushOutbox" WHERE "processedAt" IS NULL AND "nextAttemptAt"<=NOW() AND ("lockedUntil" IS NULL OR "lockedUntil"<NOW()) ORDER BY "createdAt" LIMIT 1 FOR UPDATE SKIP LOCKED`;
   if(!rows.length)return null;
-  return tx.pushOutbox.update({where:{id:rows[0].id},data:{lockedUntil:new Date(Date.now()+60000),attempts:{increment:1}},include:{user:{select:{authVersion:true,notificationPreference:true}},message:{select:{text:true,photoHash:true,conversationId:true,conversation:{select:{participants:{select:{userId:true}},buyerUserId:true,sellerUserId:true}}}},meetup:{select:{conversationId:true,conversation:{select:{participants:{select:{userId:true}},buyerUserId:true,sellerUserId:true}}}},inquiry:{select:{leadId:true,buyerUserId:true}},gift:{select:{type:true,title:true}}}});
+  return tx.pushOutbox.update({where:{id:rows[0].id},data:{lockedUntil:new Date(Date.now()+60000),attempts:{increment:1}},include:{user:{select:{authVersion:true,notificationPreference:true}},message:{select:{text:true,photoHash:true,conversationId:true,conversation:{select:{participants:{select:{userId:true}},buyerUserId:true,sellerUserId:true}}}},meetup:{select:{conversationId:true,conversation:{select:{participants:{select:{userId:true}},buyerUserId:true,sellerUserId:true}}}},inquiry:{select:{id:true,leadId:true,buyerUserId:true,delivery:true,lead:{select:{title:true}}}},gift:{select:{type:true,title:true}}}});
  });
  if(claimed){
   try{
@@ -39,7 +39,10 @@ export async function processPushOutbox(fetcher:typeof fetch=fetch){
    const targets=deliveries.filter(d=>!!d.device.expoPushToken&&d.bindingId===d.device.bindingId&&d.device.userId===claimed.userId&&d.device.authVersion===claimed.user.authVersion);
    if(targets.length){
     const badge=await notificationUnreadCount(claimed.userId),roomId=claimed.message?.conversationId??claimed.meetup?.conversationId;
-    const body=gift?giftPushText(claimed.giftCount??1,gift):claimed.kind==='CHAT'?pref.preview?(claimed.message?.photoHash?'收到一張商品照片':[...(claimed.message?.text??'')].slice(0,100).join('')??'你有新的商品聊天訊息'):'你有新的商品聊天訊息':claimed.kind==='MEETUP'?'面交預約有更新，請開啟查看最新條件':'代問商品收到原賣家回覆，請開啟查看';
+    // GIFT_ROUND (giftRound.ts): the room's place in a gift's round, said from its state when the notice leaves.
+    const round=claimed.kind==='GIFT_ROUND'&&claimed.inquiry?giftRoundText(claimed.inquiry.lead.title,claimed.inquiry):null;
+    if(claimed.kind==='GIFT_ROUND'&&!round){await prisma.pushOutbox.update({where:{id:claimed.id},data:{processedAt:now,lockedUntil:null}});return;}
+    const body=gift?giftPushText(claimed.giftCount??1,gift,claimed.giftAsked??0):round?round:claimed.kind==='CHAT'?pref.preview?(claimed.message?.photoHash?'收到一張商品照片':[...(claimed.message?.text??'')].slice(0,100).join('')??'你有新的商品聊天訊息'):'你有新的商品聊天訊息':claimed.kind==='MEETUP'?'面交預約有更新，請開啟查看最新條件':'代問商品收到原賣家回覆，請開啟查看';
     const payload=targets.map(d=>({to:d.device.expoPushToken,title:'Wishlist',body,sound:'default',badge,channelId:'transactions',tag:claimed.id,collapseId:claimed.id,data:{eventId:claimed.id,userId:claimed.userId,...(gift?{kind:'gift',productKey:claimed.giftKey,type:gift.type}:roomId?{kind:'chat',roomId}:{kind:'source',leadId:claimed.inquiry!.leadId})}}));
     const response=await fetcher(SEND,{method:'POST',headers:headers(),body:JSON.stringify(payload),redirect:'error',signal:AbortSignal.timeout(15000)});
     if(!response.ok)throw Error('Provider unavailable');const result=await response.json() as {data?:{status?:string;id?:string;details?:{error?:string}}[]};

@@ -61,3 +61,33 @@ describe('贈物通知', () => {
     expect(html).toContain('家具家居、親子育兒');
   });
 });
+
+describe('新贈物自動代問 and gift rounds', () => {
+  const { queueSentence } = require('../lib/sourcePublicComment');
+  const { giftRoundText } = require('../lib/giftNotice');
+  it('says how many people want the gift and how many by auto-ask, as it is', () => {
+    expect(queueSentence({ askers: 3, auto: 3 })).toBe('目前有 3 位 Wishlist 使用者透過自動代問想索取，若您願意贈送，我們會抽籤選出一位。');
+    expect(queueSentence({ askers: 3, auto: 1 })).toBe('目前有 3 位 Wishlist 使用者想索取（其中 1 位是自動代問），若您願意贈送，我們會抽籤選出一位。');
+    expect(queueSentence({ askers: 2, auto: 0 })).toBe('目前有 2 位 Wishlist 使用者想索取，若您願意贈送，我們會抽籤選出一位。');
+    expect(queueSentence({ askers: 1, auto: 1 })).toBe('（這是 Wishlist 使用者設定的自動代問。）');
+    expect(queueSentence({ askers: 1, auto: 0 })).toBe('');
+    expect(queueSentence(undefined)).toBe('');
+  });
+  it('takes auto-ask settings with words that may be published, and still takes the 2.0.862 two-field form', () => {
+    expect(giftWatchInput({ types: ['home'], email: false, autoAsk: true, askText: '  請問還在嗎？  可以自取 ', askPerDay: 2 })).toEqual({ types: ['home'], email: false, autoAsk: true, askText: '請問還在嗎？ 可以自取', askPerDay: 2 });
+    expect(giftWatchInput({ types: ['home'], email: false })).toEqual({ types: ['home'], email: false });
+    for (const patch of [{ askText: '請打 0912-345-678' }, { askText: '加賴 @abcde' }, { askText: 'https://example.com' }, { askText: '' }, { askText: '字'.repeat(101) }, { askPerDay: 4 }, { autoAsk: 'yes' }])
+      expect(() => giftWatchInput({ types: ['home'], email: false, autoAsk: true, askText: '還在嗎', askPerDay: 1, ...patch })).toThrow();
+    expect(() => giftWatchInput({ types: ['home'], email: false, autoAsk: true })).toThrow();
+  });
+  it('a gift notice says when it asked, and a round notice says where the room stands', () => {
+    expect(giftPushText(1, { type: 'home', title: '書桌' }, 1)).toBe('贈物專區有新的家具家居：書桌。已送出代問請求');
+    expect(giftPushText(3, { type: 'home', title: '書桌' }, 2)).toBe('贈物專區有 3 件你關注的新贈物，包括「書桌」，已幫你送出 2 件代問請求');
+    const draw = { winner: 'a', entrants: ['a', 'b', 'c'], drawnAt: '2026-11-30T10:00:00.000Z' };
+    expect(giftRoundText('來源線索：書桌', { id: 'a', delivery: { giftDraw: draw } })).toBe('你抽中了「書桌」！打開 Wishlist 看贈送者的回覆，盡快聯絡取件。');
+    expect(giftRoundText('書桌', { id: 'b', delivery: { giftDraw: draw } })).toBe('「書桌」這次沒抽中，共 3 人排隊。');
+    expect(giftRoundText('書桌', { id: 'd', delivery: { giftLate: { at: 'x' } } })).toContain('代問額度已退回');
+    expect(giftRoundText('書桌', { id: 'b', delivery: { giftRound: { primary: 'a' } } })).toBe('「書桌」已有人排隊，已幫你加入抽籤；贈送者答應給之後會抽出一位。');
+    expect(giftRoundText('書桌', { id: 'x', delivery: null })).toBeNull();
+  });
+});

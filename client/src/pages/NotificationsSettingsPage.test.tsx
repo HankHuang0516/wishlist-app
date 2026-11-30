@@ -17,7 +17,7 @@ const profile = { id: 19, profileVersion: 0, name: null, phoneNumber: 'fixture',
     isAvatarVisible: false, isPhoneVisible: false, isRealNameVisible: false, isAddressVisible: false, isEmailVisible: false, isBirthdayVisible: false, marketingEmailsEnabled: false };
 const ok = (value: unknown) => ({ ok: true, status: 200, json: async () => value });
 // The page also reads 贈物通知 (its own section, GiftWatchControls); it is answered here like the App preferences.
-const withNotifications=(original:typeof fetch)=>async(input:RequestInfo|URL,init?:RequestInit)=>String(input).endsWith('/notifications/preferences')?ok({chat:true,meetup:true,sourceReply:true,preview:false,version:0}):String(input).endsWith('/notifications/gift-watch')?ok({types:[],email:false,emailAvailable:false,pushDevices:0,updatedAt:null}):original(input,init);
+const withNotifications=(original:typeof fetch)=>async(input:RequestInfo|URL,init?:RequestInit)=>String(input).endsWith('/notifications/preferences')?ok({chat:true,meetup:true,sourceReply:true,preview:false,version:0}):String(input).endsWith('/notifications/gift-watch')?ok({types:[],email:false,emailAvailable:false,pushDevices:0,updatedAt:null,autoAsk:false,askText:'請問這個還在嗎？我想索取，可以自取，謝謝！',askPerDay:1,askedToday:0,allowance:{premium:false,freeRemaining:3,freeWeeklyLimit:3,resetsAt:'2026-12-06T16:00:00.000Z'}}):original(input,init);
 const view = (identity: typeof auth | { user: null; token: null; login: typeof auth.login; logout: typeof auth.logout; refreshUser: typeof auth.refreshUser; isAuthenticated: boolean } = auth) => <MemoryRouter><AuthContext.Provider value={identity}><NotificationsSettingsPage /></AuthContext.Provider></MemoryRouter>;
 async function receipt(state = 'APPLIED', remote = { ...profile, profileVersion: 1, marketingEmailsEnabled: true }) {
     const journal = await parseProfileJournal([...pending.values()][0]);
@@ -31,9 +31,10 @@ describe('real notification preference, not simulated saved feedback', () => {
         expect(await screen.findByRole('checkbox',{name:/行銷|marketing/i})).not.toBeChecked();
         expect(screen.getByText(/行銷郵件寄送尚未開通/)).toBeInTheDocument();
         expect(screen.getByText(/這不是所有安全事件/)).toBeInTheDocument();
-        // 4 App preferences and marketing email, then 贈物通知: 11 kinds and its email choice.
-        expect(screen.getAllByRole('checkbox')).toHaveLength(5 + 12);
-        expect(screen.getByRole('region', { name: '贈物通知' })).toBeInTheDocument();
+        // 4 App preferences and marketing email; 贈物通知 is a summary whose choices open in a dialog.
+        expect(screen.getAllByRole('checkbox')).toHaveLength(5);
+        expect(await screen.findByRole('button', { name: '變更贈物通知 ›' })).toBeInTheDocument();
+        expect(await screen.findByText('沒有')).toBeInTheDocument();
         expect(screen.getByRole('link', { name: '查看聊天與面交' })).toHaveAttribute('href', '/chat');
         expect(fetcher).toHaveBeenCalledOnce();
         expect(screen.queryByText('已儲存！')).not.toBeInTheDocument();

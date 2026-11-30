@@ -70,6 +70,7 @@ function NativeApp({ apiUrl }: { apiUrl: string }) {
   const [notificationSettingsOpen,setNotificationSettingsOpen]=useState(false);
   const [activeSourceChat,setActiveSourceChat]=useState<SourceChatContext|null>(null);
   const [focusSource,setFocusSource]=useState<string|null>(null);
+  const [focusGift,setFocusGift]=useState<string|null>(null);
 
   const [token, setToken] = useState<string | null>(null);
   const [user, setUser] = useState<User | null>(null);
@@ -102,7 +103,10 @@ function NativeApp({ apiUrl }: { apiUrl: string }) {
   const sessionEpoch = authEpoch.current;
   const api = useMemo(() => createApi(apiUrl, () => token, __DEV__), [apiUrl, token]);
   const unreadCount=useNativeUnreadCount(api,token?user?.id:undefined);
-  const notificationRuntime=useNativeNotifications(api,apiUrl,token?user?.id:undefined,activeRoom,target=>{setNotificationSettingsOpen(false);if(target.kind==='chat'){setActiveSourceChat(null);setActiveRoom(target.roomId);}else{setActiveRoom(null);setActiveSourceChat(target.context);}setTab('社交');});
+  const notificationRuntime=useNativeNotifications(api,apiUrl,token?user?.id:undefined,activeRoom,target=>{setNotificationSettingsOpen(false);
+    // A new gift: 探索 shows 贈物專區 of its kind, with the product itself on top when it can still be opened.
+    if(target.kind==='gift'){setActiveRoom(null);setActiveSourceChat(null);setExploreWishId(undefined);setFocusListing(null);setFocusGift(target.type);setFocusProduct(target.product);setTab('探索');return;}
+    if(target.kind==='chat'){setActiveSourceChat(null);setActiveRoom(target.roomId);}else{setActiveRoom(null);setActiveSourceChat(target.context);}setTab('社交');});
   useEffect(()=>{if(token&&unreadCount!==null)void Notifications.setBadgeCountAsync(unreadCount).catch(()=>undefined);},[token,unreadCount]);
 
   useEffect(() => {
@@ -141,7 +145,7 @@ function NativeApp({ apiUrl }: { apiUrl: string }) {
     setBusy(true); setError('');
     try {
       const result = await admitLogin(value, apiUrl, saved => createApi(apiUrl, () => saved, __DEV__)('/users/me'), encoded => SecureStore.setItemAsync(SESSION_KEY, encoded, { keychainAccessible: SecureStore.WHEN_UNLOCKED_THIS_DEVICE_ONLY }), __DEV__);
-      authEpoch.current++; setActiveRoom(null); setActiveSourceChat(null);setFocusSource(null); setComposing(null); setManagingListings(false); setExploreWishId(undefined); setFocusListing(null); setTab('首頁');
+      authEpoch.current++; setActiveRoom(null); setActiveSourceChat(null);setFocusSource(null);setFocusGift(null); setComposing(null); setManagingListings(false); setExploreWishId(undefined); setFocusListing(null); setTab('首頁');
       setToken(result.token); setUser(result.user); setSessionIssue(null);
       setAuthLink(current => current === authLink ? null : current);
     }
@@ -155,12 +159,12 @@ function NativeApp({ apiUrl }: { apiUrl: string }) {
     let pushDisconnectUnconfirmed=false;try{await notificationRuntime.disconnect();}catch{pushDisconnectUnconfirmed=true;}
     setNotificationSettingsOpen(false);
     if (revokedMessage) {
-      setToken(null); setUser(null); setActiveRoom(null); setActiveSourceChat(null);setFocusSource(null); setComposing(null); setManagingListings(false); setExploreWishId(undefined); setFocusListing(null); setTab('首頁');
+      setToken(null); setUser(null); setActiveRoom(null); setActiveSourceChat(null);setFocusSource(null);setFocusGift(null); setComposing(null); setManagingListings(false); setExploreWishId(undefined); setFocusListing(null); setTab('首頁');
       setError(revokedMessage); setSessionIssue('expired');
     }
     try {
       await SecureStore.deleteItemAsync(SESSION_KEY);
-      setToken(null); setUser(null); setActiveRoom(null); setActiveSourceChat(null);setFocusSource(null); setComposing(null); setManagingListings(false); setExploreWishId(undefined); setFocusListing(null); setTab('首頁');
+      setToken(null); setUser(null); setActiveRoom(null); setActiveSourceChat(null);setFocusSource(null);setFocusGift(null); setComposing(null); setManagingListings(false); setExploreWishId(undefined); setFocusListing(null); setTab('首頁');
       setError((revokedMessage??'')+(pushDisconnectUnconfirmed?'\n此裝置推播停用尚未確認，請先在系統設定關閉Wishlist通知。':'')); setSessionIssue(revokedMessage ? 'expired' : null); setBusy(false);
     } catch {
       if (revokedMessage) { setSessionIssue('expired-storage-unavailable'); setError(revokedMessage + '\n' + sessionIssueMessage('expired-storage-unavailable')); }
@@ -213,7 +217,7 @@ function NativeApp({ apiUrl }: { apiUrl: string }) {
   }, [api, token, user?.id, deletionOpen, deletionJournal, deletionProblem]);
 
   function erasePrivateViews() {
-    authEpoch.current++; setToken(null); setUser(null); setActiveRoom(null); setActiveSourceChat(null);setFocusSource(null); setComposing(null); setManagingListings(false); setExploreWishId(undefined); setFocusListing(null); setAuthLink(null); setTab('首頁');
+    authEpoch.current++; setToken(null); setUser(null); setActiveRoom(null); setActiveSourceChat(null);setFocusSource(null);setFocusGift(null); setComposing(null); setManagingListings(false); setExploreWishId(undefined); setFocusListing(null); setAuthLink(null); setTab('首頁');
   }
   function openDeletion() {
     if (authRunning.current || recoveryOperation.isRunning() || accountOperation.isRunning() || deletionActive.current) { Alert.alert('帳號操作尚未結束', '請先確認目前操作結果。'); return; }
@@ -238,7 +242,7 @@ function NativeApp({ apiUrl }: { apiUrl: string }) {
       <View style={styles.profilePill}><Ionicons name="person" color={iosColors.secondaryLabel} size={14} /><Text numberOfLines={1} style={styles.profileName}>{user.name || '我的願望'}</Text></View>
     </View>}
     {!!error && <Text accessibilityRole="alert" style={styles.error}>{error}</Text>}
-    {tab === '首頁' ? <WishHome key={user.id} api={api} apiUrl={apiUrl} userId={user.id} onOpenProduct={product => { setExploreWishId(product.match?.wishItemId); setFocusListing(null); setFocusProduct(product); setTab('探索'); }} onExplore={wishId => { setExploreWishId(wishId); setFocusListing(null); setFocusProduct(null); setTab('探索'); }} onWishes={() => setTab('願望')} /> : tab === '願望' ? <WishScreen key={user.id} api={api} apiUrl={apiUrl} userId={user.id} onExplore={id => { setExploreWishId(id); setFocusListing(null); setTab('探索'); }} /> : tab === '探索' ? <ExploreScreen key={user.id} api={api} apiUrl={apiUrl} userId={user.id} initialSourceId={focusSource} onInitialSourceHandled={()=>setFocusSource(null)} initialListing={focusListing} onInitialListingHandled={() => setFocusListing(null)} initialProduct={focusProduct} onInitialProductHandled={() => setFocusProduct(null)} wishItemId={exploreWishId} onClearWish={() => setExploreWishId(undefined)} onOpenChat={id => {setActiveSourceChat(null);setFocusSource(null); setActiveRoom(id); setTab('社交'); }} onOpenSourceChat={context=>{setActiveRoom(null);setActiveSourceChat(context);setTab('社交');}} /> : tab === '社交' ? <ChatInbox api={api} apiUrl={apiUrl} token={token ?? ''} userId={user.id} activeRoom={activeRoom} onRoomChange={setActiveRoom} activeSourceChat={activeSourceChat} onSourceChatChange={context=>{if(!context&&activeSourceChat){setFocusSource(activeSourceChat.id);setExploreWishId(undefined);setTab('探索');}setActiveSourceChat(context);}} /> :
+    {tab === '首頁' ? <WishHome key={user.id} api={api} apiUrl={apiUrl} userId={user.id} onOpenProduct={product => { setExploreWishId(product.match?.wishItemId); setFocusListing(null); setFocusProduct(product); setTab('探索'); }} onExplore={wishId => { setExploreWishId(wishId); setFocusListing(null); setFocusProduct(null); setTab('探索'); }} onWishes={() => setTab('願望')} /> : tab === '願望' ? <WishScreen key={user.id} api={api} apiUrl={apiUrl} userId={user.id} onExplore={id => { setExploreWishId(id); setFocusListing(null); setTab('探索'); }} /> : tab === '探索' ? <ExploreScreen key={user.id} api={api} apiUrl={apiUrl} userId={user.id} initialSourceId={focusSource} onInitialSourceHandled={()=>setFocusSource(null)} initialListing={focusListing} onInitialListingHandled={() => setFocusListing(null)} initialProduct={focusProduct} onInitialProductHandled={() => setFocusProduct(null)} initialGiftType={focusGift} onInitialGiftTypeHandled={()=>setFocusGift(null)} onGiftWatch={()=>setNotificationSettingsOpen(true)} wishItemId={exploreWishId} onClearWish={() => setExploreWishId(undefined)} onOpenChat={id => {setActiveSourceChat(null);setFocusSource(null);setFocusGift(null); setActiveRoom(id); setTab('社交'); }} onOpenSourceChat={context=>{setActiveRoom(null);setActiveSourceChat(context);setTab('社交');}} /> : tab === '社交' ? <ChatInbox api={api} apiUrl={apiUrl} token={token ?? ''} userId={user.id} activeRoom={activeRoom} onRoomChange={setActiveRoom} activeSourceChat={activeSourceChat} onSourceChatChange={context=>{if(!context&&activeSourceChat){setFocusSource(activeSourceChat.id);setExploreWishId(undefined);setTab('探索');}setActiveSourceChat(context);}} /> :
       <AccountSecurityScreen key={user.id} api={api} operationGate={accountOperation} onDelete={openDeletion} onNotifications={()=>setNotificationSettingsOpen(true)} onPublish={() => setComposing('batch')} onManage={() => setManagingListings(true)} onLogout={() => void logout()} onRevoked={logout} />}
     <View style={styles.tabs}>{TABS.map(item => {
       const selected = item === tab;

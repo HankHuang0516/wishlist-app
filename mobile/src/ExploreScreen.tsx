@@ -1,6 +1,7 @@
 import { EXTERNAL_OBSERVATION_MAX_AGE_MS } from './externalListingSearch';
 import {ExternalListingDetailContent} from './ExternalListingDetailContent';
 import {NativeDiscovery} from './NativeDiscovery';
+import {GIFT_ZONE} from './giftWatch';
 import type {DiscoveryFilters,DiscoveryProduct} from './discoveryData';
 import {ListingDetailContent} from './ListingDetailContent';
 import { SafeAreaModal } from './SafeAreaModal';
@@ -29,7 +30,7 @@ import { externalPhotoPresentation, type ExternalPhotoLoadState } from './extern
 import { libertyZhHantStyle } from './libertyZhHantStyle';
 
 const MAX_LOADED = 500;
-type Props = { api: ReturnType<typeof createApi>; apiUrl: string; userId: number; onOpenChat: (id: string) => void; onOpenSourceChat:(context:SourceChatContext)=>void; wishItemId?: number; onClearWish?: () => void; initialSourceId?:string|null;onInitialSourceHandled?:()=>void;initialListing?: PublicListing | null; onInitialListingHandled?: () => void; initialProduct?: DiscoveryProduct | null; onInitialProductHandled?: () => void };
+type Props = { api: ReturnType<typeof createApi>; apiUrl: string; userId: number; onOpenChat: (id: string) => void; onOpenSourceChat:(context:SourceChatContext)=>void; wishItemId?: number; onClearWish?: () => void; initialSourceId?:string|null;onInitialSourceHandled?:()=>void;initialListing?: PublicListing | null; onInitialListingHandled?: () => void; initialProduct?: DiscoveryProduct | null; onInitialProductHandled?: () => void; initialGiftType?: string | null; onInitialGiftTypeHandled?: () => void; onGiftWatch?: () => void };
 
 function ExternalDetailPhoto({ imageUrl, thumbnailUrl }: { imageUrl: string; thumbnailUrl: string }) {
   const {width}=useWindowDimensions();
@@ -51,7 +52,7 @@ function ExternalDetailPhoto({ imageUrl, thumbnailUrl }: { imageUrl: string; thu
   </View>;
 }
 
-export function ExploreScreen({ api, apiUrl, userId, onOpenChat, onOpenSourceChat, wishItemId, onClearWish, initialSourceId,onInitialSourceHandled, initialListing, onInitialListingHandled, initialProduct, onInitialProductHandled }: Props) {
+export function ExploreScreen({ api, apiUrl, userId, onOpenChat, onOpenSourceChat, wishItemId, onClearWish, initialSourceId,onInitialSourceHandled, initialListing, onInitialListingHandled, initialProduct, onInitialProductHandled, initialGiftType, onInitialGiftTypeHandled, onGiftWatch }: Props) {
   const [mapMode,setMapMode]=useState(false),[mapFilterNotice,setMapFilterNotice]=useState('');
   function enterMap(value:DiscoveryFilters){const shared={...emptySearchFilters,q:value.q,minPrice:value.min,maxPrice:value.max,condition:value.condition==='NEW'||value.condition==='USED'?value.condition as 'NEW'|'USED':'' as const};setFilters(shared);setApplied(shared);setRadiusApplied('');setRadiusInput('');setListMode(false);setClusterPreview(null);setMapFilterNotice(value.main||value.sub||value.county||value.source!=='all'||value.condition==='UNKNOWN'||value.feed==='cp'||value.feed==='for-you'&&!wishItemId?'地圖已套用搜尋文字、價格與可驗證的新舊條件。列表的分類、地區、來源與推薦條件仍保留在商品列表。':'');setMapMode(true);}
   const [sellerId,setSellerId]=useState<number|null>(null);
@@ -312,7 +313,7 @@ export function ExploreScreen({ api, apiUrl, userId, onOpenChat, onOpenSourceCha
   // A product chosen on the home tab opens here with its full details; one that changed meanwhile says so.
   const [openNotice,setOpenNotice]=useState('');
   useEffect(()=>{if(!initialProduct)return;let gone=false;
-    void openDiscovery(initialProduct).catch(()=>{if(!gone&&mounted.current)setOpenNotice('這件商品可能已變更或停止公開；回首頁按「重新比對」即可更新。');}).finally(()=>{if(!gone)onInitialProductHandled?.();});
+    void openDiscovery(initialProduct).catch(()=>{if(!gone&&mounted.current)setOpenNotice(initialProduct.mainId===GIFT_ZONE?'這件贈物可能已經送出或停止公開，可以看看同類型的其他贈物。':'這件商品可能已變更或停止公開；回首頁按「重新比對」即可更新。');}).finally(()=>{if(!gone)onInitialProductHandled?.();});
     return()=>{gone=true;};},[initialProduct]);
   async function openDiscovery(product:DiscoveryProduct){
     setOpenNotice('');
@@ -382,7 +383,7 @@ export function ExploreScreen({ api, apiUrl, userId, onOpenChat, onOpenSourceCha
   const options = <K extends 'condition' | 'delivery' | 'category'>(key: K, values: readonly (readonly [SearchFilters[K], string])[]) => <View style={s.wrap}>{values.map(([value, label]) => <Pressable key={value} accessibilityRole="radio" accessibilityState={{ selected: filters[key] === value }} style={[s.chip, filters[key] === value && s.activeChip]} onPress={() => setFilters(old => ({ ...old, [key]: value }))}><Text style={s.text}>{label}</Text></Pressable>)}</View>;
 
   return <NativeProductWishProvider key={apiUrl+':'+userId} api={api} apiUrl={apiUrl} userId={userId}><View style={s.screen} pointerEvents={leavingForChat?'none':'auto'} accessibilityState={{busy:leavingForChat}}>
-    <View style={[s.flex,mapMode&&{display:'none'}]}>{!!openNotice&&<Text accessibilityRole="alert" style={[s.error,s.openNotice]}>{openNotice}</Text>}<NativeDiscovery api={api} apiUrl={apiUrl} userId={userId} active={!mapMode} wishItemId={wishItemId} onClearWish={onClearWish} onMap={enterMap} onOpen={openDiscovery} onReports={()=>openReport(null)}/></View>
+    <View style={[s.flex,mapMode&&{display:'none'}]}>{!!openNotice&&<Text accessibilityRole="alert" style={[s.error,s.openNotice]}>{openNotice}</Text>}<NativeDiscovery api={api} apiUrl={apiUrl} userId={userId} active={!mapMode} wishItemId={wishItemId} onClearWish={onClearWish} onMap={enterMap} onOpen={openDiscovery} onReports={()=>openReport(null)} giftType={initialGiftType} onGiftTypeHandled={onInitialGiftTypeHandled} onGiftWatch={onGiftWatch}/></View>
     {mapMode&&<>
     <View style={s.nativeMapHeader}><View><Text style={s.nativeBrand}>Wishlist.ai</Text><Text style={s.small}>願望市集</Text></View><Text accessibilityRole="header" style={s.heading}>探索</Text>
       <View style={s.nativeMapSearch}><TextInput accessibilityLabel="地圖搜尋商品名稱與說明" placeholderTextColor={iosColors.secondaryLabel} placeholder="想找什麼好物？" value={filters.q} onChangeText={q=>setFilters(old=>({...old,q}))} returnKeyType="search" onSubmitEditing={apply} style={s.searchInput}/><Pressable accessibilityRole="button" accessibilityLabel="搜尋地圖商品" style={s.chip} onPress={apply}><Ionicons name="search-outline" size={22} color={iosColors.tint}/></Pressable></View>

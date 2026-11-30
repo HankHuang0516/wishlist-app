@@ -13,3 +13,15 @@ describe('sourceRelayIntro', () => {
   expect(sourceRelayIntro('https://openchat.line.me/tw/cover/x')).toMatch(/商品來源平台的帳號聯絡賣家|source platform contacts the seller/);
  });
 });
+
+describe('a giveaway room', () => {
+ it('says Wishlist asks in its own words (no quoted text) and that asking uses no allowance', async () => {
+  const { sourceContactText } = await import('./sourceContactCopy');
+  for (const url of ['https://www.facebook.com/groups/1/posts/2/', 'https://www.dcard.tw/f/x/p/1', 'https://shopee.tw/x-i.1.2']) {
+   const line = sourceRelayIntro(url, true);
+   expect(line).toMatch(/不附你寫的文字|without your text/);
+   expect(line).not.toMatch(/附上你寫的問題原文|quotes your question/);
+  }
+  expect(sourceContactText('giftAllowance')).toMatch(/不限次數，也不用代問額度|no limit and uses no inquiries/);
+ });
+});

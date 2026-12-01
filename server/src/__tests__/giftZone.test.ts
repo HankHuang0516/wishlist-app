@@ -1,6 +1,6 @@
 // 贈物專區 and 贈物通知 (Hank 2026-11-30): what is a giveaway, where it is listed, and what the notices say.
 import { classifyDiscovery, discoveryCatalog, giftTypes, giftZone, givenAway, sourcePrice } from '../lib/discoveryCatalog';
-import { giftTypeLabel, giftPushText } from '../lib/giftNotice';
+import { giftTypeLabel, giftPushText, productPagePath } from '../lib/giftNotice';
 import { giftEmail, giftWatchInput } from '../lib/giftWatch';
 import { productPriceLabel } from '../lib/shareMeta';
 
@@ -47,18 +47,26 @@ describe('贈物通知', () => {
     expect(giftPushText(3, { type: 'home', title: '三人座沙發' })).toBe('贈物專區有 3 件你關注的新贈物，包括「三人座沙發」');
     expect([...giftPushText(1, { type: 'home', title: '長'.repeat(80) })].length).toBeLessThan(60);
   });
-  it('an email lists the newest gifts first with links, escapes titles and says how to stop', () => {
-    const at = new Date('2026-11-30T10:00:00Z');
-    const arrivals = [{ productKey: 'listing:a', type: 'home', title: '舊沙發', detailPath: '/listings/a', arrivedAt: at },
-      { productKey: 'source:b', type: 'kids', title: '<b>嬰兒床</b>', detailPath: '/explore?view=source-leads&source=b', arrivedAt: at }];
+  it('an email lists the newest gifts first, each linked to its own product page, escapes titles and says how to stop', () => {
+    const at = new Date('2026-11-30T10:00:00Z'), a = '11111111-1111-4111-8111-111111111111', b = '22222222-2222-4222-8222-222222222222', c = '33333333-3333-4333-8333-333333333333';
+    // detailPath is the catalogue's internal explore query: never a link (Hank 2026-12-01: 「探索連結參數不正確」).
+    const arrivals = [{ productKey: 'listing:' + a, type: 'home', title: '舊沙發', detailPath: '/listings/' + a, arrivedAt: at },
+      { productKey: 'source:' + b, type: 'kids', title: '<b>嬰兒床</b>', detailPath: '/explore?view=source-leads&source=' + b + '&presentation=1&photos=2&approximate=1&unlocated=1', arrivedAt: at },
+      { productKey: 'external:' + c, type: 'books', title: '童書', detailPath: '/explore?view=external&external=' + c, arrivedAt: at }];
     const { subject, html } = giftEmail(arrivals, ['home', 'kids']);
-    expect(subject).toBe('贈物專區有 2 件你關注的新贈物');
+    expect(subject).toBe('贈物專區有 3 件你關注的新贈物');
     expect(html.indexOf('嬰兒床')).toBeLessThan(html.indexOf('舊沙發'));
     expect(html).toContain('&lt;b&gt;嬰兒床&lt;/b&gt;');
     expect(html).not.toContain('<b>嬰兒床');
-    expect(html).toContain('/listings/a');
-    expect(html).toContain('/settings/notifications');
+    const links = [...html.matchAll(/href="([^"]+)"/g)].map(m => new URL(m[1].replace(/&amp;/g, '&')));
+    expect(links.map(u => u.pathname + u.search)).toEqual(['/products/external/' + c, '/products/source/' + b, '/listings/' + a, '/settings/notifications']);
+    expect(html).not.toContain('view=');
     expect(html).toContain('家具家居、親子育兒');
+  });
+  it('the page of a product is the address a share uses; anything else has none', () => {
+    const id = '11111111-1111-4111-8111-111111111111';
+    expect([productPagePath('source:' + id), productPagePath('external:' + id), productPagePath('listing:' + id)]).toEqual(['/products/source/' + id, '/products/external/' + id, '/listings/' + id]);
+    for (const k of ['source:b', 'line:' + id, 'source:' + id + '/x', '', 'source:']) expect(productPagePath(k)).toBeNull();
   });
 });
 

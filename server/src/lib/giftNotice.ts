@@ -3,6 +3,16 @@ import { giftZone } from './discoveryCatalog';
 
 const saved = (delivery: unknown): Record<string, any> => delivery && typeof delivery === 'object' && !Array.isArray(delivery) ? delivery as Record<string, any> : {};
 
+// The page of one product on the website, the same address a share uses (mobile/shared/shareText.ts productSharePath):
+// /products/source/<id>, /products/external/<id> or /listings/<id>. The catalogue's own detailPath is an internal
+// explore query the web page does not open (Hank 2026-12-01: a gift email link showed 「探索連結參數不正確」), so a
+// message never links it.
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+export function productPagePath(productKey: string): string | null {
+  const m = /^(source|external|listing):(.+)$/.exec(productKey);
+  if (!m || !UUID.test(m[2])) return null;
+  return m[1] === 'listing' ? '/listings/' + m[2] : '/products/' + m[1] + '/' + m[2];
+}
 export const giftTypeLabel = (type: string) => giftZone.children.find(c => c.id === type)?.label ?? '贈物';
 // asked: how many of these gifts 新贈物自動代問 asked about for this person (giftRound.ts autoAskGift).
 export function giftPushText(count: number, newest: { type: string; title: string }, asked = 0) {

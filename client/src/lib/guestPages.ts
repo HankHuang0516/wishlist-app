@@ -7,7 +7,7 @@
  * The paths are written the way App.tsx writes its routes. Every route is in exactly one of the two lists
  * (guestPages.test.ts), so a new page has to say which kind it is.
  */
-import { isLegacyExplore } from '../firstScreen/boot';
+import { catalogDetailRedirect, isLegacyExplore } from '../firstScreen/boot';
 
 /** Pages a visitor reads without an account: what a shared link opens, the public catalogue, the pages for getting
  *  an account back, and the pages of the source managers, who sign in separately. */
@@ -38,5 +38,6 @@ const account = ACCOUNT_PAGES.map(path => new RegExp('^/' + path.replace(/:[A-Za
  *  sign in before it shows the product the link is for. */
 export function readableSignedOut(pathname: string, search = ''): boolean {
   if (account.some(route => route.test(pathname))) return false;
-  return !(/^\/explore\/?$/i.test(pathname) && isLegacyExplore(search));
+  // An old gift email's catalogue link opens the product's own page, which a visitor can read.
+  return !(/^\/explore\/?$/i.test(pathname) && isLegacyExplore(search) && !catalogDetailRedirect(search));
 }

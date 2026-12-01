@@ -31,7 +31,7 @@ export const isRetailSort=(sort:string)=>RETAIL_SORTS.includes(sort);
 const SORTS=['newest','price-asc','price-desc','recommended','cp',...RETAIL_SORTS];
 export const defaultDiscovery:DiscoveryFilters={q:'',main:'',sub:'',source:'all',condition:'',county:'',min:'',max:'',sort:'newest',feed:'latest',display:'grid',mode:'list'};
 // Defined once, next to the script that fetches a page's code before the page exists, so the two cannot disagree.
-export {isLegacyExplore} from '../firstScreen/boot';
+export {isLegacyExplore, catalogDetailRedirect} from '../firstScreen/boot';
 export function readDiscovery(search:string):DiscoveryFilters{
   const p=new URLSearchParams(search), r={...defaultDiscovery};
   for(const k of Object.keys(r) as (keyof DiscoveryFilters)[])if(p.has(k)){if(k==='mode')r.mode=p.get(k)==='map'?'map':'list';else r[k]=p.get(k)!;}

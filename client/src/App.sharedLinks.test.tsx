@@ -59,3 +59,18 @@ describe.each([
     expect(screen.getByRole('link', { name: '重新登入' })).toHaveAttribute('href', expect.stringMatching(/^\/login\?next=/));
   });
 });
+
+// Gift emails of Web 2.0.862–2.0.866 linked the catalogue's internal explore query, and the explore page answered
+// 「探索連結參數不正確」 (Hank 2026-12-01). Those links are in inboxes; they open the product's own page.
+describe.each([
+  { link: 'public-source', old: '/explore?view=source-leads&source=' + id + '&presentation=1&photos=2&approximate=1&unlocated=1', page: '/products/source/' + id },
+  { link: 'partner', old: '/explore?view=external&external=' + id, page: '/products/external/' + id },
+])('an old gift email link to a $link product', ({ old, page }) => {
+  it('opens the product page for a visitor, never the explore parameter error', async () => {
+    window.history.replaceState(null, '', old);
+    render(<App />);
+    expect(await screen.findByRole('heading', { name: 'BenQ 合成螢幕' })).toBeInTheDocument();
+    expect(window.location.pathname + window.location.search).toBe(page);
+    expect(screen.queryByText(/參數不正確/)).not.toBeInTheDocument();
+  });
+});

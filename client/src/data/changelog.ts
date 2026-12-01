@@ -12,6 +12,7 @@ export interface ChangelogEntry {
 }
 
 export const changelogData: ChangelogEntry[] = [
+ {version:'2.0.867',date:'2026-12-01',title:'贈物通知信的商品連結',type:'Fullstack',items:[{type:'Fix',content:'贈物通知 Email 的商品連結改成直接開那件商品的頁面；之前寄出的信裡的舊連結也會自動轉到商品頁，不再顯示「探索連結參數不正確」。'}]},
  {version:'2.0.866',date:'2026-11-30',title:'Threads 的二手商品也能代問',type:'Fullstack',items:[{type:'New',content:'收錄 Threads 上公開的二手出售與贈送串文；這些商品也能用 Wishlist AI 代問：由我們的 Threads 帳號在原串文底下公開回覆，附上你寫的問題原文、不含你的帳號資料，賣家在同一串回覆後轉給你。'}]},
  {version:'2.0.865',date:'2026-11-30',title:'贈物代問畫面說明更正',type:'Frontend',items:[{type:'Fix',content:'贈物的代問對話改說明「由 Wishlist 用統一的文字向贈送者表示想索取，不附你寫的文字」，不再寫成附上你寫的問題原文；也不再顯示本週代問次數，改為「贈物代問不限次數，也不用代問額度」。'}]},
  {version:'2.0.864',date:'2026-11-30',title:'贈物代問不限次數',type:'Fullstack',items:[{type:'Enhancement',content:'新贈物自動代問不再有每天件數上限，也不用代問額度；親自對贈物代問同樣不用額度。關注的類型有新贈物就統一幫你代問，多人想要時贈送者答應後抽籤。'},{type:'Enhancement',content:'贈物通知設定拿掉「每天最多自動代問」與額度說明；贈物的代問畫面改為說明不限次數。'}]},

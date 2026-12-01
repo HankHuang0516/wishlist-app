@@ -6,7 +6,7 @@
 import { Prisma } from '@prisma/client';
 import prisma from './prisma';
 import { GIFT_ZONE, giftTypes } from './discoveryCatalog';
-import { giftTypeLabel } from './giftNotice';
+import { giftTypeLabel, productPagePath } from './giftNotice';
 import { queuePush } from './pushOutbox';
 import { sendEmail } from './emailService';
 import { getClientUrl } from '../config/constants';
@@ -72,9 +72,10 @@ const news = (arrivals: Arrival[], after: Date, types: string[]) => arrivals.fil
 const escapeHtml = (value: string) => value.replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
 export function giftEmail(arrivals: Arrival[], types: string[]) {
   const site = getClientUrl().replace(/\/$/, ''), shown = arrivals.slice(-EMAIL_ITEMS).reverse();
-  const link = (path: string) => site + (path.startsWith('/') ? path : '/explore?main=' + GIFT_ZONE);
+  // Each gift opens its own product page; one the site cannot name opens 贈物專區 instead.
+  const link = (productKey: string) => site + (productPagePath(productKey) ?? '/explore?main=' + GIFT_ZONE);
   const subject = `贈物專區有 ${arrivals.length} 件你關注的新贈物`;
-  const html = `<p>你在 Wishlist 關注的贈物類型有新的贈物上架：</p><ul>${shown.map(a => `<li><a href="${escapeHtml(link(a.detailPath))}">${escapeHtml(a.title)}</a>（${escapeHtml(giftTypeLabel(a.type))}）</li>`).join('')}</ul>`
+  const html = `<p>你在 Wishlist 關注的贈物類型有新的贈物上架：</p><ul>${shown.map(a => `<li><a href="${escapeHtml(link(a.productKey))}">${escapeHtml(a.title)}</a>（${escapeHtml(giftTypeLabel(a.type))}）</li>`).join('')}</ul>`
     + (arrivals.length > shown.length ? `<p>另有 ${arrivals.length - shown.length} 件，請到<a href="${escapeHtml(site + '/explore?main=' + GIFT_ZONE)}">贈物專區</a>查看。</p>` : '')
     + `<p>贈物數量有限，以原贈送者的說明為準；請在公開、安全的地點面交，不要先付款或提供個人資料給不認識的人。</p>`
     + `<p>你關注的類型：${escapeHtml(types.map(giftTypeLabel).join('、'))}。要更改或停止通知，請到 <a href="${escapeHtml(site + '/settings/notifications')}">設定 › 通知</a>。</p>`;

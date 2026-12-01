@@ -67,6 +67,18 @@ const SESSION_KEY = 'wishlist.auth.session.v1';
 const ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 
 // Shared links, the map and wish-specific addresses keep the legacy explore page; everything else is discovery.
+// The catalogue's detailPath of a public-source or partner product is an internal explore query
+// (/explore?view=source-leads&source=<id>&presentation=1&photos=2&approximate=1&unlocated=1, /explore?view=external&external=<id>).
+// Gift emails of Web 2.0.862–2.0.866 linked it and the legacy explore page refused it (Hank 2026-12-01); such an
+// address now means that product's own page. Anything else is left to the explore pages.
+const CATALOG_DETAIL_KEYS: Record<string, readonly string[]> = { 'source-leads': ['view', 'source', 'presentation', 'photos', 'approximate', 'unlocated'], external: ['view', 'external'] };
+const PRODUCT_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+export function catalogDetailRedirect(search: string): string | null {
+  const p = new URLSearchParams(search), view = p.get('view') ?? '', allowed = CATALOG_DETAIL_KEYS[view], keys = [...p.keys()];
+  if (!allowed || keys.some(k => !allowed.includes(k)) || new Set(keys).size !== keys.length) return null;
+  const kind = view === 'external' ? 'external' : 'source', id = p.get(kind) ?? '';
+  return PRODUCT_ID.test(id) ? '/products/' + kind + '/' + id : null;
+}
 export function isLegacyExplore(search: string) {
   const p = new URLSearchParams(search);
   return ['view', 'scope', 'bbox', 'wish', 'wishItemId', 'listing', 'external', 'brand', 'category', 'delivery', 'minPrice', 'maxPrice', 'radius'].some(k => p.has(k))

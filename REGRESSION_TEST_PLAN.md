@@ -70,6 +70,13 @@ Verify that the chat summary and open dialog agree immediately after confirm/can
 - Installed apps before the next app release show the push as a system notice when the app is in the background; it carries `kind:'gift'`, which they do not route yet.
 - The account deletion inventory counts a gift follow under 通知偏好 (its keys are unchanged for released apps).
 
+### Gift email links open the product — Web 2.0.867
+
+- Owner report 2026-12-01: a link in a 贈物通知 email showed 「探索連結參數不正確」. The email used the catalogue's `detailPath`, an internal explore query (`/explore?view=source-leads&source=<id>&presentation=1&photos=2&approximate=1&unlocated=1`), which the legacy explore page refuses.
+- Emails now link each gift's own page (`giftNotice.ts productPagePath`, the share address): `/products/source/<id>`, `/products/external/<id>`, `/listings/<id>`; anything else links 贈物專區. `detailPath` is never put in a message.
+- Links already in inboxes: `/explore` with exactly the catalogue's detail query (`view=source-leads&source=<uuid>[&presentation&photos&approximate&unlocated]` or `view=external&external=<uuid>`) redirects to that product page, for visitors too (`catalogDetailRedirect`, guest page rule). Any other explore address is unchanged.
+- **Release gate**: `giftEmailLinksBrowser.integration.ts` runs the real gift worker, takes the email it writes and opens its product link and the old-format link in Chrome against the built web page; both must show the product, never a parameter error. It fails on Web 2.0.866.
+
 ### Threads as a source and a relay platform — Web 2.0.866, App 2.0.25
 
 - Owner request 2026-11-30: 「將 thread 收錄到開發二手商品來源以及聊聊代問」. Threads posts are imported like Dcard posts (archive id `TH<post code>-NN`, canonical URL `https://www.threads.com/@handle/post/<code>`; no server change is needed to store or publish them).

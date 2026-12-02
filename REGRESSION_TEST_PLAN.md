@@ -70,6 +70,12 @@ Verify that the chat summary and open dialog agree immediately after confirm/can
 - Installed apps before the next app release show the push as a system notice when the app is in the background; it carries `kind:'gift'`, which they do not route yet.
 - The account deletion inventory counts a gift follow under 通知偏好 (its keys are unchanged for released apps).
 
+### Test accounts stay out of gift rounds — Web 2.0.868
+
+- Owner decision 2026-12-03: Hank's own account stays a test account for the relay and its gift auto-asks are never sent. Before this, the server only knew QA accounts by their e-mail or name, so his auto-ask rooms would have been counted in another person's gift comment (「目前有 N 位…」) and could have joined and won the draw.
+- `TEST_BUYER_USER_IDS` (comma-separated user ids, production: Hank's account) marks more test buyers. A test buyer's room is not counted in a gift's comment, does not join the round when it is delivered and is not drawn; the admin inquiry list reports `buyerTest: true` for it. Its room is still created and stays waiting, as before.
+- **Release gate**: `giftRound.integration.ts` (an account named in `TEST_BUYER_USER_IDS` is not counted and never joins the round) fails on Web 2.0.867 (it counts 3 instead of 2); `giftZone.test.ts` checks the id list.
+
 ### Gift email links open the product — Web 2.0.867
 
 - Owner report 2026-12-01: a link in a 贈物通知 email showed 「探索連結參數不正確」. The email used the catalogue's `detailPath`, an internal explore query (`/explore?view=source-leads&source=<id>&presentation=1&photos=2&approximate=1&unlocated=1`), which the legacy explore page refuses.

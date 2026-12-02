@@ -73,6 +73,7 @@ describe('贈物通知', () => {
 describe('新贈物自動代問 and gift rounds', () => {
   const { queueSentence } = require('../lib/sourcePublicComment');
   const { giftRoundText } = require('../lib/giftNotice');
+  const { testBuyer } = require('../lib/giftRound');
   it('asks a gift in Wishlist\'s own words, saying how many want it and how many by auto-ask, as it is', () => {
     const { publicCommentText } = require('../lib/sourcePublicComment');
     expect(queueSentence({ askers: 3, auto: 3 })).toBe('目前有 3 位 Wishlist 使用者透過自動代問想索取，若您願意贈送，我們會抽籤選出一位。');
@@ -103,5 +104,18 @@ describe('新贈物自動代問 and gift rounds', () => {
     expect(giftRoundText('書桌', { id: 'd', delivery: { giftLate: { at: 'x' } } })).toBe('「書桌」已有人排隊，贈送者已選好人，這次沒有幫你代問。');
     expect(giftRoundText('書桌', { id: 'b', delivery: { giftRound: { primary: 'a' } } })).toBe('「書桌」已有人排隊，已幫你加入抽籤；贈送者答應給之後會抽出一位。');
     expect(giftRoundText('書桌', { id: 'x', delivery: null })).toBeNull();
+  });
+  it('a test buyer is a QA account or one named in TEST_BUYER_USER_IDS (Hank 2026-12-03: his own account, never sent)', () => {
+    const saved = process.env.TEST_BUYER_USER_IDS;
+    try {
+      delete process.env.TEST_BUYER_USER_IDS;
+      expect(testBuyer({ id: 4001, email: 'someone@gmail.com', name: '一般' })).toBe(false);
+      expect(testBuyer({ id: 4002, email: 'qa@example.invalid', name: '一般' })).toBe(true);
+      process.env.TEST_BUYER_USER_IDS = ' 12, 4001 ';
+      expect(testBuyer({ id: 4001, email: 'someone@gmail.com', name: '一般' })).toBe(true);
+      expect(testBuyer({ id: 400, email: 'someone@gmail.com', name: '一般' })).toBe(false);
+      expect(testBuyer({ email: 'someone@gmail.com', name: '一般' })).toBe(false);
+      expect(testBuyer(null)).toBe(false);
+    } finally { if (saved === undefined) delete process.env.TEST_BUYER_USER_IDS; else process.env.TEST_BUYER_USER_IDS = saved; }
   });
 });

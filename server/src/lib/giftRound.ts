@@ -20,8 +20,11 @@ type Lead = { id: string; contentHash: string; canonicalUrl: string; evidence: u
 export const GIFT_AUTO_ASK = '想索取這件贈物（由 Wishlist 自動代問）';
 export type GiftQueue = { askers: number; auto: number };
 
-// A buyer account the relay schedule must not ask for on its own: our QA accounts (reserved test e-mail domains, QA or test names).
-export const testBuyer = (b: { email?: string | null; name?: string | null } | null | undefined) => !!b && (/@(?:[^@]+\.)?(?:invalid|test|example|localhost)$|@example\.(?:com|org|net)$/i.test(b.email ?? '') || /\bQA\b|測試|test/i.test(b.name ?? ''));
+// A buyer account the relay schedule must not ask for on its own: our QA accounts (reserved test e-mail domains, QA or test names),
+// and the accounts named in TEST_BUYER_USER_IDS (Hank's own account, 2026-12-03: kept as a test account, never sent). A test
+// buyer is not counted in a gift's comment and never joins its round or draw.
+const listedTestBuyer = (id: number | undefined) => id !== undefined && (process.env.TEST_BUYER_USER_IDS ?? '').split(',').some(v => v.trim() === String(id));
+export const testBuyer = (b: { id?: number; email?: string | null; name?: string | null } | null | undefined) => !!b && (listedTestBuyer(b.id) || /@(?:[^@]+\.)?(?:invalid|test|example|localhost)$|@example\.(?:com|org|net)$/i.test(b.email ?? '') || /\bQA\b|測試|test/i.test(b.name ?? ''));
 export function leadIsGift(lead: { evidence: unknown }) {
   try { return givenAway(sourcePrice(object(object(lead.evidence).publicFacts)).price); } catch { return false; }
 }
@@ -71,7 +74,7 @@ export async function giftPrepare(tx: Tx, room: Room & { leadId: string; lead: L
   const round = await giftRoundOf(tx, room.leadId);
   if (round?.drawn && !room.delivery) { await lateAfterDraw(tx, room, now); return { noSend: 'QUEUED_AFTER_DRAW' }; }
   if (round && fresh(room, room.lead)) { await joinRound(tx, room, round.primaryId, now); return { noSend: 'JOINED_ROUND' }; }
-  const others = await tx.sourceLeadInquiry.findMany({ where: { leadId: room.leadId, id: { not: room.id } }, include: { buyer: { select: { email: true, name: true } } }, orderBy: { createdAt: 'asc' } });
+  const others = await tx.sourceLeadInquiry.findMany({ where: { leadId: room.leadId, id: { not: room.id } }, include: { buyer: { select: { id: true, email: true, name: true } } }, orderBy: { createdAt: 'asc' } });
   if (others.some(o => o.state === 'TRANSFER_RESERVED' && (saved(o.delivery).reservation?.giftAskers ?? []).some((a: any) => a.roomId === room.id))) throw new LeadError('GIFT_ROUND_RESERVED');
   const waiting = others.filter(o => fresh(o, room.lead) && !testBuyer(o.buyer));
   for (const o of waiting) await tx.$executeRaw`SELECT id FROM "SourceLeadInquiry" WHERE id=${o.id} FOR UPDATE`;

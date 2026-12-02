@@ -121,6 +121,29 @@ run('gift rounds: auto-ask, one comment for everyone, the draw (isolated DB)', (
     expect(await prisma.sourceLeadInquiry.count({ where: { buyerUserId: users.eve.id } })).toBe(0);
   }, 60_000);
 
+  test('an account named in TEST_BUYER_USER_IDS is not counted in the comment and never joins the round (Hank 2026-12-03)', async () => {
+    const saved = process.env.TEST_BUYER_USER_IDS;
+    const key = randomUUID(); users.tess = { key, id: (await prisma.user.create({ data: { phoneNumber: 'synthetic-gift-tess-' + randomUUID(), password: 'unused', apiKey: key, name: '合成' } })).id };
+    await prisma.giftWatch.create({ data: { userId: users.tess.id, types: ['home'], autoAsk: true } });
+    try {
+      process.env.TEST_BUYER_USER_IDS = '0,' + users.tess.id;
+      const { lead, route } = await giftLead('來源線索：合成邊桌');
+      await rebuildCatalogRows([{ kind: 'source', refId: lead.id }]);
+      await processGiftArrivals(new Date(), async () => ({ success: true }));
+      const [amy, ben, tess] = await Promise.all(['amy', 'ben', 'tess'].map(async who => (await room(who, lead.id)).body));
+      expect([amy.state, ben.state, tess.state]).toEqual(['WAITING_ROUTE', 'WAITING_ROUTE', 'WAITING_ROUTE']);
+      expect((await post('/admin/' + lead.id + '/seller-route', route)).status).toBe(200);
+      const prepared = await post('/admin/inquiries/' + amy.id + '/prepare-transfer', { requestId: randomUUID() });
+      expect(prepared.body.platformMessage.text).toContain('目前有 2 位 Wishlist 使用者透過自動代問想索取');
+      expect((await post('/admin/inquiries/' + amy.id + '/delivery', receipt(prepared.body.reservation, lead))).body.state).toBe('DELIVERED');
+      expect((await room('tess', lead.id)).body).toMatchObject({ state: 'WAITING_ROUTE', delivered: false });
+      const v = prepared.body.reservation;
+      const replied = await post('/admin/inquiries/' + amy.id + '/seller-reply', { leadId: lead.id, sourceUrl: lead.canonicalUrl, routeHash: v.routeHash, reservationId: v.id, receiptRef: 'self:synthetic-reply', receivedAt: new Date().toISOString(), requestId: randomUUID(), text: '可以送', giftDecision: 'GIVE' });
+      expect(replied.body.giftDraw).toMatchObject({ entrants: 2 });
+      expect((await room('tess', lead.id)).body.events.filter((e: any) => e.action === 'SELLER_REPLY')).toHaveLength(0);
+    } finally { if (saved === undefined) delete process.env.TEST_BUYER_USER_IDS; else process.env.TEST_BUYER_USER_IDS = saved; }
+  }, 60_000);
+
   test('a single asker gets an ordinary question; agreeing to give is refused where there is no gift round', async () => {
     const { lead, route } = await giftLead('來源線索：合成二手檯燈', '原貼文標示 350 元');
     const plain = await ask('plain', lead.id, '請問還在嗎'); expect(await used('plain')).toBe(1); // a priced item still uses one

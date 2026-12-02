@@ -153,7 +153,7 @@ export function createSourceLeadAdmin(getCredential: () => unknown = () => proce
     router.get('/inquiries', async (req, res) => { try {
         if (Object.keys(req.query).some(k => !['cursor'].includes(k)) || (req.query.cursor && !isListingId(req.query.cursor)))
             throw new LeadError('INVALID_CURSOR');
-        const rows = await prisma.sourceLeadInquiry.findMany({ include:{lead:true,buyer:{select:{email:true,name:true}}}, orderBy: { id: 'asc' }, take: 26, ...(req.query.cursor ? { cursor: { id: String(req.query.cursor) }, skip: 1 } : {}) });
+        const rows = await prisma.sourceLeadInquiry.findMany({ include:{lead:true,buyer:{select:{id:true,email:true,name:true}}}, orderBy: { id: 'asc' }, take: 26, ...(req.query.cursor ? { cursor: { id: String(req.query.cursor) }, skip: 1 } : {}) });
         return res.json({ items: rows.slice(0, 25).map(({lead,buyer,...room})=>({...room,buyerTest:testBuyer(buyer),source:{id:lead.id,archiveItemId:lead.archiveItemId,canonicalUrl:lead.canonicalUrl,title:lead.title,contactRouting:contactRoutingDTO(lead),contentHash:lead.contentHash,sellerRoute:lead.sellerRoute}})), nextCursor: rows.length > 25 ? rows[24].id : null });
     }
     catch (e) {

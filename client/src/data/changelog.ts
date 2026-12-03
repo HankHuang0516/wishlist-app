@@ -12,6 +12,7 @@ export interface ChangelogEntry {
 }
 
 export const changelogData: ChangelogEntry[] = [
+ {version:'2.0.869',date:'2026-12-03',title:'已關注贈物就不再顯示介紹卡',type:'Fullstack',items:[{type:'Enhancement',content:'已關注贈物類型的人，進贈物專區不再看到「關注贈物通知」介紹卡，商品直接在最上面；面交安全提醒移到頁尾。'},{type:'Fix',content:'尊榮版的代問額度說明不再寫「每週一重置」。'}]},
  {version:'2.0.868',date:'2026-12-03',title:'贈物抽籤只算真正的使用者',type:'Backend',items:[{type:'Fix',content:'贈物自動代問的留言人數與抽籤不再算入我們自己的測試帳號，留言寫的人數就是真正想索取的使用者人數。'}]},
  {version:'2.0.867',date:'2026-12-01',title:'贈物通知信的商品連結',type:'Fullstack',items:[{type:'Fix',content:'贈物通知 Email 的商品連結改成直接開那件商品的頁面；之前寄出的信裡的舊連結也會自動轉到商品頁，不再顯示「探索連結參數不正確」。'}]},
  {version:'2.0.866',date:'2026-11-30',title:'Threads 的二手商品也能代問',type:'Fullstack',items:[{type:'New',content:'收錄 Threads 上公開的二手出售與贈送串文；這些商品也能用 Wishlist AI 代問：由我們的 Threads 帳號在原串文底下公開回覆，附上你寫的問題原文、不含你的帳號資料，賣家在同一串回覆後轉給你。'}]},

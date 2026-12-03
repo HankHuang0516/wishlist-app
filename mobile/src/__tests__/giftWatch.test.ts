@@ -1,7 +1,7 @@
 import {readFileSync} from 'node:fs';
 import {afterEach,describe,expect,it,vi} from 'vitest';
 import {ApiError,createApi} from '../api';
-import {GIFT_TYPES,giftProductKey,giftSaveFailure,giftWatchBody,giftWatchDelay,giftWatchInput,giftWatchSummary,parseGiftWatch,readGiftWatch,saveGiftWatch} from '../giftWatch';
+import {GIFT_TYPES,giftIntroVisible,giftProductKey,giftSaveFailure,giftWatchBody,giftWatchDelay,giftWatchInput,giftWatchSummary,parseGiftWatch,readGiftWatch,saveGiftWatch} from '../giftWatch';
 
 const id='12345678-1234-4234-8234-123456789abc';
 // The v2 answer (?v=2): gift asks are unlimited and never use 代問額度, so there is no per-day cap and no allowance.
@@ -75,5 +75,21 @@ describe('贈物通知 settings contract',()=>{
   // Gift asks are unlimited and use no 代問額度: no per-day choice and no remaining-quota note is left in the code or the card.
   for(const text of sections.slice(0,3))expect(text).not.toMatch(/askPerDay|askedToday|allowance|每天最多|代問額度已退回|本週還有/);
   expect(sections[2]).toContain('不限次數，也不用代問額度');
+ });
+});
+
+describe('贈物專區 intro card',()=>{
+ it('goes to visitors and to people who follow no gift kind, never to a follower or while the setting is being read',()=>{
+  expect(giftIntroVisible(null,null)).toBe(true);
+  expect(giftIntroVisible(42,false)).toBe(true);
+  expect(giftIntroVisible(42,true)).toBe(false);
+  expect(giftIntroVisible(42,null)).toBe(false);
+ });
+ it('discovery reads the setting again after 通知設定 closes and keeps the safety line in the 說明 sheet',()=>{
+  const discovery=readFileSync(new URL('../NativeDiscovery.tsx',import.meta.url),'utf8'),app=readFileSync(new URL('../../App.tsx',import.meta.url),'utf8');
+  expect(discovery).toMatch(/giftIntroVisible\(userId,giftFollowing\)/);
+  expect(discovery).toMatch(/\[api,userId,filters\.main,active,giftWatchEpoch\]/);
+  expect(discovery).toMatch(/sheet==='information'&&<>\{filters\.main===GIFT_ZONE&&<><Text style=\{s\.label\}>贈物面交/);
+  expect(app).toMatch(/onRequestClose=\{closeNotificationSettings\}[^\n]*onClose=\{closeNotificationSettings\}/);
  });
 });

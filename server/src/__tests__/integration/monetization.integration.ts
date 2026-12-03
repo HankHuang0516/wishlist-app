@@ -81,6 +81,18 @@ run('weekly inquiry and verified billing ledger',()=>{
   const room=await open();expect((await send(room,ask(room))).status).toBe(200);
   await lock(buyer,tx=>saveVerifiedPurchase(tx,buyer,token,{...verified('synthetic-premium','wishlist_premium_monthly'),active:false}));expect(await lock(buyer,tx=>verifiedPremium(tx,buyer))).toBe(false);
  });
+ test('a premium test account has 尊榮 without a purchase; nobody else does',async()=>{
+  const old=process.env.PREMIUM_TEST_USER_IDS;process.env.PREMIUM_TEST_USER_IDS=String(buyer);
+  try{
+   expect(await lock(buyer,tx=>verifiedPremium(tx,buyer))).toBe(true);
+   expect(await lock(other,tx=>verifiedPremium(tx,other))).toBe(false);
+   const benefits=await http.get('/api/payment/benefits').set('x-api-key',keys[0]);expect(benefits.status).toBe(200);expect(benefits.body.inquiry.premium).toBe(true);
+   expect((await http.get('/api/payment/benefits').set('x-api-key',keys[1])).body.inquiry.premium).toBe(false);
+   await prisma.user.update({where:{id:buyer},data:{inquiryWeekStart:inquiryWeek().startsAt,inquiryFreeUsed:3}});
+   const room=await open();expect((await send(room,ask(room))).status).toBe(200);
+   expect(await prisma.purchase.count({where:{userId:buyer}})).toBe(0);
+  }finally{if(old===undefined)delete process.env.PREMIUM_TEST_USER_IDS;else process.env.PREMIUM_TEST_USER_IDS=old;}
+ });
  test('10 permanent credits debit atomically, no eleventh, and refunds cannot be replayed',async()=>{
   const purchase=await lock(buyer,tx=>saveVerifiedPurchase(tx,buyer,token,verified('synthetic-credit-race','wishlist_marketing_10')));
   const jobs=Array.from({length:12},()=>randomUUID());const results=await Promise.allSettled(jobs.map(job=>lock(buyer,tx=>reserveMarketingCredit(tx,buyer,job))));

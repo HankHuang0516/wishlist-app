@@ -38,6 +38,9 @@ export function giftSaveFailure(error:unknown):{kind:'stop';message:string}|{kin
  if(error instanceof ApiError&&(error.status===401||error.status===403))return {kind:'stop',message:'請重新登入後再儲存'};
  return {kind:'again'};
 }
+/** The 贈物專區 intro card goes to a visitor and to someone who follows no gift kind (or whose setting could not be read). A
+ * follower is not shown it again (Hank 2026-12-03); while the setting is still being read it stays hidden, so it never flashes. */
+export const giftIntroVisible=(userId:number|null,following:boolean|null)=>userId===null||following===false;
 export function giftWatchSummary(w:Pick<GiftWatch,'types'|'autoAsk'>){return w.types.length?'已關注 '+w.types.map(giftTypeLabel).join('、')+(w.autoAsk?' · 自動代問':''):'已儲存：目前沒有關注任何贈物類型';}
 /** `source:<id>` | `listing:<id>` | `external:<id>` of a gift push, or null. */
 export function giftProductKey(value:unknown):{kind:'source'|'listing'|'external';id:string}|null{

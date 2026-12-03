@@ -233,3 +233,17 @@ it('keeps every shared filter bidirectionally between map and list and searches 
  params=new URLSearchParams(publicApi.mock.calls.at(-1)![0].split('?')[1]);
  expect(params.has('presentation')).toBe(false);expect(params.get('condition')).toBe('UNKNOWN');expect(params.get('sub')).toBe('monitors');expect(params.get('max')).toBe('1500');
 });
+const giftWatch=(types:string[])=>({types,email:false,emailAvailable:false,pushDevices:1,updatedAt:null,autoAsk:false});
+const withGiftWatch=(types:string[])=>api.mockImplementation(async(_token,path,options)=>path.startsWith('/discovery')?publicApi(path,options):path.startsWith('/notifications/gift-watch')?giftWatch(types):{lists:[],saved:[]});
+it('hides the 贈物專區 intro once gift kinds are followed and keeps its safety line in the footnote',async()=>{
+ withGiftWatch(['home']);render(view('/explore?main=gifts'));await screen.findByText('BenQ 合成螢幕');
+ expect(await screen.findByText(/贈物請在公開地點面交/)).toBeInTheDocument();
+ expect(screen.queryByText('免費贈送的好物都在這裡')).not.toBeInTheDocument();
+ expect(screen.queryByRole('button',{name:/關注贈物通知/})).not.toBeInTheDocument();
+});
+it('shows the 贈物專區 intro to someone who follows no gift kind',async()=>{
+ withGiftWatch([]);render(view('/explore?main=gifts'));await screen.findByText('BenQ 合成螢幕');
+ expect(await screen.findByText('免費贈送的好物都在這裡')).toBeInTheDocument();
+ expect(screen.getByRole('button',{name:/關注贈物通知/})).toBeInTheDocument();
+ expect(screen.queryByText(/贈物請在公開地點面交/)).not.toBeInTheDocument();
+});

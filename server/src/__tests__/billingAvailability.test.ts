@@ -1,9 +1,9 @@
-import { billingEnabled, billingEnvironment, billingPurchasesAvailable } from '../lib/billingCatalog';
+import { billingEnabled, billingEnvironment, billingPurchasesAvailable, premiumTestAccount } from '../lib/billingCatalog';
 
 const previous = { ...process.env };
 beforeEach(() => {
     process.env = { ...previous };
-    for (const name of Object.keys(process.env)) if (/^(BILLING_|APPLE_BILLING_|GOOGLE_BILLING_)/.test(name)) delete process.env[name];
+    for (const name of Object.keys(process.env)) if (/^(BILLING_|APPLE_BILLING_|GOOGLE_BILLING_|PREMIUM_TEST_)/.test(name)) delete process.env[name];
     Object.assign(process.env, {
         BILLING_RECEIPT_KEY: Buffer.alloc(32, 9).toString('base64'),
         APPLE_BILLING_ENABLED: '1', GOOGLE_BILLING_ENABLED: '1',
@@ -55,4 +55,13 @@ test('invalid receipt encryption or missing provider configuration still prevent
     expect(billingPurchasesAvailable('GOOGLE', 42)).toBe(false);
     process.env.BILLING_RECEIPT_KEY = Buffer.alloc(31).toString('base64');
     expect(billingPurchasesAvailable('APPLE', 42)).toBe(false);
+});
+
+test('premium test accounts are exactly the ids in PREMIUM_TEST_USER_IDS', () => {
+    expect(premiumTestAccount(4001)).toBe(false);
+    process.env.PREMIUM_TEST_USER_IDS = ' 4001, 4002 ';
+    expect(premiumTestAccount(4001)).toBe(true);
+    expect(premiumTestAccount(4002)).toBe(true);
+    expect(premiumTestAccount(400)).toBe(false);
+    expect(premiumTestAccount(40011)).toBe(false);
 });

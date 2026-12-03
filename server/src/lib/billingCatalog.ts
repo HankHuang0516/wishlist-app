@@ -13,6 +13,12 @@ export class BillingError extends Error {
 export function billingEnvironment(userId: number): BillingEnvironment {
     return (process.env.BILLING_SANDBOX_USER_IDS ?? '').split(',').some(id => id.trim() === String(userId)) ? 'Sandbox' : 'Production';
 }
+// Accounts named in PREMIUM_TEST_USER_IDS have 尊榮 without a store receipt (Hank 2026-12-03, his own test account). A Play
+// license tester's test subscription lapses after about 30 minutes, so a receipt can never keep a test account on 尊榮.
+// Only the 尊榮 benefits follow (unlimited 代問, 100 marketing uses a month); no permanent marketing credits are made.
+export function premiumTestAccount(userId: number) {
+    return (process.env.PREMIUM_TEST_USER_IDS ?? '').split(',').some(id => id.trim() === String(userId));
+}
 export function billingEnabled(provider: BillingProvider) {
     const receiptKey = process.env.BILLING_RECEIPT_KEY?.trim();
     if (!receiptKey || Buffer.from(receiptKey, 'base64').length !== 32) return false;

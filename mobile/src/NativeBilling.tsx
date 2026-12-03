@@ -15,7 +15,7 @@ export function NativeInquiryAllowance({api,revision=0}:{api:BillingApi;revision
     const quota=data?.api===api?data.value.inquiry:null;
     return <View style={{padding:12,borderRadius:12,backgroundColor:'#f3f4f6',gap:6}}>
         <Text>{quota?quota.premium?'尊榮版代問權益已啟用':`本週免費代問剩 ${quota.freeRemaining}／3 次`:'代問額度尚未確認'}</Text>
-        <Text style={{fontSize:12,color:'#555'}}>每週一台灣時間 00:00 重置，不累積。新一輪委託才計次；更正、讀取與同筆重試不重複計次。</Text>
+        {!quota?.premium&&<Text style={{fontSize:12,color:'#555'}}>每週一台灣時間 00:00 重置，不累積。新一輪委託才計次；更正、讀取與同筆重試不重複計次。</Text>}
         {!quota&&<Pressable accessibilityRole="button" style={control} onPress={()=>setRetry(n=>n+1)}><Text>重新核對額度</Text></Pressable>}
     </View>;
 }

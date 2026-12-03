@@ -25,7 +25,7 @@ export function BillingBalance({ benefits, credits }: { benefits: BillingBenefit
     <Text style={s.body}>{quota ? quota.premium ? '尊榮代問權益已啟用' : `本週免費代問剩 ${quota.freeRemaining}／3 次` : '權益尚未確認'}</Text>
     {quota && !quota.premium && <View accessible accessibilityRole="progressbar" accessibilityLabel="本週剩餘免費代問"
       accessibilityValue={{ min: 0, max: 3, now: quota.freeRemaining }} style={s.track}><View style={[s.progress, { width: `${quota.freeRemaining / 3 * 100}%` }]} /></View>}
-    <Text style={s.note}>每週一台灣時間 00:00 重置，不累積。</Text>
+    {quota?.premium ? <Text style={s.note}>代問不限次數，行銷小助手每月 100 次。</Text> : <Text style={s.note}>每週一台灣時間 00:00 重置，不累積。</Text>}
     <View style={s.separator} />
     <Text style={s.body}>永久行銷額度 {credits === null ? '尚未確認' : `${credits} 次`}</Text>
   </View>;

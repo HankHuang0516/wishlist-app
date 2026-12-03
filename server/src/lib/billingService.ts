@@ -1,6 +1,6 @@
 import { Prisma } from '@prisma/client';
 import prisma from './prisma';
-import { billingEnvironment, billingEnabled, billingProduct, BillingError, BillingProvider } from './billingCatalog';
+import { billingEnvironment, billingEnabled, billingProduct, BillingError, BillingProvider, premiumTestAccount } from './billingCatalog';
 import { accountBinding, purchaseReference, sealReceipt, openReceipt, verifyApple, verifyGoogle, finishGooglePurchase, VerifiedPurchase } from './storeVerification';
 
 export async function saveVerifiedPurchase(tx: Prisma.TransactionClient, userId: number, token: string, verified: VerifiedPurchase) {
@@ -23,6 +23,7 @@ export async function saveVerifiedPurchase(tx: Prisma.TransactionClient, userId:
 export async function verifiedPremium(tx: Prisma.TransactionClient, userId: number, now = new Date()) {
     // Legacy profile/capacity flags remain intact, but are not verified payment
     // evidence for the NEW inquiry and 100-use marketing subscription benefits.
+    if (premiumTestAccount(userId)) return true;
     const paid = await tx.purchase.findFirst({ where: { userId, productId: 'wishlist_premium_monthly',
         environment: billingEnvironment(userId), status: 'COMPLETED', expiresAt: { gt: now } }, orderBy: { expiresAt: 'desc' } });
     if (!paid) return false;

@@ -70,6 +70,13 @@ Verify that the chat summary and open dialog agree immediately after confirm/can
 - Installed apps before the next app release show the push as a system notice when the app is in the background; it carries `kind:'gift'`, which they do not route yet.
 - The account deletion inventory counts a gift follow under 通知偏好 (its keys are unchanged for released apps).
 
+### Followers no longer see the gift-zone intro; 尊榮 for test accounts — Web 2.0.869
+
+- Owner request 2026-12-03: someone who already follows gift kinds is not shown the 贈物專區 intro card (「免費贈送的好物都在這裡…關注贈物通知」) again. Web and App read `GET /api/notifications/gift-watch?v=2`; the card shows to visitors, to people who follow no kind and when the read fails, and stays hidden while the read is in flight. Its safety line moves to the web footnote / the App 說明 sheet. The setting is read again after the gift dialog (web) or 通知設定 (App) closes.
+- `PREMIUM_TEST_USER_IDS` (comma-separated user ids, production: the owner's test account) gives 尊榮 without a store receipt: a Play license tester's test subscription lapses after about 30 minutes, so a receipt can never keep a test account on 尊榮. Only `verifiedPremium` changes (unlimited 代問, 100 marketing uses a month); no purchase row or permanent credit is made.
+- 尊榮 quota cards (App 方案卡, App and web inquiry allowance) no longer show the free plan's Monday reset line.
+- **Release gate**: `ExploreDiscoveryPage.test.tsx` (a follower sees no intro and gets the footnote safety line) fails on Web 2.0.868; `monetization.integration.ts` (a listed account is 尊榮 with no purchase, another is not) and `billingAvailability.test.ts` (the id list) fail on 2.0.868; App `giftWatch.test.ts` and `billingBalance.test.tsx`.
+
 ### Test accounts stay out of gift rounds — Web 2.0.868
 
 - Owner decision 2026-12-03: Hank's own account stays a test account for the relay and its gift auto-asks are never sent. Before this, the server only knew QA accounts by their e-mail or name, so his auto-ask rooms would have been counted in another person's gift comment (「目前有 N 位…」) and could have joined and won the draw.

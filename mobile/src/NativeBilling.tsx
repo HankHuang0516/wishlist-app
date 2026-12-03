@@ -22,6 +22,7 @@ export function NativeInquiryAllowance({api,revision=0}:{api:BillingApi;revision
 export function NativeBilling({ api }: { api: BillingApi }) {
     const [data, setData] = useState<{ api: BillingApi; value: BillingBenefits; credits: number } | null>(null);
     const [retry, setRetry] = useState(0), [open, setOpen] = useState(false), [checkoutBusy, setCheckoutBusy] = useState(false), [loading, setLoading] = useState(true);
+    const checkoutBack = useRef<(() => void) | null>(null);
     useEffect(() => {
         let active = true; const controller = new AbortController(); setOpen(false); setLoading(true);
         void Promise.all([api<unknown>('/payment/benefits', { signal: controller.signal }),
@@ -40,13 +41,16 @@ export function NativeBilling({ api }: { api: BillingApi }) {
         <BillingButton label={loading ? '正在核對權益…' : current ? '查看方案與購買' : '重新核對權益'}
             loading={loading} disabled={loading} onPress={() => current ? setOpen(true) : setRetry(value => value + 1)} />
         {!loading && !current && <Text accessibilityRole="alert" style={s.note}>目前無法讀取權益；請重新核對，不會因此開始購買。</Text>}
-        {open && current && <SafeAreaModal visible animationType="slide" onRequestClose={() => { if (!checkoutBusy) setOpen(false); }}>
-            <StoreCheckout api={api} benefits={current.value} credits={current.credits} onBusyChange={setCheckoutBusy} onClose={() => { setOpen(false); setRetry(value => value + 1); }} />
+        {open && current && <SafeAreaModal visible animationType="slide" onRequestClose={() => { if (checkoutBack.current) checkoutBack.current(); else if (!checkoutBusy) setOpen(false); }}>
+            <StoreCheckout backRef={checkoutBack} api={api} benefits={current.value} credits={current.credits} onBusyChange={setCheckoutBusy} onClose={() => { setOpen(false); setRetry(value => value + 1); }} />
         </SafeAreaModal>}
     </View>;
 }
-function StoreCheckout({ api, benefits, credits, onClose, onBusyChange }: { api: BillingApi; benefits: BillingBenefits; credits: number; onClose: () => void; onBusyChange: (value: boolean) => void }) {
+// backRef: what Android back does here (the same as the header's back: a plan goes back to all plans first).
+function StoreCheckout({ api, benefits, credits, onClose, onBusyChange, backRef }: { api: BillingApi; benefits: BillingBenefits; credits: number; onClose: () => void; onBusyChange: (value: boolean) => void; backRef?: { current: (() => void) | null } }) {
     const [selected, setSelected] = useState<BillingPlan | null>(null), [pending, setPending] = useState<Purchase | null>(null);
+    const back = () => { if (selected) setSelected(null); else if (!busy) onClose(); else setMessage('正在確認購買狀態，請等候回覆。'); };
+    useEffect(() => { if (!backRef) return; backRef.current = back; return () => { backRef.current = null; }; });
     const [busy, setBusy] = useState(false), [loading, setLoading] = useState(false), [uncertain, setUncertain] = useState(false), [message, setMessage] = useState('');
     const active = useRef(true), locked = useRef(false), loadingRef = useRef(false), verifying = useRef(false), identity = useRef(api);
     const pendingRef = useRef<Purchase | null>(null), timer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -149,7 +153,7 @@ function StoreCheckout({ api, benefits, credits, onClose, onBusyChange }: { api:
         catch { setMessage('無法開啟政策頁，請稍後重試。'); }
     }
     return <View style={s.container}>
-        <BillingHeader title={selected?.name ?? '贊助與升級'} onBack={() => { if (selected) setSelected(null); else if (!busy) onClose(); else setMessage('正在確認購買狀態，請等候回覆。'); }} />
+        <BillingHeader title={selected?.name ?? '贊助與升級'} onBack={back} />
         {!!message && <Text accessibilityRole="alert" accessibilityLiveRegion="polite" style={[s.notice, { marginHorizontal: 16, marginBottom: 8, paddingVertical: 10 }]}>{message}</Text>}
         {benefits.environment === 'Sandbox' && <Text style={s.notice}>商店測試模式</Text>}
         {selected ? <BillingDetail plan={selected} product={[...iap.products, ...iap.subscriptions].find(product => product.id === selected.id)}

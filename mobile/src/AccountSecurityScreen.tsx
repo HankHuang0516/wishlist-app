@@ -7,11 +7,13 @@ import { Ionicons } from '@expo/vector-icons';
 import { performSecurityOperation, securityPayload, SecurityApi, SecurityOperation } from './accountSecurity';
 import type { AuthOperationGate } from './authOperation';
 import { iosColors, iosRadius, iosShadow, iosSpacing, iosType } from './iosTheme';
-export function AccountSecurityScreen({ api, onPublish, onManage, onLogout, onRevoked, onDelete, onNotifications, operationGate }: { api: SecurityApi; onPublish: () => void; onManage: () => void; onLogout: () => void; onRevoked: (message: string) => Promise<void>; onDelete: () => void; onNotifications?:()=>void; operationGate: AuthOperationGate }) {
+// reopenSecurity: back from 刪除帳號 returns to 帳號安全, where it was opened (返回是回到上一步).
+export function AccountSecurityScreen({ api, onPublish, onManage, onLogout, onRevoked, onDelete, onNotifications, operationGate, reopenSecurity, onSecurityReopened }: { api: SecurityApi; onPublish: () => void; onManage: () => void; onLogout: () => void; onRevoked: (message: string) => Promise<void>; onDelete: () => void; onNotifications?:()=>void; operationGate: AuthOperationGate ; reopenSecurity?: boolean; onSecurityReopened?: () => void}) {
   const [securityAction,setSecurityAction]=useState<'password'|'sessions'|null>(null);
   const [current, setCurrent] = useState(''), [replacement, setReplacement] = useState(''), [confirmation, setConfirmation] = useState('');
   const [busy, setBusy] = useState(false), [issue, setIssue] = useState('');
   const [securityOpen, setSecurityOpen] = useState(false);
+  useEffect(() => { if (reopenSecurity) { setSecurityOpen(true); onSecurityReopened?.(); } }, [reopenSecurity]);
   const active = useRef(true), running = useRef(false);
   useEffect(() => { active.current = true; return () => { active.current = false; }; }, []);
   async function submit(operation: SecurityOperation) {
@@ -42,7 +44,7 @@ export function AccountSecurityScreen({ api, onPublish, onManage, onLogout, onRe
     </View>
     {onNotifications&&<View style={styles.actionGroup}><Pressable accessibilityRole="button" style={styles.actionRow} onPress={onNotifications}><Ionicons name="notifications-outline" size={23} color={iosColors.label}/><Text style={styles.actionTitle}>通知設定</Text><Ionicons name="chevron-forward" size={19} color={iosColors.secondaryLabel}/></Pressable></View>}
     <Pressable accessibilityRole="button" accessibilityLabel="帳號安全" accessibilityHint="查看密碼、裝置登入與帳號刪除" style={styles.securityRow} onPress={() => {setSecurityAction(null);setSecurityOpen(true);}}><Ionicons name="shield-checkmark-outline" size={23} color={iosColors.label} /><Text style={styles.actionTitle}>帳號安全</Text><Ionicons name="chevron-forward" size={19} color={iosColors.secondaryLabel} /></Pressable>
-    {securityOpen&&<SafeAreaModal visible animationType="slide" contentStyle={styles.flex} onRequestClose={()=>{if(!busy){setSecurityOpen(false);setSecurityAction(null);setCurrent('');setReplacement('');setConfirmation('');}}}><KeyboardAvoidingView style={styles.flex} behavior={Platform.OS==='ios'?'padding':undefined}><ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={styles.securityContent}>
+    {securityOpen&&<SafeAreaModal visible animationType="slide" contentStyle={styles.flex} onRequestClose={()=>{if(busy)return;if(securityAction){setSecurityAction(null);setCurrent('');setReplacement('');setConfirmation('');return;}setSecurityOpen(false);setCurrent('');setReplacement('');setConfirmation('');}}><KeyboardAvoidingView style={styles.flex} behavior={Platform.OS==='ios'?'padding':undefined}><ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={styles.securityContent}>
     {securityAction ? <>
     <Pressable accessibilityRole="button" disabled={busy} style={styles.securityRow} onPress={()=>{setSecurityAction(null);setCurrent('');setReplacement('');setConfirmation('');}}><Text style={styles.actionTitle}>返回帳號安全</Text></Pressable><Text style={styles.title}>{securityAction==='password'?'更改密碼':'登入與裝置安全'}</Text>
     <Text style={styles.note}>請輸入目前密碼以確認。密碼不會儲存在裝置，也不會自動重送。</Text>

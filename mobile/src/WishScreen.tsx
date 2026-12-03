@@ -17,6 +17,7 @@ import { pendingRequestKey, privatePendingStore } from './nativePendingStore';
 import { PendingStoreError } from './pendingStore';
 import { WISH_CURRENCIES, ManagedList, ManagedWish, parseManagedList, parseManagedWish, parseManagementPage, parseWishJournal, WishDraft, WishManagementError, wishDraftBody } from './wishManagement';
 import { iosColors, iosRadius, iosShadow, iosSpacing, iosType, minimumTapSize } from './iosTheme';
+import { useBackLayer } from './backLayers';
 type Editor = { kind: 'LIST'; list?: ManagedList } | { kind: 'ITEM'; wish?: ManagedWish };
 type WishPhoto = { key: string; uri: string; record?: PhotoRecord; failed?: boolean };
 const root = '/native-wishes';
@@ -35,6 +36,8 @@ export function WishScreen({ api, apiUrl, userId, onExplore }: { api: ReturnType
   const [menuWishId,setMenuWishId]=useState<number|null>(null),[editorMode,setEditorMode]=useState<'PHOTO'|'MANUAL'>('PHOTO'),[currencyOpen,setCurrencyOpen]=useState(false);
   const [lists, setLists] = useState<ManagedList[]>([]), [listCursor, setListCursor] = useState<number | null>(null);
   const [selected, setSelected] = useState<ManagedList | null>(null), [wishes, setWishes] = useState<ManagedWish[]>([]), [wishCursor, setWishCursor] = useState<number | null>(null);
+  // Android back inside a list goes back to all lists, like 返回清單 (返回是回到上一步); not while a change is being saved.
+  const backToLists = () => { if (busy) return; selectedId.current = null; setSelected(null); setWishes([]); };
   const [busy, setBusy] = useState(false), [error, setError] = useState(''), [ready, setReady] = useState(false), [pending, setPending] = useState<string | null>(null);
   const [editor, setEditor] = useState<Editor | null>(null), [draft, setDraft] = useState<WishDraft>(emptyWish);
   const [photo, setPhoto] = useState<WishPhoto | null>(null);
@@ -42,6 +45,7 @@ export function WishScreen({ api, apiUrl, userId, onExplore }: { api: ReturnType
   const [title, setTitle] = useState(''), [description, setDescription] = useState(''), [isPublic, setPublic] = useState(false);
   const active = useRef(true), locked = useRef(false), journalKey = useRef<string | null>(null);
   const selectedId = useRef<number | null>(null);
+  useBackLayer(!!selected, backToLists);
   const editorScroll = useRef<ScrollView>(null);
   const begin = () => { if (!active.current || locked.current) return false; locked.current = true; setBusy(true); setError(''); return true; };
   const end = () => { locked.current = false; if (active.current) setBusy(false); };

@@ -40,7 +40,10 @@ export function GuestExploreScreen({ apiUrl, active, onSignIn }: { apiUrl: strin
       if (alive.current && generation.current === seq) setStorefront(value);
     } catch { if (alive.current && generation.current === seq) setIssue('公開賣場暫時無法讀取，請稍後重試。'); }
   }
-  function closeDetail() { generation.current++; setStorefront(null); setDetail(null); setIssue(''); }
+  // 返回是回到上一步 (Hank 2026-12-03): back from a 賣場 goes to its product; a product opened from a 賣場 goes back to that 賣場.
+  const trail = useRef<{ detail: PublicListing | DiscoveryProduct; storefront: Storefront }[]>([]);
+  function closeDetail() { generation.current++; const previous = trail.current.pop(); if (previous) { setDetail(previous.detail); setStorefront(previous.storefront); setIssue(''); return; } setStorefront(null); setDetail(null); setIssue(''); }
+  function back() { if (storefront) { generation.current++; setStorefront(null); setIssue(''); } else closeDetail(); }
   return <NativeProductWishProvider api={api} apiUrl={apiUrl} userId={null} onRequireLogin={signIn}><PublicProductInterestProvider read={api} onRequireLogin={signIn}>
     <View style={s.page}>
       <View style={s.header}><View style={{ flex: 1 }}><Text style={s.title}>探索</Text><Text style={s.note}>訪客瀏覽 · 不需要建立帳號</Text></View>
@@ -48,10 +51,10 @@ export function GuestExploreScreen({ apiUrl, active, onSignIn }: { apiUrl: strin
       <NativeDiscovery hideIdentityHeader api={api} apiUrl={apiUrl} userId={null} onRequireLogin={signIn} active={active} onMap={() => {}} onOpen={open} onReports={signIn} />
       <Text style={s.footerNote}>公開商品可直接瀏覽；收藏、聯絡賣家與檢舉時才需要登入。</Text>
     </View>
-    <SafeAreaModal visible={active && !!detail} animationType="slide" onRequestClose={closeDetail}>
+    <SafeAreaModal visible={active && !!detail} animationType="slide" onRequestClose={back}>
       {storefront ? <View style={s.page}><View style={s.header}><Pressable accessibilityRole="button" accessibilityLabel="返回商品詳情" onPress={() => setStorefront(null)} style={s.back}><Ionicons name="chevron-back" size={24} color={c.tint} /></Pressable><Text style={s.title}>{storefront.seller.name || '賣場'}</Text></View>
         <ScrollView contentContainerStyle={s.content}><Text style={s.note}>加入日期：{new Date(storefront.seller.joinedAt).toLocaleDateString('zh-TW')}</Text><Text style={s.note}>電子郵件：{storefront.seller.emailVerified ? '已驗證' : '尚未驗證'}。不代表身分認證或交易保證。</Text>
-          {storefront.items.map(item => <Pressable key={item.id} accessibilityRole="button" style={s.card} onPress={() => { setStorefront(null); setDetail(item); }}><Text style={s.heading}>{item.title}</Text><Text style={s.price}>NT${item.price.toLocaleString('zh-TW')}</Text></Pressable>)}
+          {storefront.items.map(item => <Pressable key={item.id} accessibilityRole="button" style={s.card} onPress={() => { if (detail) trail.current = [...trail.current, { detail, storefront }]; setStorefront(null); setDetail(item); }}><Text style={s.heading}>{item.title}</Text><Text style={s.price}>NT${item.price.toLocaleString('zh-TW')}</Text></Pressable>)}
           {!storefront.items.length && <Text style={s.note}>目前沒有販售中的商品。</Text>}
           {storefront.nextCursor && <Pressable accessibilityRole="button" style={s.signIn} onPress={() => { const id = storefront.seller.id; const seq = ++generation.current; void api('/users/' + id + '/storefront?cursor=' + encodeURIComponent(storefront.nextCursor!)).then(raw => parseStorefront(raw, id, apiUrl, __DEV__)).then(next => { if (alive.current && seq === generation.current) setStorefront(prior => prior ? { ...next, items: [...new Map([...prior.items, ...next.items].map(item => [item.id, item])).values()] } : next); }).catch(() => { if (alive.current && seq === generation.current) setIssue('更多商品暫時無法讀取，請重試。'); }); }}><Text style={s.link}>載入更多商品</Text></Pressable>}
           {!!issue && <Text accessibilityRole="alert" style={s.note}>{issue}</Text>}

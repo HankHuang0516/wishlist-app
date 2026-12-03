@@ -11,7 +11,7 @@ vi.mock('../GuestExploreScreen', () => ({ GuestExploreScreen: ({ active, onSignI
   return active ? <div><span>{opened ? 'Public detail' : 'Public listings'}</span><button onClick={() => setOpened(true)}>Read public product</button><button onClick={onSignIn}>登入或建立帳號</button></div> : null;
 } }));
 vi.mock('react-native', () => ({
-  Platform: { OS: 'ios' }, Linking: { openURL: vi.fn() }, StyleSheet: { create: (value: unknown) => value },
+  Platform: { OS: 'ios' }, Linking: { openURL: vi.fn() }, StyleSheet: { create: (value: unknown) => value }, BackHandler: { addEventListener: () => ({ remove() {} }) },
   View: ({ children, style }: any) => <div hidden={style?.display === 'none'}>{children}</div>,
   KeyboardAvoidingView: ({ children }: any) => <div>{children}</div>,
   ScrollView: React.forwardRef(({ children }: any, ref) => { React.useImperativeHandle(ref, () => ({ scrollTo: () => {} })); return <div>{children}</div>; }),

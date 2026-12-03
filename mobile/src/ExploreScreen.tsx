@@ -30,7 +30,7 @@ import { externalPhotoPresentation, type ExternalPhotoLoadState } from './extern
 import { libertyZhHantStyle } from './libertyZhHantStyle';
 
 const MAX_LOADED = 500;
-type Props = { api: ReturnType<typeof createApi>; apiUrl: string; userId: number; onOpenChat: (id: string) => void; onOpenSourceChat:(context:SourceChatContext)=>void; wishItemId?: number; onClearWish?: () => void; initialSourceId?:string|null;onInitialSourceHandled?:()=>void;initialListing?: PublicListing | null; onInitialListingHandled?: () => void; initialProduct?: DiscoveryProduct | null; onInitialProductHandled?: () => void; initialGiftType?: string | null; onInitialGiftTypeHandled?: () => void; onGiftWatch?: () => void ; giftWatchEpoch?: number };
+type Props = { api: ReturnType<typeof createApi>; apiUrl: string; userId: number; onOpenChat: (id: string, restore?: () => void) => void; onOpenSourceChat:(context:SourceChatContext,restore?:()=>void)=>void; returnLabel?: string; onReturn?: () => void; wishItemId?: number; onClearWish?: () => void; initialSourceId?:string|null;onInitialSourceHandled?:()=>void;initialListing?: PublicListing | null; onInitialListingHandled?: () => void; initialProduct?: DiscoveryProduct | null; onInitialProductHandled?: () => void; initialGiftType?: string | null; onInitialGiftTypeHandled?: () => void; onGiftWatch?: () => void ; giftWatchEpoch?: number };
 
 function ExternalDetailPhoto({ imageUrl, thumbnailUrl }: { imageUrl: string; thumbnailUrl: string }) {
   const {width}=useWindowDimensions();
@@ -52,11 +52,16 @@ function ExternalDetailPhoto({ imageUrl, thumbnailUrl }: { imageUrl: string; thu
   </View>;
 }
 
-export function ExploreScreen({ api, apiUrl, userId, onOpenChat, onOpenSourceChat, wishItemId, onClearWish, initialSourceId,onInitialSourceHandled, initialListing, onInitialListingHandled, initialProduct, onInitialProductHandled, initialGiftType, onInitialGiftTypeHandled, onGiftWatch , giftWatchEpoch }: Props) {
+export function ExploreScreen({ api, apiUrl, userId, onOpenChat, onOpenSourceChat, wishItemId, onClearWish, initialSourceId,onInitialSourceHandled, initialListing, onInitialListingHandled, initialProduct, onInitialProductHandled, initialGiftType, onInitialGiftTypeHandled, onGiftWatch , giftWatchEpoch, returnLabel, onReturn }: Props) {
   const [mapMode,setMapMode]=useState(false),[mapFilterNotice,setMapFilterNotice]=useState('');
   function enterMap(value:DiscoveryFilters){const shared={...emptySearchFilters,q:value.q,minPrice:value.min,maxPrice:value.max,condition:value.condition==='NEW'||value.condition==='USED'?value.condition as 'NEW'|'USED':'' as const};setFilters(shared);setApplied(shared);setRadiusApplied('');setRadiusInput('');setListMode(false);setClusterPreview(null);setMapFilterNotice(value.main||value.sub||value.county||value.source!=='all'||value.condition==='UNKNOWN'||value.feed==='cp'||value.feed==='for-you'&&!wishItemId?'地圖已套用搜尋文字、價格與可驗證的新舊條件。列表的分類、地區、來源與推薦條件仍保留在商品列表。':'');setMapMode(true);}
   const [sellerId,setSellerId]=useState<number|null>(null);
-  const pendingChatRoute=useRef<string|null>(null);
+  const pendingChatRoute=useRef<{id:string;restore:()=>void}|null>(null);
+  // 返回是回到上一步 (Hank 2026-12-03). A product opened from a 賣場 goes back to that 賣場, a report back to its product, and back
+  // from a chat started here reopens the product (and 賣場) it was started from. A product another tab opened here (returnOnClose)
+  // goes back to that tab when it closes.
+  const detailTrail=useRef<{detail:PublicListing|null;sellerId:number|null}[]>([]),reportFrom=useRef<PublicListing|null>(null),returnOnClose=useRef(false);
+  function finishExternal(){if(!returnOnClose.current)return;returnOnClose.current=false;onReturn?.();}
   const [leavingForChat,setLeavingForChat]=useState(false);
   const insets = useSafeAreaInsets();
   const { fontScale, width } = useWindowDimensions();
@@ -95,11 +100,16 @@ export function ExploreScreen({ api, apiUrl, userId, onOpenChat, onOpenSourceCha
   const sequence = useRef(0); const loading = useRef(false); const mounted = useRef(true);
   const externalSequence = useRef(0), externalLoading = useRef(false);
   const detailSequence = useRef(0);
-  function closeReport() { if (reportBusy.current) return; setReporting(false); setReportTarget(null); }
-  function openReport(target: PublicListing | null) { detailSequence.current++; setReportTarget(target); setDetail(null); setReporting(true); }
+  function closeReport() { if (reportBusy.current) return; const from = reportFrom.current; reportFrom.current = null; setReporting(false); setReportTarget(null); if (from) setDetail(from); else if (Platform.OS !== 'ios') finishExternal(); }
+  function openReport(target: PublicListing | null) { detailSequence.current++; reportFrom.current = detail; setReportTarget(target); setDetail(null); setReporting(true); }
+  function closeDetail() {
+    detailSequence.current++; const previous = detailTrail.current.pop();
+    if (previous) { setDetail(previous.detail); setSellerId(previous.sellerId); return; }
+    setDetail(null); if (Platform.OS !== 'ios') finishExternal();
+  }
   const camera = useRef<CameraRef>(null); const source = useRef<GeoJSONSourceRef>(null);
   const externalSource = useRef<GeoJSONSourceRef>(null);
-  const leads = useSourceLeads({api,apiUrl,userId,bounds,onOpenSourceChat,initialSourceId,onInitialSourceHandled,q:applied.q,hidden:!mapMode || !!wishItemId || !!applied.brand || !!applied.category || !!applied.delivery || !!applied.condition || !!applied.minPrice || !!applied.maxPrice});
+  const leads = useSourceLeads({api,apiUrl,userId,bounds,onOpenSourceChat,initialSourceId,onInitialSourceHandled,onDetailClosed:finishExternal,q:applied.q,hidden:!mapMode || !!wishItemId || !!applied.brand || !!applied.category || !!applied.delivery || !!applied.condition || !!applied.minPrice || !!applied.maxPrice});
   const path = useMemo(() => mapMode && bounds ? wishItemId ? wishMatchPath(wishItemId, applied, bounds, radiusApplied, true) : listingSearchPath(applied, bounds) : null, [applied, bounds, wishItemId, radiusApplied, mapMode]);
   const externalPath = useMemo(() => mapMode && bounds ? wishItemId ? externalWishSearchPath(wishItemId, applied, bounds, radiusApplied) :
     externalSearchPath(applied, bounds) : null, [applied, bounds, wishItemId, radiusApplied, mapMode]);
@@ -312,8 +322,8 @@ export function ExploreScreen({ api, apiUrl, userId, onOpenChat, onOpenSourceCha
   useEffect(()=>{if(!initialListing)return;void openDetail(initialListing).then(handled=>{if(handled){focusTarget.current=null;onInitialListingHandled?.();}});},[initialListing,api,apiUrl]);
   // A product chosen on the home tab opens here with its full details; one that changed meanwhile says so.
   const [openNotice,setOpenNotice]=useState('');
-  useEffect(()=>{if(!initialProduct)return;let gone=false;
-    void openDiscovery(initialProduct).catch(()=>{if(!gone&&mounted.current)setOpenNotice(initialProduct.mainId===GIFT_ZONE?'這件贈物可能已經送出或停止公開，可以看看同類型的其他贈物。':'這件商品可能已變更或停止公開；回首頁按「重新比對」即可更新。');}).finally(()=>{if(!gone)onInitialProductHandled?.();});
+  useEffect(()=>{if(!initialProduct)return;let gone=false;returnOnClose.current=!!onReturn;
+    void openDiscovery(initialProduct).catch(()=>{returnOnClose.current=false;if(!gone&&mounted.current)setOpenNotice(initialProduct.mainId===GIFT_ZONE?'這件贈物可能已經送出或停止公開，可以看看同類型的其他贈物。':'這件商品可能已變更或停止公開；回首頁按「重新比對」即可更新。');}).finally(()=>{if(!gone)onInitialProductHandled?.();});
     return()=>{gone=true;};},[initialProduct]);
   async function openDiscovery(product:DiscoveryProduct){
     setOpenNotice('');
@@ -323,13 +333,15 @@ export function ExploreScreen({ api, apiUrl, userId, onOpenChat, onOpenSourceCha
     else{const fresh=parseExternalListing(await api<unknown>('/external-listings/'+product.id));if(fresh.id!==product.id)throw new Error('來源識別不符');if(mounted.current&&request===detailSequence.current)setExternalDetail(fresh);}
   }
   function openChatAfterDismiss(id:string){
+    const back={detail,sellerId,trail:[...detailTrail.current]};
+    const restore=()=>{if(!mounted.current)return;detailTrail.current=back.trail;setDetail(back.detail);setSellerId(back.sellerId);};
     setSellerId(null);setDetail(null);
-    if(Platform.OS==='ios'){pendingChatRoute.current=id;setLeavingForChat(true);}
-    else onOpenChat(id);
+    if(Platform.OS==='ios'){pendingChatRoute.current={id,restore};setLeavingForChat(true);}
+    else onOpenChat(id,restore);
   }
   function finishChatRoute(){
-    const id=pendingChatRoute.current;pendingChatRoute.current=null;setLeavingForChat(false);
-    if(id&&mounted.current)onOpenChat(id);
+    const route=pendingChatRoute.current;pendingChatRoute.current=null;setLeavingForChat(false);
+    if(route){if(mounted.current)onOpenChat(route.id,route.restore);}else finishExternal();
   }
   async function contactSeller(item: PublicListing) {
     const request=++detailSequence.current;
@@ -383,7 +395,7 @@ export function ExploreScreen({ api, apiUrl, userId, onOpenChat, onOpenSourceCha
   const options = <K extends 'condition' | 'delivery' | 'category'>(key: K, values: readonly (readonly [SearchFilters[K], string])[]) => <View style={s.wrap}>{values.map(([value, label]) => <Pressable key={value} accessibilityRole="radio" accessibilityState={{ selected: filters[key] === value }} style={[s.chip, filters[key] === value && s.activeChip]} onPress={() => setFilters(old => ({ ...old, [key]: value }))}><Text style={s.text}>{label}</Text></Pressable>)}</View>;
 
   return <NativeProductWishProvider key={apiUrl+':'+userId} api={api} apiUrl={apiUrl} userId={userId}><View style={s.screen} pointerEvents={leavingForChat?'none':'auto'} accessibilityState={{busy:leavingForChat}}>
-    <View style={[s.flex,mapMode&&{display:'none'}]}>{!!openNotice&&<Text accessibilityRole="alert" style={[s.error,s.openNotice]}>{openNotice}</Text>}<NativeDiscovery api={api} apiUrl={apiUrl} userId={userId} active={!mapMode} wishItemId={wishItemId} onClearWish={onClearWish} onMap={enterMap} onOpen={openDiscovery} onReports={()=>openReport(null)} giftType={initialGiftType} onGiftTypeHandled={onInitialGiftTypeHandled} onGiftWatch={onGiftWatch} giftWatchEpoch={giftWatchEpoch}/></View>
+    <View style={[s.flex,mapMode&&{display:'none'}]}>{!!openNotice&&<Text accessibilityRole="alert" style={[s.error,s.openNotice]}>{openNotice}</Text>}<NativeDiscovery api={api} apiUrl={apiUrl} userId={userId} active={!mapMode} wishItemId={wishItemId} onClearWish={onClearWish} onMap={enterMap} onOpen={openDiscovery} onReports={()=>openReport(null)} giftType={initialGiftType} onGiftTypeHandled={onInitialGiftTypeHandled} onGiftWatch={onGiftWatch} giftWatchEpoch={giftWatchEpoch} returnLabel={returnLabel} onReturn={onReturn}/></View>
     {mapMode&&<>
     <View style={s.nativeMapHeader}><View><Text style={s.nativeBrand}>Wishlist.ai</Text><Text style={s.small}>願望市集</Text></View><Text accessibilityRole="header" style={s.heading}>探索</Text>
       <View style={s.nativeMapSearch}><TextInput accessibilityLabel="地圖搜尋商品名稱與說明" placeholderTextColor={iosColors.secondaryLabel} placeholder="想找什麼好物？" value={filters.q} onChangeText={q=>setFilters(old=>({...old,q}))} returnKeyType="search" onSubmitEditing={apply} style={s.searchInput}/><Pressable accessibilityRole="button" accessibilityLabel="搜尋地圖商品" style={s.chip} onPress={apply}><Ionicons name="search-outline" size={22} color={iosColors.tint}/></Pressable></View>
@@ -458,15 +470,15 @@ export function ExploreScreen({ api, apiUrl, userId, onOpenChat, onOpenSourceCha
       {!!error && <Text accessibilityRole="alert" style={s.error}>{error}</Text>}
       <Pressable accessibilityRole="button" style={s.button} onPress={apply}><Text style={s.white}>套用條件</Text></Pressable><Pressable accessibilityRole="button" style={s.chip} onPress={() => { setFilters({ ...emptySearchFilters }); setRadiusInput(''); }}><Text style={s.text}>清除條件</Text></Pressable><Pressable accessibilityRole="button" style={s.chip} onPress={() => setFiltering(false)}><Text style={s.text}>返回探索</Text></Pressable>
     </ScrollView></View></Modal>
-    <Modal visible={!!detail || reporting || sellerId!==null} onDismiss={finishChatRoute} animationType="slide" onRequestClose={() => { if(sellerId!==null)setSellerId(null);else if (reporting) closeReport(); else { detailSequence.current++; setDetail(null); } }}>
-      {sellerId!==null ? <View style={[s.screen,{paddingTop:insets.top,paddingBottom:insets.bottom}]}><SellerStorefront key={sellerId} api={api} apiUrl={apiUrl} userId={userId} sellerId={sellerId} onClose={()=>setSellerId(null)} onOpenChat={openChatAfterDismiss} onOpenListing={item=>{setSellerId(null);setDetail(item);}}/></View> : reporting ? <ListingReportSheet api={api} apiUrl={apiUrl} userId={userId} listing={reportTarget} onClose={closeReport} onBusyChange={value => { reportBusy.current = value; }} /> : <View style={[s.screen, { paddingTop: insets.top, paddingBottom: insets.bottom }]}>
+    <Modal visible={!!detail || reporting || sellerId!==null} onDismiss={finishChatRoute} animationType="slide" onRequestClose={() => { if(sellerId!==null)setSellerId(null);else if (reporting) closeReport(); else closeDetail(); }}>
+      {sellerId!==null ? <View style={[s.screen,{paddingTop:insets.top,paddingBottom:insets.bottom}]}><SellerStorefront key={sellerId} api={api} apiUrl={apiUrl} userId={userId} sellerId={sellerId} onClose={()=>setSellerId(null)} onOpenChat={openChatAfterDismiss} onOpenListing={item=>{detailTrail.current=[...detailTrail.current,{detail,sellerId}];setSellerId(null);setDetail(item);}}/></View> : reporting ? <ListingReportSheet api={api} apiUrl={apiUrl} userId={userId} listing={reportTarget} onClose={closeReport} onBusyChange={value => { reportBusy.current = value; }} /> : <View style={[s.screen, { paddingTop: insets.top, paddingBottom: insets.bottom }]}>
         {detail && <ListingDetailContent api={api} apiUrl={apiUrl} key={detail.id} listing={detail} userId={userId} error={error} reasons={matchReasons[detail.id]??[]}
-          onBack={()=>{detailSequence.current++;setDetail(null);}} onStorefront={()=>setSellerId(detail.owner.id)}
+          onBack={closeDetail} onStorefront={()=>setSellerId(detail.owner.id)}
           onReport={()=>openReport(detail)} onContact={()=>contactSeller(detail)}/>}
       </View>}
     </Modal>
-    <Modal visible={!!externalDetail} animationType="slide" onRequestClose={() => { detailSequence.current++; setExternalDetail(null); }}>
-      <View style={[s.screen,{paddingTop:insets.top,paddingBottom:insets.bottom}]}>{externalDetail&&<ExternalListingDetailContent api={api} apiUrl={apiUrl} key={externalDetail.id} detail={externalDetail} opening={externalOpening} error={externalError} photo={<ExternalDetailPhoto imageUrl={externalDetail.imageUrl} thumbnailUrl={externalDetail.thumbnailUrl}/>} onBack={()=>{detailSequence.current++;setExternalDetail(null);}} onOriginal={()=>void openExternalSource(externalDetail)}/>}</View>
+    <Modal visible={!!externalDetail} onDismiss={finishExternal} animationType="slide" onRequestClose={() => { detailSequence.current++; setExternalDetail(null); if (Platform.OS !== 'ios') finishExternal(); }}>
+      <View style={[s.screen,{paddingTop:insets.top,paddingBottom:insets.bottom}]}>{externalDetail&&<ExternalListingDetailContent api={api} apiUrl={apiUrl} key={externalDetail.id} detail={externalDetail} opening={externalOpening} error={externalError} photo={<ExternalDetailPhoto imageUrl={externalDetail.imageUrl} thumbnailUrl={externalDetail.thumbnailUrl}/>} onBack={()=>{detailSequence.current++;setExternalDetail(null);if(Platform.OS!=='ios')finishExternal();}} onOriginal={()=>void openExternalSource(externalDetail)}/>}</View>
     </Modal>
 
   </View></NativeProductWishProvider>;

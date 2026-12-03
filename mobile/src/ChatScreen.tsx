@@ -17,8 +17,11 @@ import { PendingStoreError } from './pendingStore';
 import { MeetupSheet } from './MeetupSheet';
 import { MeetupRecord, parseMeetup } from './meetupData';
 import { PrivateListingPhoto } from './PrivateListingPhoto';
+import type { PublicListing } from './listingSearch';
 import { iosColors, iosRadius, iosShadow, iosSpacing, iosType, minimumTapSize } from './iosTheme';
-type Props = { api: ReturnType<typeof createApi>; apiUrl: string; token: string; userId: number; activeSourceChat?:SourceChatContext|null;onSourceChatChange?:(context:SourceChatContext|null)=>void; activeRoom: string | null; onRoomChange: (id: string | null) => void };
+// The rooms themselves are drawn by App over whatever screen opened them (ChatRoom, SourceChatModal); the inbox only lists them
+// and reads them again when one closes. `visible`: 社交 is the tab on screen (it stays mounted while hidden; no polling then).
+type Props = { api: ReturnType<typeof createApi>; apiUrl: string; token: string; userId: number; visible?: boolean; activeSourceChat?:SourceChatContext|null;onSourceChatChange?:(context:SourceChatContext|null)=>void; activeRoom: string | null; onRoomChange: (id: string | null) => void };
 const listingPrice = (room: ChatRoomRecord) => room.listing.price === null ? '售價未提供' : `NT$${room.listing.price.toLocaleString('zh-TW')}`;
 function ChatListingPhoto({ room, apiUrl, token }: { room: ChatRoomRecord; apiUrl: string; token: string }) {
   return <View style={s.photoShell}>{room.listingAvailable && room.listing.thumbnailUrl && token
@@ -26,7 +29,7 @@ function ChatListingPhoto({ room, apiUrl, token }: { room: ChatRoomRecord; apiUr
     : <Ionicons name="image-outline" size={25} color={iosColors.tertiaryLabel} />}</View>;
 }
 
-export function ChatInbox({ api, apiUrl, token, userId, activeRoom, onRoomChange, activeSourceChat, onSourceChatChange }: Props) {
+export function ChatInbox({ api, apiUrl, token, userId, visible = true, activeRoom, onRoomChange, activeSourceChat, onSourceChatChange }: Props) {
   const [sourceThreads,setSourceThreads]=useState<SourceInquiryThread[]>([]),[sourceError,setSourceError]=useState(''),[sourceCursor,setSourceCursor]=useState<string|null>(null);
   const [rooms, setRooms] = useState<ChatRoomRecord[]>([]); const [cursor, setCursor] = useState<string | null>(null); const [busy, setBusy] = useState(false); const [error, setError] = useState('');
   const sequence = useRef(0); const alive = useRef(true); const loading = useRef(false);
@@ -47,18 +50,35 @@ export function ChatInbox({ api, apiUrl, token, userId, activeRoom, onRoomChange
     }catch{if(alive.current)setSourceError('Wishlist AI 代問收件暫時無法讀取，請重試。');}
   }
   useEffect(()=>{void loadSources();},[api,userId,activeSourceChat]);
-  useEffect(() => { alive.current = true; void load(); const timer = setInterval(() => { if (AppState.currentState === 'active' && !activeRoom) void load(); }, 30_000); return () => { alive.current = false; sequence.current++; loading.current = false; clearInterval(timer); }; }, [api, userId, activeRoom]);
+  useEffect(() => { alive.current = true; void load(); const timer = setInterval(() => { if (AppState.currentState === 'active' && !activeRoom && visibleRef.current) void load(); }, 30_000); return () => { alive.current = false; sequence.current++; loading.current = false; clearInterval(timer); }; }, [api, userId, activeRoom]);
+  const visibleRef = useRef(visible); visibleRef.current = visible;
+  useEffect(() => { if (visible) void load(); }, [visible]);
   return <View style={s.screen}>
     <ChatInboxList rooms={rooms} sourceThreads={sourceThreads} apiUrl={apiUrl} token={token} userId={userId}
       busy={busy} error={error} sourceError={sourceError} cursor={cursor} sourceCursor={sourceCursor}
       onRoomChange={onRoomChange} onSourceChatChange={onSourceChatChange}
       onRefresh={() => void load()} onLoadMore={() => { if (cursor) void load(cursor); }}
       onRefreshSources={() => void loadSources()} onLoadMoreSources={() => { if (sourceCursor) void loadSources(sourceCursor); }} />
-    {!!activeSourceChat && <SafeAreaModal visible animationType="slide" contentStyle={s.screen} onRequestClose={()=>onSourceChatChange?.(null)}><SourceLeadInquiry key={String(userId)+activeSourceChat.id} api={api} apiUrl={apiUrl} userId={userId} context={activeSourceChat} onBack={()=>onSourceChatChange?.(null)}/></SafeAreaModal>}
-    {!!activeRoom && <ChatRoom key={activeRoom} api={api} apiUrl={apiUrl} token={token} userId={userId} roomId={activeRoom} onOpenRoom={onRoomChange} onClose={() => { onRoomChange(null); void load(); }} />}
   </View>;
 }
-function ChatRoom({ api, apiUrl, token, userId, roomId, onClose, onOpenRoom }: { api: Props['api']; apiUrl: string; token: string; userId: number; roomId: string; onClose: () => void; onOpenRoom:(id:string)=>void }) {
+/** A 代問 room over the screen that opened it. Back closes it first and only then calls onClose (on iOS after the slide-out),
+ * so what onClose reopens can show (iOS shows one modal at a time). backLabel: where back goes when it is not the product. */
+export function SourceChatModal({ api, apiUrl, userId, context, backLabel, onClose }: { api: Props['api']; apiUrl: string; userId: number; context: SourceChatContext; backLabel?: string; onClose: () => void }) {
+  const [leaving, setLeaving] = useState(false);
+  const leave = () => { if (Platform.OS === 'ios') setLeaving(true); else onClose(); };
+  return <SafeAreaModal visible={!leaving} onDismiss={() => { if (leaving) onClose(); }} animationType="slide" contentStyle={s.screen} onRequestClose={leave}>
+    <SourceLeadInquiry api={api} apiUrl={apiUrl} userId={userId} context={context} backLabel={backLabel} onBack={leave} />
+  </SafeAreaModal>;
+}
+
+/** Where a room was left for another one (its 賣場 and the product the new chat started from), to reopen on the way back. */
+export type RoomReturn = { sellerId: number; listing: PublicListing | null };
+// A product chat over the screen that opened it. Back closes it first and then calls onClose (on iOS after the slide-out), so
+// App can reopen the room or product it came from. returning: this room is being returned to; reopen its 賣場 and product.
+export function ChatRoom({ api, apiUrl, token, userId, roomId, onClose, onOpenRoom, returning }: { api: Props['api']; apiUrl: string; token: string; userId: number; roomId: string; onClose: () => void; onOpenRoom:(id:string,back?:RoomReturn)=>void; returning?: RoomReturn | null }) {
+  const [leaving, setLeaving] = useState(false), nextBack = useRef<RoomReturn | undefined>(undefined);
+  const [pendingListing, setPendingListing] = useState<PublicListing | null>(returning?.listing ?? null), [restoredListing, setRestoredListing] = useState<PublicListing | null>(null);
+  const leave = () => { if (Platform.OS === 'ios') setLeaving(true); else onClose(); };
   const [photoPending,setPhotoPending]=useState(true);
   const [nextRoom,setNextRoom]=useState<string|null>(null);
   const [sellerId,setSellerId]=useState<number|null>(null);
@@ -200,8 +220,8 @@ function ChatRoom({ api, apiUrl, token, userId, roomId, onClose, onOpenRoom }: {
     </View>}
     {!!meetupIssue && <Text accessibilityRole="alert" style={s.meetupIssue}>{meetupIssue}</Text>}
   </View> : null;
-  return <SafeAreaModal visible={!nextRoom} onDismiss={()=>{if(nextRoom&&alive.current)onOpenRoom(nextRoom);}} animationType="slide" onRequestClose={onClose} contentStyle={s.roomScreen}><KeyboardAvoidingView style={s.flex} behavior={Platform.OS === 'ios' ? 'padding' : 'height'}>
-    <View style={s.roomHeader}><Pressable accessibilityRole="button" accessibilityLabel="返回" style={s.roomBack} onPress={onClose}><Ionicons name="chevron-back" color={iosColors.tint} size={22} /><Text style={s.backText}>返回</Text></Pressable><Text numberOfLines={1} accessibilityLabel={room?.listing.title || '商品聊天'} style={s.roomHeading}>{fontScale >= 1.5 || width < 360 ? '商品聊天' : room?.listing.title || '商品聊天'}</Text><View style={s.roomHeaderActions}><Pressable accessibilityRole="button" accessibilityLabel="更新聊天" disabled={manualRefreshing} style={s.roomRefresh} onPress={() => void refreshByUser()}>{manualRefreshing ? <ActivityIndicator size="small" /> : <Ionicons name="refresh-outline" color={iosColors.tint} size={21} />}</Pressable><Pressable accessibilityRole="button" disabled={busy || !room || room.archived} style={s.roomBlock} onPress={() => void block()}><Text style={s.blockText}>{room?.blockedByMe ? '解除封鎖' : '封鎖'}</Text></Pressable></View></View>
+  return <SafeAreaModal visible={!nextRoom&&!leaving} onShow={()=>{if(returning&&sellerId===null)setSellerId(returning.sellerId);}} onDismiss={()=>{if(nextRoom&&alive.current)onOpenRoom(nextRoom,nextBack.current);else if(leaving)onClose();}} animationType="slide" onRequestClose={leave} contentStyle={s.roomScreen}><KeyboardAvoidingView style={s.flex} behavior={Platform.OS === 'ios' ? 'padding' : 'height'}>
+    <View style={s.roomHeader}><Pressable accessibilityRole="button" accessibilityLabel="返回" style={s.roomBack} onPress={leave}><Ionicons name="chevron-back" color={iosColors.tint} size={22} /><Text style={s.backText}>返回</Text></Pressable><Text numberOfLines={1} accessibilityLabel={room?.listing.title || '商品聊天'} style={s.roomHeading}>{fontScale >= 1.5 || width < 360 ? '商品聊天' : room?.listing.title || '商品聊天'}</Text><View style={s.roomHeaderActions}><Pressable accessibilityRole="button" accessibilityLabel="更新聊天" disabled={manualRefreshing} style={s.roomRefresh} onPress={() => void refreshByUser()}>{manualRefreshing ? <ActivityIndicator size="small" /> : <Ionicons name="refresh-outline" color={iosColors.tint} size={21} />}</Pressable><Pressable accessibilityRole="button" disabled={busy || !room || room.archived} style={s.roomBlock} onPress={() => void block()}><Text style={s.blockText}>{room?.blockedByMe ? '解除封鎖' : '封鎖'}</Text></Pressable></View></View>
     {room && <View style={s.productContext}><ChatListingPhoto room={room} apiUrl={apiUrl} token={token} /><View style={s.productContextBody}><Text numberOfLines={fontScale >= 1.5 ? 2 : 1} style={s.productTitle}>{room.listing.title}</Text><Text style={s.productPrice}>{listingPrice(room)}{room.listingAvailable ? '' : ' · 已停止刊登'}</Text></View></View>}
     {room && (!room.listingAvailable || room.blocked) && <Text style={s.notice}>{room.archived ? '聊天室已封存，不能再傳送訊息或預約面交。若對方刪除帳號，其訊息與私密預約也會移除。' : room.blocked ? '已封鎖，停止傳送新訊息；歷史仍可查看。' : '商品已停止刊登；請與對方確認交易狀態。'}</Text>}
     {!!error && <Text accessibilityRole="alert" style={s.error}>{error}</Text>}
@@ -209,7 +229,7 @@ function ChatRoom({ api, apiUrl, token, userId, roomId, onClose, onOpenRoom }: {
     <FlatList inverted data={[...messages].reverse()} keyExtractor={m => m.id} contentContainerStyle={s.list} onViewableItemsChanged={viewable} viewabilityConfig={{ itemVisiblePercentThreshold: 80, minimumViewTime: 500 }} renderItem={({ item }) => { const mine = item.senderUserId === userId; return <View>{item.photoHash&&<ChatMessagePhoto message={item} apiUrl={apiUrl} token={token} mine={mine}/>}{!item.photoHash&&<ChatMessageBubble text={item.text} mine={mine} time={item.createdAt}/>}{!mine && room && !room.archived && <Pressable accessibilityRole="button" accessibilityLabel="檢舉這則訊息" style={s.messageReport} onPress={() => setReportMessage(item.id)}><Text style={s.small}>檢舉這則訊息</Text></Pressable>}</View>; }} ListHeaderComponent={meetupThread} ListEmptyComponent={room && !error ? <Text style={s.text}>還沒有訊息，打聲招呼吧。</Text> : null} ListFooterComponent={before ? <Pressable accessibilityRole="button" style={s.chip} onPress={() => void refresh(before)}><Text style={s.text}>載入較早訊息</Text></Pressable> : null} />
     {room&&<ChatPhotoAttachment room={room} api={api} apiUrl={apiUrl} userId={userId} disabled={!ready||busy||!!pending||room.blocked||room.archived} onPendingChange={setPhotoPending} onSent={message=>{append([message]);void refresh();}}/>}
     <View style={s.composer}>{pending && <Text style={s.small}>{room?.archived ? '聊天室已封存，待確認訊息不會重新送出。可更新聊天核對先前結果。' : '訊息傳送結果待確認。原內容已安全保存，請先確認傳送結果。'}</Text>}{!ready && <Pressable accessibilityRole="button" style={s.chip} onPress={() => void restore()}><Text style={s.text}>重試恢復</Text></Pressable>}<View style={s.composerRow}><TextInput placeholderTextColor={iosColors.secondaryLabel} testID="商品聊天訊息" accessibilityLabel="商品聊天訊息" accessibilityState={{ disabled: inputDisabled }} placeholder="輸入訊息，預約前請確認商品狀態" value={text} onChangeText={setText} maxLength={2000} multiline editable={!inputDisabled} style={[s.input, s.composerInput]} /><Pressable accessibilityRole="button" accessibilityLabel={pending ? '確認傳送結果' : '傳送'} disabled={photoPending || busy || !ready || !room || room.archived || (!pending && (!text.trim() || room.blocked))} style={[s.sendButton, (busy || !ready || !room || room.archived || (!pending && (!text.trim() || room.blocked))) && s.sendDisabled]} onPress={() => { if(pending)void restore();else void send(); }}><Ionicons name={pending?'refresh':'send'} size={23} color={iosColors.white} /></Pressable></View>{pending&&<NativeDisclosure title="更多復原選項"><Text style={s.small}>查核後仍未收到時，可明確重試相同訊息；不會建立新的識別碼。</Text><Pressable accessibilityRole="button" disabled={busy||!ready||room?.archived||photoPending} style={s.chip} onPress={()=>void send()}><Text style={s.text}>重試相同訊息</Text></Pressable></NativeDisclosure>}{busy && <ActivityIndicator />}</View>
-    {sellerId!==null&&<SafeAreaModal visible animationType="slide" onRequestClose={()=>setSellerId(null)} contentStyle={s.screen}><SellerStorefront key={sellerId} api={api} apiUrl={apiUrl} userId={userId} sellerId={sellerId} onClose={()=>setSellerId(null)} onOpenChat={id=>{setSellerId(null);if(id===roomId)return;if(Platform.OS==='ios')setNextRoom(id);else onOpenRoom(id);}}/></SafeAreaModal>}
+    {sellerId!==null&&<SafeAreaModal visible animationType="slide" onShow={()=>{if(pendingListing){setRestoredListing(pendingListing);setPendingListing(null);}}} onRequestClose={()=>{setSellerId(null);setRestoredListing(null);}} contentStyle={s.screen}><SellerStorefront key={sellerId} api={api} apiUrl={apiUrl} userId={userId} sellerId={sellerId} initialSelected={restoredListing} onClose={()=>{setSellerId(null);setRestoredListing(null);}} onOpenChat={(id,from)=>{const back={sellerId,listing:from??null};setSellerId(null);setRestoredListing(null);if(id===roomId)return;if(Platform.OS==='ios'){nextBack.current=back;setNextRoom(id);}else onOpenRoom(id,back);}}/></SafeAreaModal>}
     {reportMessage !== undefined && room && !room.archived && <ChatReportSheet api={api} apiUrl={apiUrl} userId={userId} roomId={roomId} reportedUserId={(room.buyerUserId === userId ? room.sellerUserId : room.buyerUserId)!} messageId={reportMessage} onClose={() => setReportMessage(undefined)} />}
     {showMeetup && room && !room.archived && <MeetupSheet key={room.id} api={api} apiUrl={apiUrl} userId={userId} room={room} onClose={() => { setShowMeetup(false); void refresh(); }} />}
   </KeyboardAvoidingView></SafeAreaModal>;

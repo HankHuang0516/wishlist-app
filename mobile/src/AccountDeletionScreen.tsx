@@ -15,7 +15,7 @@ import { iosColors, iosRadius, iosShadow, iosSpacing, iosType } from './iosTheme
 
 export function AccountDeletionScreen({ apiUrl, userId, token, initialJournal, onPrepared, onErased, onExit }: {
   apiUrl: string; userId?: number; token?: string; initialJournal: DeletionJournal | null;
-  onPrepared: (journal: DeletionJournal) => void; onErased: () => void; onExit: () => void;
+  onPrepared: (journal: DeletionJournal) => void; onErased: () => void; /** cancelled: 返回 before anything was sent. */ onExit: (cancelled?: boolean) => void;
 }) {
   const [journal, setJournal] = useState(initialJournal), [impact, setImpact] = useState<DeletionImpact | null>(null);
   const [password, setPassword] = useState(''), [confirmation, setConfirmation] = useState('');
@@ -67,7 +67,7 @@ export function AccountDeletionScreen({ apiUrl, userId, token, initialJournal, o
   function back() {
     if (gate.isRunning()) Alert.alert('正在確認操作', '請等候結果；返回不會取消已送出的刪除。');
     else if (journal) Alert.alert('已保留刪除操作', '請先查詢結果或明確放棄尚未成立的操作。關閉 App 不會取消刪除，重啟只查詢結果。');
-    else onExit();
+    else onExit(true);
   }
   useEffect(() => {
     active.current = true;

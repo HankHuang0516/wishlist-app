@@ -1,8 +1,8 @@
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { MemoryRouter } from 'react-router-dom';
+import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AuthContext } from '../context/AuthContext';
-import { makeMessage, makeMeetup, makeRoom, roomId } from '../__tests__/fixtures/chat';
+import { makeMessage, makeMeetup, makeRoom, productId, roomId } from '../__tests__/fixtures/chat';
 import { meetupRequestHash } from '../lib/chatWeb';
 import ChatPage, { ChatRoomWeb } from './ChatPage';
 import { ApiFailure } from '../lib/marketplaceApi';
@@ -402,5 +402,30 @@ describe('private chat web parity', () => {
     api.mockImplementation((token: string, path: string) => token === 'fixture' && path === '/chat/conversations/' + roomId ? new Promise(resolve => { finish = resolve; }) : Promise.resolve(path.endsWith('/meetup') ? { appointment: null } : path.includes('/messages?') ? { items: [], nextBeforeSequence: null, nextAfterSequence: null } : makeRoom({ buyerUserId: 44, buyer: { id: 44, name: '另一個合成買家' }, listing: { ...original.listing, title: '新帳號商品' } })));
     const view = render(<MemoryRouter><ChatRoomWeb key="42" {...props} /></MemoryRouter>); await waitFor(() => expect(finish).toBeDefined()); view.rerender(<MemoryRouter><ChatRoomWeb key="44" {...props} token="next" userId={44} /></MemoryRouter>);
     await screen.findByText('新帳號商品'); await act(async () => finish(original)); expect(screen.queryByText(original.listing.title)).not.toBeInTheDocument(); expect(store.get).toHaveBeenCalledWith(`44.message.${roomId}`);
+  });
+});
+// Owner rule (Hank, 2026-12-03): 「返回是回到上一動 不是跳轉到其他地方」.
+describe('room Back returns to the previous step', () => {
+  function Where() { const location = useLocation(); return <output aria-label="where">{location.pathname + location.search}</output>; }
+  const routed = (entries: string[]) => <MemoryRouter initialEntries={entries}><AuthContext.Provider value={auth}><Where /><Routes><Route path="/chat" element={<ChatPage />} /><Route path="/listings/:id" element={<p>原商品頁</p>} /></Routes></AuthContext.Provider></MemoryRouter>;
+  it('returns to the listing that opened the room, not to the inbox', async () => {
+    render(routed(['/listings/' + productId, '/chat?room=' + roomId]));
+    fireEvent.click(await screen.findByRole('button', { name: '返回' }));
+    expect(screen.getByLabelText('where')).toHaveTextContent('/listings/' + productId);
+    expect(screen.getByText('原商品頁')).toBeInTheDocument();
+  });
+  it('returns to the inbox it was opened from', async () => {
+    render(routed(['/chat']));
+    fireEvent.click(await screen.findByRole('button', { name: /合成測試漫畫/ }));
+    expect(screen.getByLabelText('where')).toHaveTextContent('/chat?room=' + roomId);
+    fireEvent.click(await screen.findByRole('button', { name: '返回' }));
+    expect(screen.getByLabelText('where').textContent).toBe('/chat');
+    expect(await screen.findByRole('button', { name: /合成測試漫畫/ })).toBeInTheDocument();
+  });
+  it('opened directly from a link, goes to the inbox', async () => {
+    render(routed(['/chat?room=' + roomId]));
+    fireEvent.click(await screen.findByRole('button', { name: '返回' }));
+    expect(screen.getByLabelText('where').textContent).toBe('/chat');
+    expect(await screen.findByRole('button', { name: /合成測試漫畫/ })).toBeInTheDocument();
   });
 });

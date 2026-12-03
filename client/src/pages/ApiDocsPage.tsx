@@ -1,10 +1,12 @@
-import { Link } from 'react-router-dom';
 import { Card, CardContent, CardHeader, CardTitle } from '../components/ui/Card';
 import { getDisplayLocale } from '../utils/localization';
 import { integrationApiBase } from '../lib/aiIntegrationWeb';
+import { useGoBack } from '../lib/goBack';
 
 type ApiItem = { method:string; path:string; desc:string; body?:string; auth?:boolean };
 export default function ApiDocsPage() {
+    // A public page, linked from the API showcase; Back returns to wherever the person came from.
+    const goBack=useGoBack('/api-showcase');
     const zh=getDisplayLocale().startsWith('zh'),text=(chinese:string,english:string)=>zh?chinese:english;
     let base='';try{base=integrationApiBase();}catch{ /* Invalid configuration is not exposed. */ }
     const apiSections:{title:string;apis:ApiItem[]}[]=[
@@ -57,7 +59,7 @@ export default function ApiDocsPage() {
     ];
     const methodColors:Record<string,string>={GET:'bg-green-100 text-green-800',POST:'bg-blue-100 text-blue-800',PUT:'bg-yellow-100 text-yellow-800',DELETE:'bg-red-100 text-red-800'};
     return <div className="max-w-4xl mx-auto p-4 pb-24">
-      <div className="flex flex-wrap items-center justify-between gap-3 mb-6"><h1 className="text-2xl font-bold">{text('API 文件','API docs')}</h1><Link to="/settings" className="inline-flex min-h-11 items-center rounded-md border border-muji-border px-4 py-2 text-sm">{text('← 返回設定','← Back to Settings')}</Link></div>
+      <div className="flex flex-wrap items-center justify-between gap-3 mb-6"><h1 className="text-2xl font-bold">{text('API 文件','API docs')}</h1><button type="button" className="inline-flex min-h-11 items-center rounded-md border border-muji-border px-4 py-2 text-sm" onClick={goBack}><span aria-hidden="true" className="mr-1">←</span>{text('返回','Back')}</button></div>
       <div className="bg-blue-50 border border-blue-200 rounded-lg p-4 mb-6 space-y-2">
         <h2 className="font-medium text-blue-800">{text('🔑 認證方式','🔑 Authentication')}</h2>
         <p className="text-sm text-blue-700">{text('下列標示「需認證」的端點接受有效 JWT 或個人 API 金鑰，仍需符合擁有者、公開與互相追蹤等權限。認證區的入口不要求登入。','The authenticated endpoints listed below accept a valid JWT or personal API key. Ownership, visibility and mutual-follow permissions still apply. Authentication section endpoints do not require login.')}</p>

@@ -7,6 +7,7 @@ import { AuthMode, RecoveryLink, authErrorMessage, emailPayload, emailRequestAck
 import { AuthOperationGate, createAuthOperationGate } from './authOperation';
 import { iosColors, iosRadius, iosShadow, iosSpacing, iosType, minimumTapSize } from './iosTheme';
 import { TermsAgreement } from './TermsAgreement';
+import { useBackLayer } from './backLayers';
 const titles: Record<AuthMode, string> = { login: '登入', register: '建立帳號', forgot: '忘記密碼', resend: '重新寄送驗證信', verify: '驗證 Email', reset: '重設密碼' };
 const intros: Record<AuthMode, string> = {
   login: '使用手機號碼或 Email 登入', register: '輸入資料建立你的帳號',
@@ -53,10 +54,19 @@ export function AuthScreen({ apiUrl, initialLink, externalBusy = false, external
     scroll.current?.scrollTo({ y: 0, animated: false });
     setMessage('連結已載入。請確認後提交；不會自動操作或切換登入帳號。');
   }, [initialLink, busy]);
-  function navigate(next: AuthMode) {
+  // 返回是回到上一步 (Hank 2026-12-03): back on a page reached from another page here goes to that page, then to 訪客瀏覽.
+  const modeTrail = useRef<AuthMode[]>([]);
+  function navigate(next: AuthMode, remember = true) {
     if (operation.isRunning() || externalBusy) return;
+    if (remember && next !== mode) modeTrail.current = modeTrail.current[modeTrail.current.length - 1] === next ? modeTrail.current.slice(0, -1) : [...modeTrail.current.slice(-9), mode];
     setMode(next); setPassword(''); setConfirmation(''); setLinkText(''); setIssue(''); setMessage(''); setTaken(false);
+  }  function goBack() {
+    if (operation.isRunning() || externalBusy) return;
+    const previous = modeTrail.current.pop(); if (previous) { navigate(previous, false); return; }
+    onBrowse?.();
   }
+  useBackLayer(!!onBrowse, goBack);
+
   async function policy(path: '/privacy' | '/terms') {
     try { await Linking.openURL(validateApiUrl(apiUrl, __DEV__) + path); }
     catch { if (active.current) setIssue('無法開啟政策頁，請稍後重試。'); }
@@ -87,22 +97,22 @@ export function AuthScreen({ apiUrl, initialLink, externalBusy = false, external
       if (!active.current) return;
       if (mode === 'login') await onAuthenticated(ack);
       else if (mode === 'register') {
-        const result = registrationAck(ack, email.trim()); setPassword(''); setConfirmation(''); setMode('resend');
+        const result = registrationAck(ack, email.trim()); setPassword(''); setConfirmation(''); modeTrail.current = [...modeTrail.current, mode]; setMode('resend');
         setMessage(result.sent ? '帳號已建立，請至 Email 收取驗證連結。驗證後再登入，才能刊登商品。' : '帳號已建立，但驗證信未成功寄送。請在這裡重新申請；不要重複註冊。');
       } else if (mode === 'forgot' || mode === 'resend') {
         emailRequestAck(ack); setMessage('已收到請求；若帳號符合條件，系統會嘗試寄送信件。請查看信箱；未收到可稍後重試。');
       } else if (mode === 'verify') {
         verificationAck(ack); setLinkText(''); setMessage('Email 已驗證。請以帳號與密碼登入；不會使用驗證信切換目前帳號。');
-        if (!onClose) setMode('login');
+        if (!onClose) { modeTrail.current = []; setMode('login'); }
       } else {
         resetAck(ack); setLinkText(''); setPassword(''); setConfirmation('');
         setMessage('密碼已重設，該帳號的舊裝置登入與個人 API key 已撤銷。請使用新密碼登入。');
-        await onResetConfirmed?.(); if (!onClose && active.current) setMode('login');
+        await onResetConfirmed?.(); if (!onClose && active.current) { modeTrail.current = []; setMode('login'); }
       }
     } catch (failure) {
       if (active.current) {
         setIssue(authErrorMessage(failure)); setTaken(mode === 'register' && failure instanceof ApiError && failure.code === 'USER_EXISTS');
-        if (failure instanceof ApiError && failure.code === 'EMAIL_NOT_VERIFIED') { if (identifier.includes('@')) setEmail(identifier.trim()); setMode('resend'); setPassword(''); }
+        if (failure instanceof ApiError && failure.code === 'EMAIL_NOT_VERIFIED') { if (identifier.includes('@')) setEmail(identifier.trim()); modeTrail.current = [...modeTrail.current, mode]; setMode('resend'); setPassword(''); }
       }
     } finally { release(); if (active.current) setBusy(false); }
   }
@@ -114,7 +124,7 @@ export function AuthScreen({ apiUrl, initialLink, externalBusy = false, external
   const switchLine = (prompt: string, label: string, target: AuthMode) => <View style={[styles.row, styles.switchLine]}><Text style={styles.prompt}>{prompt}</Text>{link(label, () => navigate(target))}</View>;
   if ((mode === 'login' || mode === 'register') && !termsAccepted) return <View style={styles.flex}>{!!externalIssue?.trim() && <Text accessibilityRole="alert" style={styles.error}>{externalIssue.trim()}</Text>}{onBrowse&&button('先逛逛，不登入',onBrowse)}<TermsAgreement apiUrl={apiUrl} onAccept={() => { setTermsAccepted(true); onTermsAccepted?.(); }} /></View>;
   return <KeyboardAvoidingView style={styles.flex} behavior={Platform.OS === 'ios' ? 'padding' : undefined}><ScrollView ref={scroll} keyboardShouldPersistTaps="handled" contentContainerStyle={[styles.content, !!onBrowse && styles.contentUnderBack]}>
-    {onBrowse && <Pressable accessibilityRole="button" accessibilityLabel="返回訪客瀏覽" disabled={disabled} onPress={onBrowse} style={[styles.back, disabled && styles.disabled]}><Ionicons name="chevron-back" size={20} color={iosColors.tint} /><Text style={styles.linkText}>返回訪客瀏覽</Text></Pressable>}
+    {onBrowse && <Pressable accessibilityRole="button" accessibilityLabel={modeTrail.current.length ? '返回' : '返回訪客瀏覽'} disabled={disabled} onPress={goBack} style={[styles.back, disabled && styles.disabled]}><Ionicons name="chevron-back" size={20} color={iosColors.tint} /><Text style={styles.linkText}>{modeTrail.current.length ? '返回' : '返回訪客瀏覽'}</Text></Pressable>}
     <View style={styles.header}><Text style={styles.brand}>Wishlist.ai</Text><Text style={styles.heading}>{titles[mode]}</Text><Text style={styles.body}>{intros[mode]}</Text></View>
     {mode === 'login' && <>{field('手機號碼或 Email', identifier, setIdentifier, { autoComplete: 'username', maxLength: 254 })}
       <View>{field('密碼', password, setPassword, { secret: true, autoComplete: 'current-password', maxLength: 1024 })}

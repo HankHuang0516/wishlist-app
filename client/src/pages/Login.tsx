@@ -20,7 +20,8 @@ export default function Login() {
   const securityCode=params.get('security'),noticeKeys:Record<SecurityNotice,'securityPassword'|'securitySessions'|'securityUnknown'>={'password-updated':'securityPassword','sessions-revoked':'securitySessions','security-unconfirmed':'securityUnknown'};
   const securityNotice=securityCode&&Object.hasOwn(SECURITY_NOTICES,securityCode)?authText(noticeKeys[securityCode as SecurityNotice]):null;
   const returnTo=authReturnTo(params.get('next'));
-  useEffect(()=>{if(isAuthenticated)navigate(returnTo);},[isAuthenticated,navigate,returnTo]);
+  // Replace the sign-in page: Back on the page signed in to must not land here and bounce forward again.
+  useEffect(()=>{if(isAuthenticated)navigate(returnTo,{replace:true});},[isAuthenticated,navigate,returnTo]);
   async function submit(event:React.FormEvent) {
     event.preventDefault();if(busy)return;setError('');setShowResend(false);setResendSuccess('');
     try {

@@ -70,6 +70,26 @@ Verify that the chat summary and open dialog agree immediately after confirm/can
 - Installed apps before the next app release show the push as a system notice when the app is in the background; it carries `kind:'gift'`, which they do not route yet.
 - The account deletion inventory counts a gift follow under 通知偏好 (its keys are unchanged for released apps).
 
+### Back returns to the previous step — Web 2.0.871 (App with the next release)
+
+- Owner rule 2026-12-03 「返回是回到上一動 不是跳轉到其他地方」, after back from a 代問 opened in 探索 landed on the 社交 inbox. An audit listed every back control on the App and the web.
+- **App**:
+  - Chat and 代問 rooms are drawn by App over the screen that opened them; nothing switches to 社交 anymore. Closing a room returns to the room it was opened from (a room opened from another room's 賣場 brings back that 賣場 and product), otherwise to the opener, which reopens what it had to close first. iOS shows one modal at a time, so a room closes first and only then calls back.
+  - Opened tabs stay mounted (hidden ones are `display:none`; 社交 does not poll while hidden), so returning keeps their filters, scroll and open items.
+  - Every tab change is remembered. Android back goes to the previous tab, and 探索 opened from 首頁/願望/a gift notice shows 「返回<tab>」 and goes back there. One App-wide Android back listener (`backLayers.tsx`) closes the newest inner step of the tab on screen first: explore map, opened wish list, sign-in sub-pages.
+  - Modal back steps one level: category → filters, account security sub-page → 帳號安全, billing plan → all plans, composer step → previous step, expiry picker, my-listing editor, guest 賣場 ↔ product.
+  - 探索: a product opened from a 賣場 goes back to the 賣場, and a report goes back to its product.
+  - A cancelled account deletion returns to 我的 › 帳號安全, and 進階模式 returns to 連續拍照刊登.
+  - Labels name the real destination: 「返回探索」 for notification settings opened from the gift card, 「返回」 when it varies.
+- **Web**:
+  - `useGoBack(fallback)` goes back in history when there is an in-app previous entry, otherwise `replace`s to the parent. It is used by chat and 代問 rooms, 賣場, friend profile, my listings, API docs, changelog, 404, privacy/terms and settings sub-pages.
+  - Sign-in success replaces /login.
+  - 探索 keeps the open item in the address (`open=<key>`, replace), so history back from its 代問 shows it again over the same search.
+- **Release gate**:
+  - App: `backNavigation.test.tsx` (layer order and the App contracts), plus the updated `authScreen.test.tsx`, `guestEntry.test.tsx`.
+  - Web: `goBack.test.tsx` and the page tests (arriving from A and pressing back returns to A; opened directly, back falls back to the parent), plus `ExploreDiscoveryPage.test.tsx` (`open=` kept and reopened).
+  - iOS simulator walk (QA/back-nav-20261203): 探索 → 贈物 → 代問 → 返回商品 reopens the item, then back to the list; 社交 → room → 返回 → inbox; the explore filter is kept across tabs; the sign-in sub-page 返回 steps back.
+
 ### 代問 inbox: newest first, with times — Web 2.0.870
 
 - Owner report 2026-12-03: the Wishlist AI 代問 list showed no time and its order was unclear. `GET /api/source-leads/inquiries/mine` was ordered by room id (a UUID, so effectively random). It now returns rooms newest activity first, each with `activityAt`: the latest question sent or changed, seller reply or send receipt, else the room's creation. Opening a reply (the read marker) is not activity. The cursor is still the last id of the previous page; a cursor no longer in the list ends it. Older Apps ignore the new field and get the new order.

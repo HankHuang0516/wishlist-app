@@ -78,9 +78,10 @@ export function MyListingsScreen({ api, apiUrl, userId, token, onClose, closeReq
   }
   useEffect(()=>{
     if(!closeRequestRef)return;
-    closeRequestRef.current=()=>leaveEditor(onClose);
+    // Android back leaves the editor or the expiry choice first (返回是回到上一步), and only then 我的商品.
+    closeRequestRef.current=()=>editing?leaveEditor(()=>setEditing(null)):expiryId?setExpiryId(null):leaveEditor(onClose);
     return()=>{closeRequestRef.current=null;};
-  },[closeRequestRef,onClose,loading,editing,title,description,price,rows]);
+  },[closeRequestRef,onClose,loading,editing,expiryId,title,description,price,rows]);
   function openEditor(item:ManagedListing) {
     if(editing===item.id)return;
     leaveEditor(()=>{setExpiryId(null);setEditing(item.id);setTitle(item.title);setDescription(item.description??'');setPrice(item.price===null?'':String(item.price));});

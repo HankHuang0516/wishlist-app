@@ -9,10 +9,11 @@ import type {useNativeNotifications} from './nativeNotifications';
 import {NativeDisclosure} from './NativeDisclosure';
 import {AppVersionLabel} from './AppVersionLabel';
 import {iosColors,iosRadius,iosType,minimumTapSize} from './iosTheme';
-export function NotificationSettingsScreen({api,apiUrl,userId,runtime,onClose}:{api:ReturnType<typeof createApi>;apiUrl:string;userId:number;runtime:ReturnType<typeof useNativeNotifications>;onClose:()=>void}){
+// backLabel names where back really goes: 我的 opens it as 返回我的設定, 探索's gift card as 返回探索.
+export function NotificationSettingsScreen({api,apiUrl,userId,runtime,onClose,backLabel='返回我的設定'}:{api:ReturnType<typeof createApi>;apiUrl:string;userId:number;runtime:ReturnType<typeof useNativeNotifications>;onClose:()=>void;backLabel?:string}){
  const p=useNotificationPreferences(api,apiUrl,userId),rows=[['chat','新的商品聊天訊息'],['meetup','面交預約與條件變更'],['sourceReply','代問收到原賣家回覆'],['preview','允許通知顯示訊息預覽']] as const;
  const action=(label:string,run:()=>void,disabled=false)=><Pressable accessibilityRole="button" disabled={disabled} style={[s.action,disabled&&s.disabled]} onPress={run}><Text style={s.link}>{label}</Text></Pressable>;
- return <ScrollView contentContainerStyle={s.body}><View style={s.header}>{action('返回我的設定',onClose)}<Text style={s.title}>通知設定</Text></View>
+ return <ScrollView contentContainerStyle={s.body}><View style={s.header}>{action(backLabel,onClose)}<Text style={s.title}>通知設定</Text></View>
  <AppVersionLabel />
  <GiftWatchCard api={api} userId={userId} runtime={runtime}/>
  <View style={s.card}><Text style={s.title}>此裝置的系統通知</Text><Text style={s.text}>系統權限：{runtime.permission==='granted'?'已允許':runtime.permission==='denied'?'未允許':runtime.permission==='undetermined'?'尚未詢問':'尚未確認'}</Text><Text style={s.text}>{runtime.registered?'裝置已完成推播註冊；送達仍取決於系統與網路。':'此裝置推播尚未完成註冊。'}</Text>

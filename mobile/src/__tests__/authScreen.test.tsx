@@ -54,11 +54,11 @@ describe('signing in', () => {
     type('手機號碼或 Email', 'qa@example.invalid'); type('密碼', 'Synthetic123!'); press('登入');
     await screen.findByText('請先驗證 Email；可以重新寄送驗證信。');
     expect((screen.getByLabelText('註冊時的 Email') as HTMLInputElement).value).toBe('qa@example.invalid');
-    expect(names()).toEqual(['返回訪客瀏覽', '寄送驗證信', '我已有驗證連結', '返回登入', ...policies]);
+    expect(names()).toEqual(['返回', '寄送驗證信', '我已有驗證連結', '返回登入', ...policies]);
     expect(callbacks.onAuthenticated).not.toHaveBeenCalled(); expect(fixture.fetch).toHaveBeenCalledOnce();
     press('我已有驗證連結');
     expect(screen.getByLabelText('Email 驗證連結或驗證碼')).toBeTruthy();
-    expect(names()).toEqual(['返回訪客瀏覽', '驗證 Email', '重新寄送驗證信', '返回登入', ...policies]);
+    expect(names()).toEqual(['返回', '驗證 Email', '重新寄送驗證信', '返回登入', ...policies]);
     expect(fixture.fetch).toHaveBeenCalledOnce();
   });
   it('asks a phone sign-in for the email on the resend step instead of guessing one', async () => {
@@ -78,7 +78,7 @@ describe('signing in', () => {
 describe('the other account steps', () => {
   it('lets registration go back to signing in, and offers forgot password only once the account is known to exist', async () => {
     await open(); press('建立帳號');
-    expect(names()).toEqual(['返回訪客瀏覽', '顯示密碼：新密碼', '顯示密碼：再次輸入新密碼', '建立帳號', '登入', ...policies]);
+    expect(names()).toEqual(['返回', '顯示密碼：新密碼', '顯示密碼：再次輸入新密碼', '建立帳號', '登入', ...policies]);
     expect(screen.getByText('已有帳號？')).toBeTruthy();
     for (const [label, value] of [['顯示名稱', 'QA'], ['Email', 'qa@example.invalid'], ['新密碼', 'Synthetic123!'], ['再次輸入新密碼', 'Synthetic123!']]) type(label, value);
     rejects(409, 'USER_EXISTS'); press('建立帳號');
@@ -90,9 +90,9 @@ describe('the other account steps', () => {
   it('keeps the pasted reset link beside forgot password, and sends a spent link back to request a new one', async () => {
     await open(); press('忘記密碼');
     expect(screen.getByText('輸入註冊時的 Email，我們會寄送重設連結。')).toBeTruthy();
-    expect(names()).toEqual(['返回訪客瀏覽', '寄送重設連結', '我已有重設連結', '返回登入', ...policies]);
+    expect(names()).toEqual(['返回', '寄送重設連結', '我已有重設連結', '返回登入', ...policies]);
     press('我已有重設連結');
-    expect(names()).toEqual(['返回訪客瀏覽', '顯示密碼：新密碼', '顯示密碼：再次輸入新密碼', '重設密碼', '重新申請密碼重設信', '返回登入', ...policies]);
+    expect(names()).toEqual(['返回', '顯示密碼：新密碼', '顯示密碼：再次輸入新密碼', '重設密碼', '重新申請密碼重設信', '返回登入', ...policies]);
     press('重新申請密碼重設信'); expect(screen.getByLabelText('註冊時的 Email')).toBeTruthy();
     press('返回登入'); expect(screen.getByLabelText('手機號碼或 Email')).toBeTruthy();
     expect(fixture.fetch).not.toHaveBeenCalled();
@@ -104,7 +104,13 @@ describe('the other account steps', () => {
     press('建立帳號');
     await screen.findByText('帳號已建立，但驗證信未成功寄送。請在這裡重新申請；不要重複註冊。');
     expect((screen.getByLabelText('註冊時的 Email') as HTMLInputElement).value).toBe('qa@example.invalid');
-    expect(names()).toEqual(['返回訪客瀏覽', '寄送驗證信', '我已有驗證連結', '返回登入', ...policies]);
+    expect(names()).toEqual(['返回', '寄送驗證信', '我已有驗證連結', '返回登入', ...policies]);
+  });
+  it('goes back one page at a time, then to 訪客瀏覽 (返回是回到上一步)', async () => {
+    const callbacks = await open(); press('忘記密碼'); press('我已有重設連結');
+    press('返回'); expect(screen.getByText('輸入註冊時的 Email，我們會寄送重設連結。')).toBeTruthy();
+    press('返回'); expect(screen.getByLabelText('手機號碼或 Email')).toBeTruthy();
+    expect(names()[0]).toBe('返回訪客瀏覽'); press('返回訪客瀏覽'); expect(callbacks.onBrowse).toHaveBeenCalledOnce();
   });
   it('shows a signed-in person opening a recovery link only that step and the way back to their account', async () => {
     const onClose = vi.fn(); render(<AuthScreen {...props({ onBrowse: undefined, onClose, initialLink: { mode: 'reset', token: 'a'.repeat(64) } })} />);

@@ -12,6 +12,7 @@ export interface ChangelogEntry {
 }
 
 export const changelogData: ChangelogEntry[] = [
+ {version:'2.0.871',date:'2026-12-03',title:'返回回到上一步',type:'Fullstack',items:[{type:'Fix',content:'網站的「返回」改成回到你剛才所在的頁面（例如從探索的商品去代問，返回就回到那件商品和原本的搜尋）；直接打開連結進來時，才回到所屬的上一層。'},{type:'Fix',content:'App 的聊天室和代問改成開在目前的畫面上，返回就回到原處，不再跳到社交分頁；分頁切換後保留原本的篩選與位置，Android 返回鍵一次退一步。App 的部分隨下一版 App 更新。'}]},
  {version:'2.0.870',date:'2026-12-03',title:'代問清單顯示時間、由新到舊',type:'Fullstack',items:[{type:'Fix',content:'Wishlist AI 代問清單改成最近有動態（送出問題、賣家回覆）的排最上面，原本的順序是亂的；每一則都會顯示最後動態的時間。'},{type:'Fix',content:'App 聊天清單的時間在昨天以前會加上日期，不再只顯示幾點幾分。'}]},
  {version:'2.0.869',date:'2026-12-03',title:'已關注贈物就不再顯示介紹卡',type:'Fullstack',items:[{type:'Enhancement',content:'已關注贈物類型的人，進贈物專區不再看到「關注贈物通知」介紹卡，商品直接在最上面；面交安全提醒移到頁尾。'},{type:'Fix',content:'尊榮版的代問額度說明不再寫「每週一重置」。'}]},
  {version:'2.0.868',date:'2026-12-03',title:'贈物抽籤只算真正的使用者',type:'Backend',items:[{type:'Fix',content:'贈物自動代問的留言人數與抽籤不再算入我們自己的測試帳號，留言寫的人數就是真正想索取的使用者人數。'}]},

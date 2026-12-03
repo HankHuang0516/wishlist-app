@@ -24,18 +24,21 @@ import { pendingRequestKey, privatePendingStore } from './nativePendingStore';
 import { sourceLocationLabel, isLocatedLead, type LocatedSourceLead, parseLeadPage, parseLead, parseLeadRoom, giftRoundText, type SourceLead, type LeadRoom, type ContactRouting } from './sourceLeadData';
 export type SourceChatContext = {id:string;title:string;canonicalUrl:string;county:string;district:string;priceText:string;thumbnailUrl?:string;contactRouting?:ContactRouting;locationPrecision?:'COUNTY_ILLUSTRATION'|'CONTACT_FOR_LOCATION'};
 export const sourceChatContext=(r:SourceLead):SourceChatContext=>({id:r.id,title:r.title,canonicalUrl:r.canonicalUrl,county:r.county??'',district:r.district??'',locationPrecision:r.locationPrecision,priceText:r.publicFacts?.priceText||"售價待詢問",thumbnailUrl:r.media?.[0]?.thumbnailUrl,contactRouting:r.contactRouting});
-export function useSourceLeads({ api, apiUrl, userId, bounds, q, hidden, onOpenSourceChat,initialSourceId,onInitialSourceHandled }: {
+export function useSourceLeads({ api, apiUrl, userId, bounds, q, hidden, onOpenSourceChat,initialSourceId,onInitialSourceHandled,onDetailClosed }: {
     api: ReturnType<typeof createApi>;
     apiUrl: string;
     userId: number;
     bounds: Bounds | null;
     q: string;
     hidden: boolean;
-    onOpenSourceChat:(context:SourceChatContext)=>void;
+    // reopen: back from the 代問 room opens this source's details again (返回是回到上一步, Hank 2026-12-03).
+    onOpenSourceChat:(context:SourceChatContext,reopen?:()=>void)=>void;
     initialSourceId?:string|null;onInitialSourceHandled?:()=>void;
+    /** The details closed by back (not by leaving for the 代問 room); on iOS after the slide-out. */
+    onDetailClosed?:()=>void;
 }) {
     const [items, setItems] = useState<SourceLead[]>([]), [cursor, setCursor] = useState<string | null>(null), [error, setError] = useState(''), [busy, setBusy] = useState(false), [ready, setReady] = useState(false), [detail, setDetail] = useState<SourceLead | null>(null), [groupIds, setGroupIds] = useState<string[]>([]);
-    const pendingSourceRoute=useRef<SourceChatContext|null>(null);
+    const pendingSourceRoute=useRef<{context:SourceChatContext;reopen:()=>void}|null>(null);
     const generation = useRef(0), alive = useRef(true), inflight = useRef(false), detailGeneration = useRef(0);
     const path = bounds && !hidden ? '/source-leads?bbox=' + bounds.join(',') + '&presentation=1&approximate=1&q=' + encodeURIComponent(q) : null;
     async function load(next?: string) { if (!path || inflight.current)
@@ -115,17 +118,18 @@ export function useSourceLeads({ api, apiUrl, userId, bounds, q, hidden, onOpenS
   <Layer id="source-lead-point-counts" type="symbol" layout={{ 'text-field': ['to-string', ['get', 'count']], 'text-font': ['Noto Sans Regular'], 'text-size': 12, 'text-allow-overlap': true }} paint={{ 'text-color': '#FFFFFF' }}/>
  </GeoJSONSource>;
     const list = <View><Text>外部來源線索 {items.length} 筆 · 不是在售件數</Text><Text>公共面交點不是賣家或商品所在地；概略位置，非取貨點。庫存與交易待確認。</Text>{items.map(r => <Pressable key={r.id} accessibilityRole="button" onPress={() => void open(r.id)} style={listingPresentation.card}><ListingPhoto uri={r.media?.[0]?.thumbnailUrl} label={r.media?.[0]?.alt ?? r.title}/><View style={listingPresentation.cardText}><Text style={listingPresentation.badge}>外部來源 · 庫存待確認</Text><Text numberOfLines={2} style={listingPresentation.title}>{r.title}</Text><Text style={listingPresentation.price}>{r.publicFacts?.priceText || "售價待詢問"}</Text><ProductInterest kind="source" id={r.id} compact readOnly/><Text style={listingPresentation.small}>{r.county}{r.district} · {sourceLocationLabel(r)}</Text><Text style={listingPresentation.small}>{r.publicPlaceName}</Text></View></Pressable>)}{cursor && items.length < 500 && <Pressable disabled={busy} onPress={() => void load(cursor)}><Text>載入更多來源線索</Text></Pressable>}{items.length >= 500 && <Text>請縮小範圍再搜尋。</Text>}{!!error && <><Text accessibilityRole="alert">{error}</Text><Pressable disabled={busy} onPress={() => void load()}><Text>重新讀取來源線索</Text></Pressable></>}</View>;
-    const closeDetail=()=>{detailGeneration.current++;setDetail(null);setGroupIds([]);};
-    const modal = <SafeAreaModal onDismiss={()=>{const context=pendingSourceRoute.current;pendingSourceRoute.current=null;if(context&&alive.current)onOpenSourceChat(context);}} visible={!!detail || groupIds.length > 0} animationType="slide" onRequestClose={closeDetail}>
+    const closeDetail=()=>{detailGeneration.current++;setDetail(null);setGroupIds([]);if(Platform.OS!=='ios')onDetailClosed?.();};
+    const modal = <SafeAreaModal onDismiss={()=>{const route=pendingSourceRoute.current;pendingSourceRoute.current=null;if(route){if(alive.current)onOpenSourceChat(route.context,route.reopen);}else onDetailClosed?.();}} visible={!!detail || groupIds.length > 0} animationType="slide" onRequestClose={closeDetail}>
       {detail?<SourceLeadDetailContent api={api} apiUrl={apiUrl} key={detail.id} detail={detail} error={error} onBack={closeDetail}
         onAttribution={()=>{if(detail.coordinateAttribution)void Linking.openURL(detail.coordinateAttribution.url);}}
         onOriginal={async()=>{const request=detailGeneration.current;try{const fresh=parseLead(await api<unknown>('/source-leads/'+detail.id+'?approximate=1&unlocated=1'));if(fresh.id!==detail.id)throw new Error();if(!alive.current||request!==detailGeneration.current)return;await Linking.openURL(fresh.canonicalUrl);}catch{setError('來源已失效或無法開啟，請稍後重試。');}}}
-        onContact={()=>{const context=sourceChatContext(detail);setDetail(null);setGroupIds([]);if(Platform.OS==='ios')pendingSourceRoute.current=context;else onOpenSourceChat(context);}}/>
+        onContact={()=>{const context=sourceChatContext(detail),id=detail.id,reopen=()=>{if(alive.current)void open(id);};setDetail(null);setGroupIds([]);if(Platform.OS==='ios')pendingSourceRoute.current={context,reopen};else onOpenSourceChat(context,reopen);}}/>
        :<ScrollView contentContainerStyle={{padding:24,gap:16}}><Pressable accessibilityRole="button" style={{minHeight:48,justifyContent:'center'}} onPress={closeDetail}><Text>返回探索</Text></Pressable><Text>同一公共／概略位置的來源線索，非現貨位置</Text>{items.filter(r=>groupIds.includes(r.id)).map(r=><Pressable key={r.id} accessibilityRole="button" onPress={()=>void open(r.id)} style={listingPresentation.card}><ListingPhoto uri={r.media?.[0]?.thumbnailUrl} label={r.media?.[0]?.alt??r.title}/><View style={listingPresentation.cardText}><Text numberOfLines={2} style={listingPresentation.title}>{r.title}</Text><Text style={listingPresentation.price}>{r.publicFacts?.priceText||'售價待詢問'}</Text><Text style={listingPresentation.small}>{sourceLocationLabel(r)} · 庫存待確認</Text></View></Pressable>)}</ScrollView>}
     </SafeAreaModal>;
     return { open, layers, list, modal, count: items.filter(isLocatedLead).length, ready: !path || ready, points: items.filter(isLocatedLead).map(r => ({ longitude: r.longitude, latitude: r.latitude })) };
 }
-export function SourceLeadInquiry({api,apiUrl,userId,context,onBack}:{api:ReturnType<typeof createApi>;apiUrl:string;userId:number;context:SourceChatContext;onBack:()=>void}) {
+// backLabel: where back goes when it is not the product (opened from the 代問 list or a notification).
+export function SourceLeadInquiry({api,apiUrl,userId,context,onBack,backLabel}:{api:ReturnType<typeof createApi>;apiUrl:string;userId:number;context:SourceChatContext;onBack:()=>void;backLabel?:string}) {
  const {scope,room,recovery,ready,error,notice,question,setQuestion,busy,waiting,action}=useNativeSourceInquiry(api,apiUrl,userId,context.id);
  // Asking about a gift has no limit and uses no inquiry allowance (Hank 2026-11-30): no allowance, and no quoted text.
  const gift=sourceLeadIsGift({priceText:context.priceText});
@@ -137,7 +141,7 @@ export function SourceLeadInquiry({api,apiUrl,userId,context,onBack}:{api:Return
  const replyRead=useSourceReplyRead(api,room?.id??null,room?.events.filter(e=>e.action==='SELLER_REPLY').length??0,()=>DeviceEventEmitter.emit('wishlist:chat-read'));
  const button=(label:string,run:()=>void,disabled=locked,secondary=false)=><Pressable accessibilityRole="button" disabled={disabled} onPress={run} style={[chatPresentation.button,secondary&&{backgroundColor:iosColors.surface,borderWidth:1,borderColor:iosColors.separator},disabled&&{opacity:.5}]}><Text style={[chatPresentation.buttonText,secondary&&{color:iosColors.tint}]}>{label}</Text></Pressable>;
  return <KeyboardAvoidingView style={chatPresentation.screen} behavior={Platform.OS==='ios'?'padding':undefined}>
- <View style={chatPresentation.header}><Pressable accessibilityRole="button" accessibilityLabel="返回商品" style={{minHeight:48,minWidth:72,justifyContent:'center'}} onPress={onBack}><Text>{t('back')}</Text></Pressable><Text accessibilityRole="header" numberOfLines={1} style={[chatPresentation.heading,{flex:1,textAlign:'center',marginHorizontal:12}]}>{t('title')}</Text><Pressable accessibilityRole="button" accessibilityLabel="更新線索詢問" style={{minHeight:48,minWidth:48,justifyContent:'center'}} disabled={busy||waiting>0} onPress={()=>void action('READ')}><Text>{t('update')}</Text></Pressable></View>
+ <View style={chatPresentation.header}><Pressable accessibilityRole="button" accessibilityLabel={backLabel??'返回商品'} style={{minHeight:48,minWidth:72,justifyContent:'center'}} onPress={onBack}><Text>{backLabel??t('back')}</Text></Pressable><Text accessibilityRole="header" numberOfLines={1} style={[chatPresentation.heading,{flex:1,textAlign:'center',marginHorizontal:12}]}>{t('title')}</Text><Pressable accessibilityRole="button" accessibilityLabel="更新線索詢問" style={{minHeight:48,minWidth:48,justifyContent:'center'}} disabled={busy||waiting>0} onPress={()=>void action('READ')}><Text>{t('update')}</Text></Pressable></View>
  <View style={chatPresentation.context}><ListingPhoto uri={context.thumbnailUrl} label={context.title}/><View style={{flex:1}}><Text style={listingPresentation.title}>{context.title}</Text><Text style={listingPresentation.price}>{context.priceText}</Text><Text style={listingPresentation.small}>{context.county}{context.district} · {t('external')}</Text><Pressable accessibilityRole="link" style={{minHeight:48,justifyContent:'center'}} onPress={()=>void Linking.openURL(context.canonicalUrl)}><Text>{t('original')}</Text></Pressable></View></View>
  <ScrollView style={chatPresentation.body} keyboardShouldPersistTaps="handled" contentContainerStyle={{paddingBottom:20,gap:12}}>
  {room?.giftRound&&<View accessibilityRole="summary" accessibilityLiveRegion="polite" style={{flexDirection:'row',alignItems:'center',gap:8,padding:14,borderRadius:iosRadius.control,backgroundColor:room.giftRound.status==='WON'?iosColors.tintSoft:iosColors.brandSoft}}><Ionicons name={room.giftRound.status==='WON'?'gift':'gift-outline'} size={20} color={room.giftRound.status==='WON'?iosColors.tint:iosColors.brand}/><Text style={{flex:1,...iosType.subheadline,fontWeight:'700',color:room.giftRound.status==='WON'?iosColors.tint:iosColors.brand}}>{giftRoundText(room.giftRound)}</Text></View>}

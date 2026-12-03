@@ -104,7 +104,12 @@ function DiscoverySession(){
   const selected=page?.categories.find(c=>c.id===filters.main),selectedChild=selected?.children.find(c=>c.id===filters.sub);
   const activeCount=[filters.main,filters.source!=='all'?filters.source:'',filters.condition,filters.county,filters.min,filters.max].filter(Boolean).length;
   const title=filters.feed==='for-you'?say('為你挑選','Picked for you'):filters.feed==='cp'?say('高CP激推','High value picks'):selectedChild?say(selectedChild.label,selectedChild.en):selected?say(selected.label,selected.en):say('最新上架','Fresh finds');
-  function openProduct(p:DiscoveryProduct){setDetail(p);}
+  // The open item is kept in the address (open=<key>, replacing the entry, never adding one), so coming back from its 代問 or
+  // chat with the browser's back shows it again over the same search (返回是回到上一步, Hank 2026-12-03).
+  const openKey=params.get('open');
+  function openProduct(p:DiscoveryProduct){setDetail(p);setParams(prev=>{const next=new URLSearchParams(prev);next.set('open',p.key);return next;},{replace:true});}
+  function closeProduct(){setDetail(null);setParams(prev=>{const next=new URLSearchParams(prev);next.delete('open');return next;},{replace:true});}
+  useEffect(()=>{if(!openKey||detail?.key===openKey||!page)return;const item=page.items.find(p=>p.key===openKey);if(item)setDetail(item);},[openKey,page]);
   return <section className={'explore-discovery '+(filters.mode==='map'?'in-map':'')} aria-label={say('探索商品','Explore products')}>
     <div className="discovery-heading"><div><p className="discovery-eyebrow">FIND YOUR NEXT LITTLE JOY</p><h1>{filters.mode==='map'?say('探索地圖','Explore map'):say('探索','Explore')}<span className="discovery-title-dot">.</span></h1></div><button className="discovery-map-link" aria-pressed={filters.mode==='map'} onClick={()=>apply({mode:filters.mode==='map'?'list':'map'})}><MapPin size={17}/>{filters.mode==='map'?say('商品列表','Product list'):say('探索地圖','Explore map')}<ArrowUpRight size={14}/></button></div>
     <form className="discovery-search-row" onSubmit={e=>{e.preventDefault();apply({q:search.trim()});}}><label className="discovery-search"><Search size={21}/><input aria-label={say('搜尋商品或品牌','Search products or brands')} placeholder={say('搜尋商品或品牌','Search products or brands')} value={search} onChange={e=>setSearch(e.target.value)}/>{search&&<button type="button" aria-label={say('清除搜尋','Clear search')} onClick={()=>{setSearch('');apply({q:''});}}><X size={17}/></button>}<button className="discovery-search-submit" type="submit">{say('搜尋','Search')}</button></label><button type="button" className="discovery-filter-icon" aria-label={say('篩選商品','Filter products')} onClick={()=>{setDraft(filters);setFilterOpen(true);}}><SlidersHorizontal size={20}/>{activeCount>0&&<b>{activeCount}</b>}</button></form>
@@ -136,6 +141,6 @@ function DiscoverySession(){
       </form>
     </MarketplaceDialog>}
     {giftOpen&&token&&<GiftWatchDialog token={token} preset={filters.sub} onClose={()=>{setGiftOpen(false);setGiftVersion(v=>v+1);}}/>}
-    {detail && <MarketplaceDialog wide title={say('商品詳情', 'Item details')} closeLabel={say('關閉', 'Close')} onClose={() => setDetail(null)} footer={<DiscoveryProductActions item={detail} />}><DiscoveryProductDetail key={detail.key} item={detail} /></MarketplaceDialog>}
+    {detail && <MarketplaceDialog wide title={say('商品詳情', 'Item details')} closeLabel={say('關閉', 'Close')} onClose={closeProduct} footer={<DiscoveryProductActions item={detail} />}><DiscoveryProductDetail key={detail.key} item={detail} /></MarketplaceDialog>}
   </section>;
 }

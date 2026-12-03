@@ -1,9 +1,11 @@
 import { ArrowLeft, Bug, Lightbulb, Shield, Sparkles } from "lucide-react";
-import { Link } from "react-router-dom";
 import { changelogData } from "../data/changelog";
 import { t } from "../utils/localization";
+import { useGoBack } from "../lib/goBack";
 
 export default function ChangelogPage() {
+    // Linked from the footer of every page: Back returns to that page.
+    const goBack = useGoBack("/");
     const getIcon = (type: string) => {
         switch (type) {
             case 'Fix': return <Bug className="w-4 h-4 text-red-500" />;
@@ -26,9 +28,9 @@ export default function ChangelogPage() {
     return (
         <div className="max-w-4xl mx-auto px-4 py-8">
             <div className="flex items-center gap-4 mb-8">
-                <Link to="/" className="p-2 hover:bg-gray-100 rounded-full transition-colors">
-                    <ArrowLeft className="w-6 h-6 text-gray-600" />
-                </Link>
+                <button type="button" aria-label={t('common.back')} onClick={goBack} className="inline-flex min-h-11 min-w-11 items-center justify-center p-2 hover:bg-gray-100 rounded-full transition-colors">
+                    <ArrowLeft className="w-6 h-6 text-gray-600" aria-hidden="true" />
+                </button>
                 <h1 className="text-2xl font-bold text-gray-900">進版日誌 (Changelog)</h1>
             </div>
 

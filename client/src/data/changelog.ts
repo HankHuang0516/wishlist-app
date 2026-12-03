@@ -12,6 +12,7 @@ export interface ChangelogEntry {
 }
 
 export const changelogData: ChangelogEntry[] = [
+ {version:'2.0.870',date:'2026-12-03',title:'代問清單顯示時間、由新到舊',type:'Fullstack',items:[{type:'Fix',content:'Wishlist AI 代問清單改成最近有動態（送出問題、賣家回覆）的排最上面，原本的順序是亂的；每一則都會顯示最後動態的時間。'},{type:'Fix',content:'App 聊天清單的時間在昨天以前會加上日期，不再只顯示幾點幾分。'}]},
  {version:'2.0.869',date:'2026-12-03',title:'已關注贈物就不再顯示介紹卡',type:'Fullstack',items:[{type:'Enhancement',content:'已關注贈物類型的人，進贈物專區不再看到「關注贈物通知」介紹卡，商品直接在最上面；面交安全提醒移到頁尾。'},{type:'Fix',content:'尊榮版的代問額度說明不再寫「每週一重置」。'}]},
  {version:'2.0.868',date:'2026-12-03',title:'贈物抽籤只算真正的使用者',type:'Backend',items:[{type:'Fix',content:'贈物自動代問的留言人數與抽籤不再算入我們自己的測試帳號，留言寫的人數就是真正想索取的使用者人數。'}]},
  {version:'2.0.867',date:'2026-12-01',title:'贈物通知信的商品連結',type:'Fullstack',items:[{type:'Fix',content:'贈物通知 Email 的商品連結改成直接開那件商品的頁面；之前寄出的信裡的舊連結也會自動轉到商品頁，不再顯示「探索連結參數不正確」。'}]},

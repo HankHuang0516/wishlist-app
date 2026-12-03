@@ -95,6 +95,20 @@ export type LeadEvent = {
     payloadHash?: string;
     reservationId?: string;
 };
+// When a 代問 room last changed for the person: the latest question sent or changed, seller reply, send receipt, or the room's
+// creation. Opening a reply (the read marker) is not activity. The inbox is sorted by this, newest first (Hank 2026-12-03).
+export function inquiryActivityAt(r: { createdAt: Date; events: unknown; delivery: unknown }) {
+    let latest = r.createdAt.getTime();
+    const later = (value: unknown) => { const t = typeof value === 'string' ? Date.parse(value) : NaN; if (Number.isFinite(t) && t > latest) latest = t; };
+    for (const e of Array.isArray(r.events) ? r.events : []) later((e as { at?: unknown } | null)?.at);
+    later((r.delivery as { receipt?: { sentAt?: unknown } } | null)?.receipt?.sentAt);
+    return new Date(latest);
+}
+/** The person's rooms newest activity first (ties by id), as {id, activityAt}. */
+export function inquiryInboxOrder(rows: { id: string; createdAt: Date; events: unknown; delivery: unknown }[]) {
+    return rows.map(r => ({ id: r.id, activityAt: inquiryActivityAt(r) }))
+        .sort((a, b) => b.activityAt.getTime() - a.activityAt.getTime() || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+}
 export const isInquiryQuestion = (event: Pick<LeadEvent, 'action'>) => ['ASK', 'REVISE', 'REOPEN'].includes(event.action);
 export function currentInquiryQuestions(events: LeadEvent[]) {
     let start = 0;

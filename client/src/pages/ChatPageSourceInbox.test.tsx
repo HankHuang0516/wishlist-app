@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AuthContext } from '../context/AuthContext';
 import { ApiFailure } from '../lib/marketplaceApi';
 import ChatPage from './ChatPage';
+import { chatTime } from '../lib/chatCopy';
 const { api } = vi.hoisted(() => ({ api: vi.fn() }));
 vi.mock('../lib/marketplaceApi', async original => ({ ...await original<typeof import('../lib/marketplaceApi')>(), api }));
 vi.mock('../components/SourceContactChat', () => ({ default: ({ source }: { source: { title: string; locationPrecision?: string } }) => <><p>Original source: {source.title}</p><p>Saved location: {source.locationPrecision ?? 'PUBLIC_MEETING_POINT'}</p></> }));
@@ -130,3 +131,17 @@ describe('source inquiry inbox language and explicit read recovery', () => {
     expect(reads()).toHaveLength(1); expect(reads()[0][2].signal.aborted).toBe(true); expect(writes()).toHaveLength(0);
   });
 });
+describe('source inquiry inbox time', () => {
+  it('shows each room\'s latest activity in Taiwan time, in the server\'s newest-first order', async () => {
+    localStorage.setItem('user-locale', 'zh-TW');
+    const newer = { ...threads[3], activityAt: '2026-12-02T05:05:00Z', context: { ...context, title: '較新的代問' } };
+    const older = { ...threads[1], activityAt: '2026-11-30T01:00:00Z', context: { ...context, title: '較舊的代問' } };
+    api.mockImplementation(async (_: string, path: string) => path.startsWith('/source-leads/inquiries/mine') ? { items: [newer, older], nextCursor: null } : { items: [], nextCursor: null });
+    render(view());
+    const first = await screen.findByText('較新的代問'), second = screen.getByText('較舊的代問');
+    expect(first.compareDocumentPosition(second) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(first.closest('button')!.textContent).toContain(chatTime(newer.activityAt) + '（台灣時間）'); expect(first.closest('button')!.textContent).toMatch(/2026\D12\D2\D+13:05/);
+    expect(second.closest('button')!.textContent).toContain(chatTime(older.activityAt) + '（台灣時間）'); expect(second.closest('button')!.textContent).toMatch(/2026\D11\D30\D+09:00/);
+  });
+});
+

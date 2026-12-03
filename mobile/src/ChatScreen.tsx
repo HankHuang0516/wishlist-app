@@ -41,7 +41,7 @@ export function ChatInbox({ api, apiUrl, token, userId, activeRoom, onRoomChange
     finally { if (alive.current && current === sequence.current) { setBusy(false); loading.current = false; } }
   }
   async function loadSources(next?:string) {
-    try{const p=await api<{items:{id:string;state:string;context:SourceChatContext;unreadCount?:number}[];nextCursor:string|null}>('/source-leads/inquiries/mine'+(next?'?cursor='+next:''));
+    try{const p=await api<{items:{id:string;state:string;context:SourceChatContext;unreadCount?:number;activityAt?:string}[];nextCursor:string|null}>('/source-leads/inquiries/mine'+(next?'?cursor='+next:''));
       if(!Array.isArray(p.items)||p.items.length>25||p.items.some(t=>!t.context||t.context.id.length!==36||typeof t.context.title!=='string'||typeof t.context.canonicalUrl!=='string'||!t.context.canonicalUrl.startsWith('https://')))throw Error();
       if(alive.current){setSourceThreads(old=>next?[...new Map([...old,...p.items].map(t=>[t.id,t])).values()]:p.items);setSourceCursor(p.nextCursor);setSourceError('');}
     }catch{if(alive.current)setSourceError('Wishlist AI 代問收件暫時無法讀取，請重試。');}

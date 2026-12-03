@@ -247,3 +247,15 @@ it('shows the 贈物專區 intro to someone who follows no gift kind',async()=>{
  expect(screen.getByRole('button',{name:/關注贈物通知/})).toBeInTheDocument();
  expect(screen.queryByText(/贈物請在公開地點面交/)).not.toBeInTheDocument();
 });
+it('keeps the open item in the address, so coming back from its 代問 shows it again over the same search',async()=>{
+ render(view('/explore?max=1500'));await screen.findByText('BenQ 合成螢幕');
+ fireEvent.click(screen.getByRole('button',{name:'查看商品：BenQ 合成螢幕'}));await screen.findByRole('dialog');
+ expect(screen.getByTestId('location').textContent).toContain('open='+encodeURIComponent(p.key));expect(screen.getByTestId('location').textContent).toContain('max=1500');
+ fireEvent.click(screen.getByRole('button',{name:'關閉'}));await waitFor(()=>expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+ expect(screen.getByTestId('location').textContent).not.toContain('open=');expect(screen.getByTestId('location').textContent).toContain('max=1500');
+});
+it('opens the item named in the address when the list arrives (the way back from its chat)',async()=>{
+ render(view('/explore?max=1500&open='+encodeURIComponent(p.key)));
+ const dialog=await screen.findByRole('dialog');expect(dialog).toHaveTextContent('BenQ 合成螢幕');
+ expect(publicApi.mock.calls.every(c=>!String(c[0]).includes('open='))).toBe(true);
+});

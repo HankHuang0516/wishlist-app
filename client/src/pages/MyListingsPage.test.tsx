@@ -1,6 +1,6 @@
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { MemoryRouter } from 'react-router-dom';
+import { MemoryRouter, Route, Routes, useLocation, useNavigationType } from 'react-router-dom';
 import { AuthContext } from '../context/AuthContext';
 import MyListingsPage from './MyListingsPage';
 import { marketplaceOrigin } from '../lib/managedListingWeb';
@@ -719,4 +719,12 @@ describe('original App status details within tab groups', () => {
     }
     expect(fetcher.mock.calls).toHaveLength(1);
   });
+});
+// Owner rule (Hank, 2026-12-03): My listings is opened from settings, a listing's page and both selling pages, so its
+// Back says just 返回 and returns to whichever it was; opened directly, it replaces itself with settings.
+describe('my listings Back returns to the previous step',()=>{
+ function Where(){const location=useLocation(),type=useNavigationType();return <output aria-label="where">{location.pathname+' '+type}</output>;}
+ const routed=(entries:string[])=><MemoryRouter initialEntries={entries}><AuthContext.Provider value={auth}><Where/><Routes><Route path="/my-listings" element={<MyListingsPage/>}/><Route path="/listings/:id" element={<p>原商品頁</p>}/><Route path="/settings" element={<p>設定頁</p>}/></Routes></AuthContext.Provider></MemoryRouter>;
+ it('returns to the listing page that opened it',async()=>{vi.stubGlobal('fetch',vi.fn(async()=>ok({items:[row],nextCursor:null})));render(routed(['/listings/'+id,'/my-listings']));await screen.findByRole('article');fireEvent.click(screen.getByRole('button',{name:'返回'}));expect(screen.getByLabelText('where')).toHaveTextContent('/listings/'+id+' POP');expect(screen.getByText('原商品頁')).toBeInTheDocument();});
+ it('opened directly, replaces itself with settings and never names a fixed place',async()=>{localStorage.setItem('user-locale','en-US');vi.stubGlobal('fetch',vi.fn(async()=>ok({items:[row],nextCursor:null})));render(routed(['/my-listings']));await screen.findByRole('article');expect(screen.queryByText(/Back to Settings|返回我的／設定/)).toBeNull();fireEvent.click(screen.getByRole('button',{name:'Back'}));expect(screen.getByLabelText('where')).toHaveTextContent('/settings REPLACE');});
 });

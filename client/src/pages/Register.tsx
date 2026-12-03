@@ -12,7 +12,7 @@ export default function Register() {
   const [name,setName]=useState(''),[email,setEmail]=useState(''),[phoneNumber,setPhone]=useState(''),[password,setPassword]=useState(''),[confirmation,setConfirmation]=useState(''),[birthday,setBirthday]=useState('');
   const [issue,setIssue]=useState(''),[taken,setTaken]=useState(false),[uncertain,setUncertain]=useState(false),[created,setCreated]=useState<{email:string;sent:boolean}|null>(null);
   const {busy,run}=useAuthRequest(),{isAuthenticated}=useAuth(),navigate=useNavigate();
-  useEffect(()=>{if(isAuthenticated)navigate('/dashboard');},[isAuthenticated,navigate]);
+  useEffect(()=>{if(isAuthenticated)navigate('/dashboard',{replace:true});},[isAuthenticated,navigate]);
   async function submit(event:React.FormEvent) {
     event.preventDefault();if(busy||created||uncertain)return;setIssue('');setTaken(false);
     try {const payload=registrationPayload({name,email,phoneNumber,password,confirmation,birthday});const ack=await run('/register',payload);if(!ack)return;const proof=registrationAck(ack,payload.email);setPassword('');setConfirmation('');setCreated({email:payload.email,sent:proof.sent});Analytics.logSignUp('email');}

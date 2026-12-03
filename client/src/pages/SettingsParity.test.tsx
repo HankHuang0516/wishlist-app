@@ -1,7 +1,7 @@
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { StrictMode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
+import { MemoryRouter, Route, Routes, useLocation, useNavigationType } from 'react-router-dom';
 import { AuthContext, AuthProvider } from '../context/AuthContext';
 import { persistSession, readSession } from '../lib/authSession';
 import { getFullApiUrl } from '../config';
@@ -18,7 +18,7 @@ const profile = { id: 19, profileVersion: 0, name: '合成帳號', phoneNumber: 
 const ok = (value: unknown) => ({ ok: true, status: 200, json: async () => value });
 const view = (value = auth) => <MemoryRouter initialEntries={['/settings?section=profile']}><AuthContext.Provider value={value}><SettingsPage /></AuthContext.Provider></MemoryRouter>;
 function LoginDestination() { const route=useLocation();return <output aria-label="Login destination">{route.pathname+route.search}</output>; }
-const goSection=(section:string)=>{const back=screen.queryByRole('link',{name:/返回我的設定|Back to settings/});if(back)fireEvent.click(back);fireEvent.click(screen.getByRole('link',{name:section,exact:true}));};
+const goSection=(section:string)=>{const back=screen.queryByRole('button',{name:/返回我的設定|Back to settings/});if(back)fireEvent.click(back);fireEvent.click(screen.getByRole('link',{name:section,exact:true}));};
 const languageButton=(name:string)=>screen.getByRole('button',{name,hidden:true});
 const routedSettings=()=> <MemoryRouter initialEntries={['/settings']}><AuthProvider><Routes><Route path="/settings" element={<SettingsPage/>}/><Route path="/login" element={<LoginDestination/>}/></Routes></AuthProvider></MemoryRouter>;
 describe('actual settings and auth provider security navigation',()=>{
@@ -185,7 +185,7 @@ describe('settings hub retains web-only functionality while adding app actions',
     contact.setAttribute('open', '');
     expect(screen.getAllByLabelText('生日')).toHaveLength(1);
     for (const label of ['公開生日', '公開手機號碼', '公開真實姓名', '公開電子信箱', '公開寄送地址']) expect(screen.getByRole('button', { name: label })).toBeInTheDocument();
-    goSection('個人資料');fireEvent.click(screen.getByRole('link',{name:/返回我的設定/}));expect(screen.getByRole('link', { name: /我的商品 · 閱覽與管理/ })).toHaveAttribute('href', '/my-listings');
+    goSection('個人資料');fireEvent.click(screen.getByRole('button',{name:/返回我的設定/}));expect(screen.getByRole('link', { name: /我的商品 · 閱覽與管理/ })).toHaveAttribute('href', '/my-listings');
     expect(screen.getByRole('link', { name: /刊登好物/ })).toHaveAttribute('href', '/sell');
     expect(screen.getByRole('link', { name: /通知設定/ })).toHaveAttribute('href', '/settings/notifications');
     goSection('權益與進階功能');const advanced = screen.getByText('進階功能').closest('details')!;
@@ -328,6 +328,21 @@ describe('settings hub retains web-only functionality while adding app actions',
     fireEvent.click(screen.getByRole('button',{name:'安全取消原操作'}));fireEvent.click(screen.getByRole('button',{name:'確認停止原操作'}));
     await screen.findByText(/原操作已安全取消/);await vi.waitFor(()=>expect(input).not.toBeDisabled());expect(input).toHaveValue('取消但保留草稿');
     const body=JSON.parse(fetcher.mock.calls.find(call=>call[0].endsWith('/abandon'))![1]!.body as string);expect(Object.keys(body)).toEqual(['requestHash']);
+  });
+});
+// Owner rule (Hank, 2026-12-03): a section's Back goes back to the settings home that opened it rather than adding
+// another settings entry; a section opened directly replaces itself with the settings home.
+describe('settings section Back returns to the previous step',()=>{
+  function Where(){const route=useLocation(),type=useNavigationType();return <output aria-label="where">{route.pathname+route.search+' '+type}</output>;}
+  const routed=(entries:string[])=><MemoryRouter initialEntries={entries}><AuthContext.Provider value={auth}><Where/><SettingsPage/></AuthContext.Provider></MemoryRouter>;
+  it('goes back to the settings home it came from',async()=>{
+    vi.stubGlobal('fetch',vi.fn(async()=>ok(profile)));render(routed(['/settings']));
+    fireEvent.click(await screen.findByRole('link',{name:'語言與顯示',exact:true}));expect(screen.getByLabelText('where')).toHaveTextContent('/settings?section=language PUSH');
+    fireEvent.click(screen.getByRole('button',{name:/返回我的設定/}));expect(screen.getByLabelText('where')).toHaveTextContent('/settings POP');
+  });
+  it('opened directly, replaces itself with the settings home',async()=>{
+    vi.stubGlobal('fetch',vi.fn(async()=>ok(profile)));render(routed(['/settings?section=language']));
+    fireEvent.click(await screen.findByRole('button',{name:/返回我的設定/}));expect(screen.getByLabelText('where')).toHaveTextContent('/settings REPLACE');
   });
 });
 

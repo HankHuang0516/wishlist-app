@@ -61,7 +61,7 @@ const english = {
   "已失效": "Expired",
   "已失效 · 日期已過": "Expired · deadline passed",
   "已移除": "Removed",
-  "返回我的／設定": "Back to Settings",
+  "返回": "Back",
   "我的商品": "My listings",
   "刊登好物": "Sell an item",
   "我的商品狀態": "My listing statuses",

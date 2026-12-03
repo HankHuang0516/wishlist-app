@@ -1,6 +1,6 @@
 import { StrictMode } from 'react';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { Link, MemoryRouter, useLocation } from 'react-router-dom';
+import { Link, MemoryRouter, useLocation, useNavigate } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AuthProvider, useAuth } from './AuthContext';
 import { AUTH_SESSION_KEY, persistSession, readSession } from '../lib/authSession';
@@ -191,4 +191,12 @@ describe('real provider session restoration and isolation', () => {
     now += 120_000; await act(async () => {}); expect(fetcher).toHaveBeenCalledTimes(1);
     fireEvent.click(screen.getByRole('button', { name: 'Recheck account' })); await waitFor(() => expect(screen.queryByText(/Account requests are temporarily limited/)).not.toBeInTheDocument()); expect(fetcher).toHaveBeenCalledTimes(2);
   });
+});
+// Owner rule (Hank, 2026-12-03): the page signed in to replaces the sign-in page, so Back from it returns to the page
+// before signing in instead of to the sign-in page (which would only send a signed-in person forward again).
+it('signing in replaces the sign-in page in the history', () => {
+  function GoBack() { const navigate = useNavigate(); return <button onClick={() => navigate(-1)}>上一頁</button>; }
+  render(<MemoryRouter initialEntries={['/explore', '/login?next=%2Fsettings']}><AuthProvider><Probe /><GoBack /></AuthProvider></MemoryRouter>);
+  fireEvent.click(screen.getByRole('button', { name: '切換帳號' })); expect(screen.getByTestId('route')).toHaveTextContent('/settings');
+  fireEvent.click(screen.getByRole('button', { name: '上一頁' })); expect(screen.getByTestId('route').textContent).toBe('/explore');
 });

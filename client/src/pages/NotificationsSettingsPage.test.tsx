@@ -1,6 +1,6 @@
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { MemoryRouter } from 'react-router-dom';
+import { MemoryRouter, Route, Routes, useLocation, useNavigationType } from 'react-router-dom';
 import { AuthContext } from '../context/AuthContext';
 import { parseProfileJournal, profileJournal } from '../lib/profileWeb';
 import { pendingRequestKey, privatePendingStore, PendingStoreError } from '../lib/webPendingStore';
@@ -197,5 +197,21 @@ describe('real notification preference, not simulated saved feedback', () => {
         await vi.waitFor(() => expect(pending.size).toBe(0));
         expect(document.body.textContent).not.toMatch(/draft|[\u3400-\u9fff]/);
         expect(fetcher.mock.calls.filter(call => call[0].endsWith('/abandon'))).toHaveLength(1);
+    });
+});
+// Owner rule (Hank, 2026-12-03): Back goes back to settings, the page that opened notification settings, instead of
+// adding another settings entry; opened directly (for example from an email), it replaces itself with settings.
+describe('notification settings Back returns to the previous step', () => {
+    function Where() { const location = useLocation(), type = useNavigationType(); return <output aria-label="where">{location.pathname + location.search + ' ' + type}</output>; }
+    const routed = (entries: string[]) => <MemoryRouter initialEntries={entries}><AuthContext.Provider value={auth}><Where /><Routes><Route path="/settings/notifications" element={<NotificationsSettingsPage />} /><Route path="/settings" element={<p>設定頁</p>} /></Routes></AuthContext.Provider></MemoryRouter>;
+    it('goes back to the settings entry that opened it', async () => {
+        vi.stubGlobal('fetch', withNotifications(vi.fn(async () => ok(profile)) as typeof fetch)); render(routed(['/settings', '/settings/notifications']));
+        fireEvent.click(await screen.findByRole('button', { name: '返回' }));
+        expect(screen.getByLabelText('where')).toHaveTextContent('/settings POP');
+    });
+    it('opened directly, replaces itself with settings', async () => {
+        vi.stubGlobal('fetch', withNotifications(vi.fn(async () => ok(profile)) as typeof fetch)); render(routed(['/settings/notifications']));
+        fireEvent.click(await screen.findByRole('button', { name: '返回' }));
+        expect(screen.getByLabelText('where')).toHaveTextContent('/settings REPLACE');
     });
 });

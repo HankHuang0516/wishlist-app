@@ -1,6 +1,6 @@
 import { fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { MemoryRouter } from 'react-router-dom';
+import { MemoryRouter, Route, Routes, useLocation, useNavigationType } from 'react-router-dom';
 import { AuthContext } from '../context/AuthContext';
 import PrivacyPolicy from './PrivacyPolicy';
 import SupportPage from './SupportPage';
@@ -40,5 +40,27 @@ describe('store-facing support and privacy pages', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Contact support' }));
     expect(screen.getByText('Email (Required for reply)')).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Delete account and data' })).toHaveAttribute('href', '/account-deletion');
+  });
+});
+
+// Owner rule (Hank, 2026-12-03): Back returns to the page that opened the policy; opened directly or in a new tab
+// (no earlier page of the site), it goes to the home page instead of doing nothing or leaving the site.
+describe('policy Back returns to the previous step', () => {
+  function Where() { const location = useLocation(), type = useNavigationType(); return <output aria-label="where">{location.pathname + ' ' + type}</output>; }
+  const routed = (entries: string[]) => <MemoryRouter initialEntries={entries}><AuthContext.Provider value={auth}><Where /><Routes>
+    <Route path="/" element={<p>首頁</p>} /><Route path="/support" element={<SupportPage />} /><Route path="/privacy" element={<PrivacyPolicy />} /><Route path="/terms" element={<TermsOfUse />} />
+  </Routes></AuthContext.Provider></MemoryRouter>;
+  it.each(['/privacy', '/terms'])('%s returns to the page that opened it', path => {
+    localStorage.setItem('user-locale', 'en-US');
+    render(routed(['/support', path]));
+    fireEvent.click(screen.getByRole('button', { name: 'Go back' }));
+    expect(screen.getByLabelText('where')).toHaveTextContent('/support POP');
+  });
+  it.each(['/privacy', '/terms'])('%s opened directly goes to the home page without adding an entry', path => {
+    localStorage.setItem('user-locale', 'en-US');
+    render(routed([path]));
+    fireEvent.click(screen.getByRole('button', { name: 'Go back' }));
+    expect(screen.getByLabelText('where')).toHaveTextContent('/ REPLACE');
+    expect(screen.getByText('首頁')).toBeInTheDocument();
   });
 });

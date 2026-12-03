@@ -1,6 +1,6 @@
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { MemoryRouter } from 'react-router-dom';
+import { MemoryRouter, Route, Routes, useLocation, useNavigationType } from 'react-router-dom';
 import { AuthContext } from '../context/AuthContext';
 import PurchaseHistoryPage from './PurchaseHistoryPage';
 const at='2020-01-02T03:04:05.000Z';
@@ -63,6 +63,14 @@ describe('retained transaction and claim history',()=>{
   vi.stubGlobal('fetch',vi.fn(async(url:string)=>ok(url.endsWith('purchases')?[{id:4,updatedAt:at,unavailable:true},{...gift,link:'javascript:alert(1)',imageUrl:'data:text/html,bad'}]:[])));render(page());await screen.findByText('This claimed wish is currently unavailable');expect(screen.getByText('Link unavailable')).toBeInTheDocument();expect(screen.queryByRole('link',{name:'Open original item link'})).not.toBeInTheDocument();expect(screen.queryByRole('img')).not.toBeInTheDocument();
  });
  it('renders Chinese labels and still works in English when locale storage fails',async()=>{
-  localStorage.setItem('user-locale','zh-TW');vi.stubGlobal('fetch',vi.fn(async()=>ok([])));const mounted=render(page());await screen.findByText('沒有帳號交易紀錄');expect(screen.getByRole('link',{name:'返回設定'})).toHaveAttribute('href','/settings');mounted.unmount();const get=vi.spyOn(window.localStorage,'getItem').mockImplementation(()=>{throw Error('unavailable');});render(page());await screen.findByText('No account transactions');get.mockRestore();
+  localStorage.setItem('user-locale','zh-TW');vi.stubGlobal('fetch',vi.fn(async()=>ok([])));const mounted=render(page());await screen.findByText('沒有帳號交易紀錄');expect(screen.getByRole('button',{name:'返回設定'})).toBeInTheDocument();mounted.unmount();const get=vi.spyOn(window.localStorage,'getItem').mockImplementation(()=>{throw Error('unavailable');});render(page());await screen.findByText('No account transactions');get.mockRestore();
  });
+});
+// Owner rule (Hank, 2026-12-03): Back goes back to settings, the page that opened it, instead of adding a new settings
+// entry on top; opened directly, it replaces itself with settings.
+describe('Back to settings',()=>{
+ function Where(){const location=useLocation(),type=useNavigationType();return <output aria-label="where">{location.pathname+location.search+' '+type}</output>;}
+ const routed=(entries:string[])=><MemoryRouter initialEntries={entries}><AuthContext.Provider value={auth}><Where/><Routes><Route path="/purchase-history" element={<PurchaseHistoryPage/>}/><Route path="/settings" element={<p>設定頁</p>}/></Routes></AuthContext.Provider></MemoryRouter>;
+ it('goes back to the settings entry that opened it',async()=>{vi.stubGlobal('fetch',vi.fn(async()=>ok([])));render(routed(['/settings?section=services','/purchase-history']));await screen.findByText('No account transactions');fireEvent.click(screen.getByRole('button',{name:'Back to Settings'}));expect(screen.getByLabelText('where')).toHaveTextContent('/settings?section=services POP');});
+ it('opened directly, replaces itself with settings',async()=>{vi.stubGlobal('fetch',vi.fn(async()=>ok([])));render(routed(['/purchase-history']));await screen.findByText('No account transactions');fireEvent.click(screen.getByRole('button',{name:'Back to Settings'}));expect(screen.getByLabelText('where')).toHaveTextContent('/settings REPLACE');});
 });

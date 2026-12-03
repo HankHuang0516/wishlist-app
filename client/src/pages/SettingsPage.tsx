@@ -19,6 +19,7 @@ import { useAvatarUpload } from '../lib/useAvatarUpload';
 import { WebsiteUpdateControls } from '../components/WebUpdateNotice';
 import { WebAppInstallControls } from '../components/WebAppInstallControls';
 import { useWebAppInstall } from '../context/WebAppInstallContext';
+import { useGoBack } from '../lib/goBack';
 
 export default function SettingsPage() {
     const { token, user } = useAuth();
@@ -29,6 +30,8 @@ function SettingsSession() {
     const { token, user, redirectingToLogin } = useAuth();
     const navigate = useNavigate();
     const location = useLocation();
+    // A section is opened from the settings home, so Back goes back to it rather than adding another entry.
+    const goBack = useGoBack('/settings');
     const sectionParam=new URLSearchParams(location.search).get('section');
     const section=['profile','security','language','services'].includes(sectionParam??'')?sectionParam:'home';
     const sectionNames={home:settingsChinese()?'我的設定':'My settings',profile:st('個人資料'),security:settingsChinese()?'帳號安全':'Account security',language:settingsChinese()?'語言與顯示':'Language & display',services:settingsChinese()?'權益與進階功能':'Benefits & advanced services'};
@@ -114,7 +117,7 @@ function SettingsSession() {
                     {feedback.message}
                 </div>
             )}
-            <header className="space-y-3">{section!=='home'&&<Link className="inline-flex min-h-11 items-center text-blue-800 aria-disabled:opacity-50" aria-disabled={securityBusy} onClick={event=>{if(securityBusy)event.preventDefault();}} to="/settings">{settingsChinese()?'‹ 返回我的設定':'‹ Back to settings'}</Link>}<h1 className="text-2xl font-bold leading-8 text-muji-primary">{sectionNames[section as keyof typeof sectionNames]}</h1></header>
+            <header className="space-y-3">{section!=='home'&&<button type="button" className="inline-flex min-h-11 items-center text-blue-800 aria-disabled:opacity-50" aria-disabled={securityBusy} onClick={()=>{if(!securityBusy)goBack();}}><span aria-hidden="true" className="mr-1">‹</span>{settingsChinese()?'返回我的設定':'Back to settings'}</button>}<h1 className="text-2xl font-bold leading-8 text-muji-primary">{sectionNames[section as keyof typeof sectionNames]}</h1></header>
 
             {settings.notice && <section aria-label={st("個人資料儲存狀態")} className="rounded-md border bg-white p-3 text-sm"><p role="status">{settingsMessage(settings.notice)}</p>
                 {settings.pending && <div className="mt-2 flex flex-wrap gap-2">

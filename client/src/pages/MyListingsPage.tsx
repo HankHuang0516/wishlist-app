@@ -3,6 +3,7 @@ import { managementText as t, managementEnglish } from '../lib/listingManagement
 import { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
+import { useGoBack } from '../lib/goBack';
 import { api, ApiFailure } from '../lib/marketplaceApi';
 import { earliestExtensionDate, managementTab, managementStatusText, MANAGEMENT_TABS, marketplaceOrigin,
   ManagedListingError, parseManagedListing, parseManagedListingPage } from '../lib/managedListingWeb';
@@ -27,6 +28,8 @@ export default function MyListingsPage() {
 
 function MyListingsSession({ token, userId }: { token: string; userId: number }) {
   const origin = marketplaceOrigin();
+  // Reached from settings, a listing's page and both selling pages: Back returns to whichever it was.
+  const goBack = useGoBack('/settings');
   const [rows, setRows] = useState<ManagedListing[]>([]), [cursor, setCursor] = useState<string | null>(null);
   const [tab, setTab] = useState<ManagementTab>('在售'), [busy, setBusy] = useState(false);
   const [issue, setIssue] = useState(''), [notice, setNotice] = useState('');
@@ -250,7 +253,7 @@ function MyListingsSession({ token, userId }: { token: string; userId: number })
       <p className="mb-5 text-sm leading-6 text-gray-600">{t("停止後，新的地圖搜尋不再顯示此商品；商品頁的公開照片與約略位置仍保留。先前已載入的地圖資料需重新載入才能更新。")}</p>
       <Button disabled={busy || !!unconfirmed || !pendingLoaded} onClick={()=>{const {item,display}=mapConfirmation;setMapConfirmation(null);void mutate(item,'MAP',{display,consentToMap:display});}}>{mapConfirmation.display ? t("確認這次顯示一小時") : t("確認停止地圖顯示")}</Button>
     </MarketplaceDialog>}
-    <Link to="/settings" className="text-blue-700">{t("返回我的／設定")}</Link>
+    <button type="button" className="text-blue-700" onClick={goBack}>{t("返回")}</button>
     <div className="flex items-center justify-between gap-3"><h1 className="text-3xl font-bold">{t("我的商品")}</h1><Link to="/sell" className="rounded-xl bg-blue-600 text-white p-3">{t("刊登好物")}</Link></div>
     <div role="tablist" aria-label={t("我的商品狀態")} className="flex gap-2 overflow-x-auto pb-1">{MANAGEMENT_TABS.map(name => <button key={name} type="button" role="tab" aria-selected={tab === name}
       className={`min-h-11 shrink-0 whitespace-nowrap rounded-full px-4 ${tab === name ? 'bg-blue-600 text-white' : 'bg-white border'}`}

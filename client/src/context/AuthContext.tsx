@@ -57,7 +57,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     try { clean = persistSession(localStorage, next, getFullApiUrl()); }
     catch { throw new Error(authNotice('loginSaveFailed')); }
     replace(next); setNotice(clean ? '' : 'loginCleanupFailed');
-    navigation.current(authReturnTo(returnTo));
+    // The page signed in to replaces the sign-in page, so its Back returns to the page before signing in (Hank 2026-12-03).
+    navigation.current(authReturnTo(returnTo), { replace: true });
   }, [replace]);
   const refreshUser = useCallback(async () => {
     const original = current.current;

@@ -12,6 +12,7 @@ import { Card,CardContent,CardHeader,CardTitle } from '../components/ui/Card';
 import { Button } from '../components/ui/Button';
 import { User,Smartphone,MapPin,Tag,Gift,UserPlus,UserMinus,EyeOff,ArrowLeft,Calendar } from 'lucide-react';
 import { t } from '../utils/localization';
+import { useGoBack } from '../lib/goBack';
 
 export default function FriendProfilePage(){
     const {id}=useParams(),{token,user}=useAuth();
@@ -22,6 +23,7 @@ export default function FriendProfilePage(){
 function ProfileSession({token,userId,targetId}:{token:string;userId:number;targetId:number}){
     const [profile,setProfile]=useState<PublicProfile|null>(null),[loading,setLoading]=useState(true),[error,setError]=useState(''),[reload,setReload]=useState(0),[confirm,setConfirm]=useState(false);
     const epoch=useRef(0);
+    const goBack=useGoBack('/social');
     const confirmed=useRef<FollowState|null>(null);
     const follow=useFollowOperation(token,userId,state=>{if(state.targetUserId===targetId&&(!confirmed.current||state.followingVersion>=confirmed.current.followingVersion)){confirmed.current=state;setProfile(previous=>previous?{...previous,isFollowing:state.isFollowing}:null);}});
     useEffect(()=>{
@@ -40,7 +42,7 @@ function ProfileSession({token,userId,targetId}:{token:string;userId:number;targ
     const renderField=(label:string,value:string|null,Icon:ComponentType<{className?:string}>)=><div className={'flex min-w-0 items-center gap-4 rounded-lg border p-4 '+(value===null?'bg-gray-50 border-gray-100':'bg-white border-muji-border')}>
         <Icon className="h-5 w-5 shrink-0 text-gray-500" /><div className="min-w-0"><p className="text-xs text-gray-500">{label}</p><p className="break-words font-medium">{value===null?t('friend.hidden'):value||t('friend.notSet')}</p></div></div>;
     return <div className="mx-auto max-w-2xl space-y-6 p-4 pb-20">
-        <div className="flex items-center gap-3 border-b py-3"><Link aria-label={t('friend.backFriends')} className="inline-flex min-h-11 min-w-11 items-center justify-center" to="/social"><ArrowLeft className="h-6 w-6" /></Link><h1 className="text-lg font-bold">{t('friend.title')}</h1></div>
+        <div className="flex items-center gap-3 border-b py-3"><button type="button" aria-label={t('common.back')} className="inline-flex min-h-11 min-w-11 items-center justify-center" onClick={goBack}><ArrowLeft className="h-6 w-6" aria-hidden="true" /></button><h1 className="text-lg font-bold">{t('friend.title')}</h1></div>
         <FollowRecovery operation={follow} />
         {loading&&<p role="status">{t('common.processing')}</p>}
         {error&&<div role="alert"><p>{t(error)}</p><Button className="mt-2 min-h-11" onClick={()=>setReload(n=>n+1)}>{t('friend.retry')}</Button></div>}

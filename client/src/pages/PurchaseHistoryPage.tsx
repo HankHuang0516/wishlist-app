@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
+import { useGoBack } from '../lib/goBack';
 import { Button } from '../components/ui/Button';
 import { Gift, ExternalLink, ShoppingBag } from 'lucide-react';
 import { HistoryReadError, historyImage, historyLink, parseAccountHistory, parseClaimHistory, readHistory, type AccountTransaction, type ClaimedItem } from '../lib/purchaseHistoryWeb';
@@ -59,7 +60,9 @@ function Claim({ row }: { row: ClaimedItem }) {
 }
 function PurchaseHistorySession({ token }: { token: string }) {
     const account = useHistory('account', token, parseAccountHistory), claims = useHistory('claims', token, parseClaimHistory);
-    return <div className="mx-auto max-w-4xl space-y-8 py-6"><div className="flex flex-wrap items-center justify-between gap-3"><h1 className="text-2xl font-bold">{ht('交易與送禮紀錄')}</h1><Link className={linkClass} to="/settings">{ht('返回設定')}</Link></div>
+    // Only settings links here, so Back returns to settings — by going back, not by adding another entry.
+    const goBack = useGoBack('/settings');
+    return <div className="mx-auto max-w-4xl space-y-8 py-6"><div className="flex flex-wrap items-center justify-between gap-3"><h1 className="text-2xl font-bold">{ht('交易與送禮紀錄')}</h1><button type="button" className={linkClass} onClick={goBack}>{ht('返回設定')}</button></div>
         <section aria-labelledby="account-history-title" className="space-y-4"><h2 id="account-history-title" className="flex items-center gap-2 text-xl font-semibold"><ShoppingBag aria-hidden="true" className="h-6 w-6" />{ht('帳號交易紀錄')}</h2><p className="text-sm text-gray-600">{ht('目前未開放新的購買與訂閱；這裡保留既有帳號紀錄。')}</p><ReadNotice {...account} kind="account" />{account.reading.phase === 'ready' && <Transactions rows={account.reading.data} />}</section>
         <section aria-labelledby="claim-history-title" className="space-y-4"><h2 id="claim-history-title" className="flex items-center gap-2 text-xl font-semibold"><Gift aria-hidden="true" className="h-6 w-6" />{ht('送禮認領紀錄')}</h2><p className="text-sm text-gray-600">{ht('這是目前仍由你認領的願望，不是付款或送達證明。清單刪除或取消認領後可能不再列出。')}</p><ReadNotice {...claims} kind="claims" />{claims.reading.phase === 'ready' && (claims.reading.data.length ? claims.reading.data.map(row => <Claim key={row.id} row={row} />) : <p className="rounded-lg border bg-white p-6 text-center text-gray-500">{ht('目前沒有送禮認領')}</p>)}</section></div>;
 }

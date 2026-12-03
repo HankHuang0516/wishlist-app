@@ -5,6 +5,7 @@ import { ArrowLeft, Check } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import { useSettingsProfile } from '../lib/useSettingsProfile';
+import { useGoBack } from '../lib/goBack';
 import { Button } from '../components/ui/Button';
 import { Card, CardContent, CardHeader, CardTitle } from '../components/ui/Card';
 import { t } from '../utils/localization';
@@ -24,15 +25,16 @@ function NotificationsSession({ token, userId }: { token: string; userId: number
     // Share Settings' encrypted, API/account-scoped operation journal. A
     // pending personal-profile operation must never be replaced by a toggle.
     const settings = useSettingsProfile(token, userId);
+    const goBack = useGoBack('/settings');
     const notice = settings.notice === '資料已被其他操作更新；本次未套用。請核對保留的草稿後再儲存。'
         ? '資料已被其他操作更新；本次未套用。畫面顯示後台目前偏好，請核對後再操作。'
         : settings.notice === '原操作已安全取消，不會再套用；未儲存的草稿仍保留在本頁。'
             ? '原操作已安全取消，不會再套用；後台已儲存的偏好不會撤回。'
             : settings.notice;
     return <div className="container mx-auto p-4 max-w-2xl">
-        <Link className="inline-flex min-h-11 items-center mb-4 text-muji-primary" to="/settings">
+        <button type="button" className="inline-flex min-h-11 items-center mb-4 text-muji-primary" onClick={goBack}>
             <ArrowLeft className="w-4 h-4 mr-2" aria-hidden="true" />{t('common.back')}
-        </Link>
+        </button>
         <h1 className="text-2xl font-bold text-muji-primary mb-6">{t('settings.notifications')}</h1>
         <NotificationPreferencesControls token={token} userId={userId}/>
         <section id="gift-watch" className="mb-5 space-y-3 rounded-2xl border bg-white p-5"><h2 className="text-lg font-semibold">{getDisplayLocale().startsWith('zh') ? '贈物通知' : 'Giveaway notices'}</h2><GiftWatchSummary token={token} /></section>

@@ -27,7 +27,7 @@ import prisma from '../lib/prisma';
 import { authenticateToken, AuthRequest } from '../middleware/auth';
 import { marketplaceAdmin } from '../middleware/marketplaceAdmin';
 import { isListingId } from '../lib/listingRules';
-import { LeadError, object, exact, parseLead, leadCurrent, leadDTO, digest, transferSnapshot, routeCurrent, contactRoutingDTO, publicUrl, ref, date, LeadEvent } from '../lib/sourceLeadRules';
+import { LeadError, object, exact, parseLead, leadCurrent, leadDTO, digest, transferSnapshot, routeCurrent, contactRoutingDTO, publicUrl, ref, date, LeadEvent, inquiryInboxOrder } from '../lib/sourceLeadRules';
 import { PLATFORM_CHANNELS, platformRoute, platformMessagePayload, platformRelayIdentity, buyerChannel, relayLevel, type RelayLevel } from '../lib/sourcePlatformRelay';
 import { giftPrepare, giftDelivered, giftReplyRoom, giftReplied, leadIsGift, testBuyer } from '../lib/giftRound';
 import { giftView } from '../lib/giftNotice';
@@ -389,8 +389,13 @@ export function createSourceLeadRoutes() {
     } });
     router.get('/inquiries/mine', authenticateToken, async (req: AuthRequest, res) => { try {
         if (!req.user || Object.keys(req.query).some(k=>k!=='cursor') || (req.query.cursor&&!isListingId(req.query.cursor))) return res.sendStatus(404);
-        const rows=await prisma.sourceLeadInquiry.findMany({where:{buyerUserId:req.user.id},include:{lead:true},orderBy:{id:'asc'},take:26,...(req.query.cursor?{cursor:{id:String(req.query.cursor)},skip:1}:{})});
-        return res.json({items:rows.slice(0,25).map(r=>({id:r.id,leadId:r.leadId,state:r.state,unreadCount:Math.max(0,r.replySequence-r.lastReadReplySequence),context:{id:r.leadId,title:r.lead.title,canonicalUrl:r.lead.canonicalUrl,county:r.lead.county,district:r.lead.district,...(isCountyIllustration(r.lead.evidence)?{locationPrecision:'COUNTY_ILLUSTRATION'}:isContactLocation(r.lead.evidence)?{locationPrecision:'CONTACT_FOR_LOCATION'}:{}),contactRouting:contactRoutingDTO(r.lead),publicFacts:{priceText:object(r.lead.evidence).publicFacts?.priceText??'售價待詢問'},media:enabled()&&leadCurrent(r.lead)?sourceLeadMediaDTO(r.lead):[],priceText:object(r.lead.evidence).publicFacts?.priceText??'售價待詢問',thumbnailUrl:enabled()&&leadCurrent(r.lead)?sourceLeadMediaDTO(r.lead)[0]?.thumbnailUrl:undefined}})),nextCursor:rows.length>25?rows[24].id:null});
+        // Newest activity first, each with its activityAt (it was id order, effectively random, and had no time). The cursor is
+        // the last id of the previous page; a cursor no longer in the list ends the list.
+        const order=inquiryInboxOrder(await prisma.sourceLeadInquiry.findMany({where:{buyerUserId:req.user.id},select:{id:true,createdAt:true,events:true,delivery:true}}));
+        const start=req.query.cursor?order.findIndex(r=>r.id===String(req.query.cursor))+1:0,slice=start>0||!req.query.cursor?order.slice(start,start+26):[];
+        const found=new Map((await prisma.sourceLeadInquiry.findMany({where:{buyerUserId:req.user.id,id:{in:slice.slice(0,25).map(r=>r.id)}},include:{lead:true}})).map(r=>[r.id,r]));
+        const rows=slice.slice(0,25).flatMap(o=>{const r=found.get(o.id);return r?[{...r,activityAt:o.activityAt}]:[];});
+        return res.json({items:rows.map(r=>({id:r.id,leadId:r.leadId,state:r.state,activityAt:r.activityAt.toISOString(),unreadCount:Math.max(0,r.replySequence-r.lastReadReplySequence),context:{id:r.leadId,title:r.lead.title,canonicalUrl:r.lead.canonicalUrl,county:r.lead.county,district:r.lead.district,...(isCountyIllustration(r.lead.evidence)?{locationPrecision:'COUNTY_ILLUSTRATION'}:isContactLocation(r.lead.evidence)?{locationPrecision:'CONTACT_FOR_LOCATION'}:{}),contactRouting:contactRoutingDTO(r.lead),publicFacts:{priceText:object(r.lead.evidence).publicFacts?.priceText??'售價待詢問'},media:enabled()&&leadCurrent(r.lead)?sourceLeadMediaDTO(r.lead):[],priceText:object(r.lead.evidence).publicFacts?.priceText??'售價待詢問',thumbnailUrl:enabled()&&leadCurrent(r.lead)?sourceLeadMediaDTO(r.lead)[0]?.thumbnailUrl:undefined}})),nextCursor:slice.length>25?slice[24].id:null});
     } catch(e){return fail(res,e);} });
     router.get('/:id/media/:mediaId/:variant', async (req, res) => { try {
         if (!enabled() || !isListingId(req.params.id) || !isListingId(req.params.mediaId) || !['image','thumbnail'].includes(String(req.params.variant))) return res.sendStatus(404);

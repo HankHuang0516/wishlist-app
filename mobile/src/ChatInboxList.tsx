@@ -5,8 +5,9 @@ import type { ChatRoomRecord } from './chatData';
 import type { SourceChatContext } from './SourceLeadExplorer';
 import { PrivateListingPhoto } from './PrivateListingPhoto';
 import { iosColors, iosRadius, iosShadow, iosSpacing, iosType, minimumTapSize } from './iosTheme';
+import { inboxTime } from './inboxTime';
 
-export type SourceInquiryThread = { id: string; state: string; context: SourceChatContext; unreadCount?:number };
+export type SourceInquiryThread = { id: string; state: string; context: SourceChatContext; unreadCount?:number; activityAt?: string };
 type Row = { kind: 'person'; room: ChatRoomRecord } | { kind: 'ai'; thread: SourceInquiryThread };
 type Section = { kind: 'person' | 'ai'; title: string; data: Row[] };
 type Props = {
@@ -34,10 +35,10 @@ export function ChatInboxList(props: Props) {
     renderSectionHeader={({ section }) => <Text accessibilityRole="header" style={s.sectionTitle}>{section.title}</Text>}
     renderItem={({ item }) => {
       if (item.kind === 'ai') {
-        const { thread } = item;
-        return <Pressable accessibilityRole="button" accessibilityLabel={`${thread.context.title}，Wishlist AI 代問`}
+        const { thread } = item, time = inboxTime(thread.activityAt);
+        return <Pressable accessibilityRole="button" accessibilityLabel={`${thread.context.title}，Wishlist AI 代問${time ? `，${time}` : ''}`}
           style={s.card} onPress={() => props.onSourceChatChange?.(thread.context)}>
-          <View style={s.body}><Text numberOfLines={2} style={s.title}>{thread.context.title}</Text>
+          <View style={s.body}><View style={s.top}><Text numberOfLines={2} style={s.title}>{thread.context.title}</Text>{!!time && <Text style={s.time}>{time}</Text>}</View>
             <Text style={s.preview}>Wishlist AI · {thread.state === 'WAITING_ROUTE' ? '待核實原賣家，未送出' : thread.state === 'DELIVERED' ? '已代轉，等待賣家回覆' : thread.state === 'CANCELLED' ? '已取消' : '查看問題與下一步'}</Text>
           </View>{typeof thread.unreadCount==='number'&&thread.unreadCount>0&&<View style={s.unreadBadge} accessibilityLabel={`${thread.unreadCount} 則原賣家未讀回覆`}><Text style={s.unreadText}>{thread.unreadCount>99?'99+':thread.unreadCount}</Text></View>}
         </Pressable>;
@@ -51,7 +52,7 @@ export function ChatInboxList(props: Props) {
           ? <PrivateListingPhoto thumbnailUrl={room.listing.thumbnailUrl} apiUrl={apiUrl} token={token} label="聊天商品照片" style={s.photo} qaStatus={false} />
           : <Ionicons name="image-outline" size={25} color={iosColors.tertiaryLabel} />}</View>
         <View style={s.body}><View style={s.top}><Text numberOfLines={1} style={s.title}>{room.listing.title}</Text>
-          <Text style={s.time}>{new Date(room.lastMessageAt).toLocaleTimeString('zh-TW', { hour: '2-digit', minute: '2-digit' })}</Text></View>
+          <Text style={s.time}>{inboxTime(room.lastMessageAt)}</Text></View>
           <Text numberOfLines={1} style={s.contact}>與 {contact} · {price}</Text>
           <Text numberOfLines={1} style={s.preview}>{room.archived ? '已封存 · 僅供查看' : room.blocked ? '已封鎖 · 歷史仍可查看' : !room.listingAvailable ? '商品已停止刊登 · 歷史仍可查看' : room.lastMessageText || '開始討論這件商品'}</Text>
         </View>{room.unreadCount > 0 && <View style={s.unreadBadge} accessibilityLabel={`${room.unreadCount} 則未讀`}><Text style={s.unreadText}>{room.unreadCount>99?'99+':room.unreadCount}</Text></View>}
@@ -78,7 +79,7 @@ const s = StyleSheet.create({
   card: { minHeight: 88, padding: iosSpacing.sm, marginBottom: iosSpacing.sm, borderRadius: iosRadius.card,
     backgroundColor: iosColors.surface, flexDirection: 'row', alignItems: 'center', gap: iosSpacing.sm, ...iosShadow },
   body: { flex: 1, minWidth: 0, gap: iosSpacing.xxs }, top: { flexDirection: 'row', alignItems: 'center', gap: iosSpacing.xs },
-  title: { ...iosType.headline, color: iosColors.label, flex: 1 }, time: { ...iosType.footnote, color: iosColors.secondaryLabel },
+  title: { ...iosType.headline, color: iosColors.label, flex: 1 }, time: { ...iosType.footnote, color: iosColors.secondaryLabel, alignSelf: 'flex-start' },
   contact: { ...iosType.footnote, color: iosColors.label }, preview: { ...iosType.footnote, color: iosColors.secondaryLabel },
   unreadBadge:{minWidth:22,minHeight:22,paddingHorizontal:6,borderRadius:11,backgroundColor:'#B91C1C',alignItems:'center',justifyContent:'center'},unreadText:{color:iosColors.white,fontSize:12,fontWeight:'700'},
   unreadDot: { width: 8, height: 8, borderRadius: 4, backgroundColor: iosColors.tint },

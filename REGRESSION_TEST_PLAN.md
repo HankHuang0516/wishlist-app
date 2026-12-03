@@ -70,6 +70,12 @@ Verify that the chat summary and open dialog agree immediately after confirm/can
 - Installed apps before the next app release show the push as a system notice when the app is in the background; it carries `kind:'gift'`, which they do not route yet.
 - The account deletion inventory counts a gift follow under 通知偏好 (its keys are unchanged for released apps).
 
+### 代問 inbox: newest first, with times — Web 2.0.870
+
+- Owner report 2026-12-03: the Wishlist AI 代問 list showed no time and its order was unclear. `GET /api/source-leads/inquiries/mine` was ordered by room id (a UUID, so effectively random). It now returns rooms newest activity first, each with `activityAt`: the latest question sent or changed, seller reply or send receipt, else the room's creation. Opening a reply (the read marker) is not activity. The cursor is still the last id of the previous page; a cursor no longer in the list ends it. Older Apps ignore the new field and get the new order.
+- App inbox cards (both sections) show the time in Taiwan time: today 14:05, 昨天 14:05, 12/1 14:05, 2025/12/1. Person chats used to show only the hour and minute even for old messages. The web shows the full Taiwan time like person chats.
+- **Release gate**: `inquiryInbox.integration.ts` (27 rooms across two pages, newest first; a seller reply moves a room up, reading does not) fails on Web 2.0.869; `inquiryInbox.test.ts`; web `ChatPageSourceInbox.test.tsx` (time shown, server order kept); App `inboxTime.test.ts`.
+
 ### Followers no longer see the gift-zone intro; 尊榮 for test accounts — Web 2.0.869
 
 - Owner request 2026-12-03: someone who already follows gift kinds is not shown the 贈物專區 intro card (「免費贈送的好物都在這裡…關注贈物通知」) again. Web and App read `GET /api/notifications/gift-watch?v=2`; the card shows to visitors, to people who follow no kind and when the read fails, and stays hidden while the read is in flight. Its safety line moves to the web footnote / the App 說明 sheet. The setting is read again after the gift dialog (web) or 通知設定 (App) closes.

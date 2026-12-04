@@ -263,12 +263,13 @@ describe('web private batch listing flow', () => {
   it('offers 重新辨識 for a failed photo only while the server still allows another recognition', async () => {
     failedPhotoAttempts = 3;
     const first = render(<MemoryRouter><AuthContext.Provider value={auth}><ListingBatchPage /></AuthContext.Provider></MemoryRouter>);
-    await screen.findByText('AI 沒有完成，可以重新辨識或自己填寫');
+    await screen.findByText('AI 辨識 3 次都沒有成功，請自己填寫商品資料');
     expect(screen.queryByRole('button', { name: /重新辨識/ })).not.toBeInTheDocument();
     first.unmount();
     failedPhotoAttempts = 1;
     render(<MemoryRouter><AuthContext.Provider value={auth}><ListingBatchPage /></AuthContext.Provider></MemoryRouter>);
     expect(await screen.findByRole('button', { name: /重新辨識/ })).toBeInTheDocument();
+    expect(screen.getByText('AI 沒有完成，可以重新辨識或自己填寫')).toBeInTheDocument();
   });
 
   it('keeps review on identical polls but resets it on a new AI suggestion', async () => {
@@ -287,7 +288,7 @@ describe('web private batch listing flow', () => {
     fireEvent.click(review);
     await act(async () => tick!());
     expect(review).toBeChecked();
-    expect(screen.getByText('AI 排隊中，前面還有 1 件，預計約 2 分鐘完成')).toBeInTheDocument();
+    expect(screen.getByText('AI 排隊中，前面還有 1 張照片，預計約 2 分鐘完成')).toBeInTheDocument();
     aiGetStatus = 'COMPLETED';
     await act(async () => tick!());
     expect(review).not.toBeChecked();

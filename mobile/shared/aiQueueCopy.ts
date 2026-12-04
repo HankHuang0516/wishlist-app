@@ -61,8 +61,16 @@ export function aiQueueText(kind: AiQueueKind, status: 'PENDING' | 'PROCESSING',
   if (queue.state === 'WORKING')
     return `${en ? kind === 'photo' ? 'AI is reading the photo' : 'Creating four images and copy'
       : kind === 'photo' ? 'AI 辨識中' : '正在生成四張圖片與文案'}${eta}`;
-  if (en) return `${kind === 'photo' ? 'Queued for AI' : 'Queued'}, ${queue.ahead === 0 ? 'you are next' : `${queue.ahead} ahead`}${eta}`;
-  return `${kind === 'photo' ? 'AI 排隊中' : '已排隊'}，${queue.ahead === 0 ? '下一個就輪到你' : `前面還有 ${queue.ahead} 件`}${eta}`;
+  // The photo worker also serves other kinds of work in turn, so a photo's place is only promised among photos.
+  if (en) return kind === 'photo' ? `Queued for AI, ${queue.ahead === 0 ? 'your photo is first' : `${queue.ahead} photos ahead`}${eta}`
+    : `Queued, ${queue.ahead === 0 ? 'you are next' : `${queue.ahead} ahead`}${eta}`;
+  return kind === 'photo' ? `AI 排隊中，${queue.ahead === 0 ? '你的照片排第一個' : `前面還有 ${queue.ahead} 張照片`}${eta}`
+    : `已排隊，${queue.ahead === 0 ? '下一個就輪到你' : `前面還有 ${queue.ahead} 件`}${eta}`;
+}
+
+// A photo whose recognition failed: what the seller can do next.
+export function photoAiFailedText(retryLimitReached: boolean) {
+  return retryLimitReached ? 'AI 辨識 3 次都沒有成功，請自己填寫商品資料' : 'AI 沒有完成，可以重新辨識或自己填寫';
 }
 
 // Why a marketing job ended without images and copy. A FAILED job is not counted against the month's free uses, and a

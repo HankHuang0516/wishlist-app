@@ -8,8 +8,13 @@ import prisma from './prisma';
 export const GENERATOR_RETRY_MS = 5 * 60_000;
 export const PAUSED_GIVE_UP_MS = 24 * 3_600_000;
 
-export const claimableNow = (now = Date.now()): Prisma.MarketingJobWhereInput =>
-    ({ OR: [{ claimableAfter: null }, { claimableAfter: { lte: new Date(now) } }] });
+// A job may be claimed once its retry wait is over, unless its generator pause has passed a day (that job is about
+// to fail instead). Written without NOT, which would also drop rows whose columns are NULL.
+export const claimableNow = (now = Date.now()): Prisma.MarketingJobWhereInput => ({ AND: [
+    { OR: [{ claimableAfter: null }, { claimableAfter: { lte: new Date(now) } }] },
+    { OR: [{ failureCode: null }, { failureCode: { not: 'GENERATOR_PAUSED' } }, { generatorPausedAt: null },
+        { generatorPausedAt: { gte: new Date(now - PAUSED_GIVE_UP_MS) } }] },
+] });
 
 export function expirePausedMarketingJobs(where: Prisma.MarketingJobWhereInput = {}, now = Date.now()) {
     return prisma.marketingJob.updateMany({ where: { ...where, status: 'PENDING', failureCode: 'GENERATOR_PAUSED',

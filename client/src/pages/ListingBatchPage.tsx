@@ -7,7 +7,7 @@ import PrivatePhoto from '../components/PrivateMarketplacePhoto';
 import MarketingAssistantWeb from '../components/MarketingAssistantWeb';
 import { useAuth } from '../context/AuthContext';
 import { buildPublishedListing, emptyListingDraft, firstListingPublishIssue, isUuid, listingCategories, mergeAiDraft, parseAiState, parseSellerDraft, prepareListingUploadFile, sameSellerContent } from '../lib/listingBatch';
-import { aiQueueText, type AiQueue } from '../../../mobile/shared/aiQueueCopy';
+import { aiQueueText, photoAiFailedText, type AiQueue } from '../../../mobile/shared/aiQueueCopy';
 import type { AiDraft, AiState, AiStatus, ListingDraftForm, ListingField, ListingPublishField, ListingTouched, PublishDetails, SellerDraft } from '../lib/listingBatch';
 import { loadPrivateMediaPages } from '../lib/listingUploadJournal';
 import { API_URL } from '../config';
@@ -764,7 +764,7 @@ function ListingBatchSession({ token, userId }: { token: string; userId: number 
         <div className="flex flex-wrap items-start gap-5">{!card.unavailable && <PrivatePhoto id={card.id} token={token} label={card.published ? '已確認刊登的商品實拍照片' : '僅本人可見的商品照片'} />}
           <div className="min-w-0 flex-1"><p className="text-xs font-semibold uppercase tracking-widest text-stone-500">第 {index + 1} 件 · {card.published ? '刊登已確認' : '私人草稿'}</p>
             <h3 className="mt-2 text-lg font-semibold">{card.form.title || '等待辨識或手動填寫'}</h3>
-            <p className="mt-2 text-sm text-stone-600">{card.published ? '原刊登已確認。最新狀態請前往我的商品查看。' : card.ai === 'PENDING' || card.ai === 'PROCESSING' ? aiQueueText('photo', card.ai, card.queue ?? null) : card.ai === 'COMPLETED' ? 'AI 已提供建議，請核對商品實況' : card.ai === 'FAILED' ? 'AI 沒有完成，可以重新辨識或自己填寫' : aiAvailable === false ? '可手動填寫私人草稿' : '可請 AI 辨識'}</p>
+            <p className="mt-2 text-sm text-stone-600">{card.published ? '原刊登已確認。最新狀態請前往我的商品查看。' : card.ai === 'PENDING' || card.ai === 'PROCESSING' ? aiQueueText('photo', card.ai, card.queue ?? null) : card.ai === 'COMPLETED' ? 'AI 已提供建議，請核對商品實況' : card.ai === 'FAILED' ? photoAiFailedText(card.aiRetryLimit === true) : aiAvailable === false ? '可手動填寫私人草稿' : '可請 AI 辨識'}</p>
             {card.draft && <div className="mt-3 rounded-xl bg-amber-50 p-3 text-sm text-amber-900">AI 參考價格：{card.draft.estimatedPriceLowTwd === null ? '無足夠依據' : `NT$${card.draft.estimatedPriceLowTwd}–${card.draft.estimatedPriceHighTwd}`}<br />{card.draft.priceBasis || '請自行核對市場價格'}<p className="mt-1 text-xs">AI 可能辨識錯誤；下方售價由賣家決定。</p></div>}
           </div>
         </div>

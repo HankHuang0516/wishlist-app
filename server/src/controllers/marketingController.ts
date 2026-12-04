@@ -7,7 +7,7 @@ import { isListingId } from '../lib/listingRules';
 import { parseListingSellerDraft } from '../lib/listingSellerDraft';
 import { freeMarketingWindow, MARKETING_FREE_MONTHLY_LIMIT, mayRequestFreeRevision } from '../lib/marketingAssistantRules';
 import { aiQueueStatus } from '../lib/aiQueueStatus';
-import { expirePausedMarketingJobs } from '../lib/marketingGeneratorPause';
+import { expirePausedMarketingJobs, PAUSED_GIVE_UP_MS } from '../lib/marketingGeneratorPause';
 import { MarketingInputError, marketingEnabledFor, marketingRequestId, marketingRevisionPrompt, marketingSnapshotHash } from '../lib/marketingAssistantAccess';
 import { forbiddenListingField, privateContactField } from '../lib/listingPolicy';
 import { listingCreationGate, ListingCreationError } from '../lib/listingCreation';
@@ -176,9 +176,13 @@ export async function marketingJobView(tx:Prisma.TransactionClient,userId:number
 async function withMarketingQueue<T extends {id:string;status:string;failureCode:string|null;createdAt:Date;updatedAt:Date}>(job:T,userId:number){
     if(job.status!=='PENDING'&&job.status!=='PROCESSING')return job;
     try{
-        if(job.status==='PENDING'&&job.failureCode==='GENERATOR_PAUSED'&&(await expirePausedMarketingJobs({id:job.id})).count)
-            return await prisma.$transaction(tx=>marketingJobView(tx,userId,job.id))??job;
         const pause=await prisma.marketingJob.findUnique({where:{id:job.id},select:{generatorPausedAt:true}});
+        // Owner-scoped; after any attempt the current state is read again (another read may have ended it first).
+        if(job.status==='PENDING'&&job.failureCode==='GENERATOR_PAUSED'&&pause?.generatorPausedAt&&
+            pause.generatorPausedAt.getTime()<Date.now()-PAUSED_GIVE_UP_MS){
+            await expirePausedMarketingJobs({id:job.id,ownerUserId:userId});
+            return await prisma.$transaction(tx=>marketingJobView(tx,userId,job.id))??job;
+        }
         const ahead=job.status==='PENDING'?await prisma.marketingJob.count({where:{status:'PENDING',attempts:{lt:3},
             OR:[{createdAt:{lt:job.createdAt}},{createdAt:job.createdAt,id:{lt:job.id}}]}}):0;
         const pausedAt=job.failureCode==='GENERATOR_PAUSED'?pause?.generatorPausedAt??job.updatedAt:null;

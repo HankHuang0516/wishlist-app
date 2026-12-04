@@ -57,10 +57,10 @@ async function bounded(url, headers = {}, max = 8 * 1024 * 1024) {
   if (!png && !jpeg && !webp) throw new Error('IMAGE_FORMAT_INVALID');
   return { bytes, extension: png ? 'png' : jpeg ? 'jpg' : 'webp' };
 }
-async function call(path, init = {}, leaseId) {
+async function call(path, init = {}, leaseId, timeoutMs = 180_000) {
   const response = await fetch(`${apiBase}/internal/marketing${path}`, { ...init, redirect: 'error',
     headers: { ...auth, ...(leaseId ? { 'x-marketing-lease': leaseId } : {}), ...init.headers },
-    signal: AbortSignal.timeout(180_000) });
+    signal: AbortSignal.timeout(timeoutMs) });
   return response;
 }
 async function marketingCopy(tempUrl, snapshot, adjustment) {
@@ -166,7 +166,8 @@ async function cycle() {
   } catch (error) {
     const reason = error instanceof Error && /^[A-Z][A-Z0-9_]{2,64}$/.test(error.message)
       ? error.message : 'WORKER_UNKNOWN';
-    const post = path => call(`/${job.id}/${path}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' }, job.leaseId).catch(() => null);
+    // Short timeouts: three deferral tries must end well inside the 15-minute lease.
+    const post = path => call(`/${job.id}/${path}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' }, job.leaseId, 20_000).catch(() => null);
     const settled = await settleUnfinishedJob(reason, { post, heartbeat });
     paused = settled.wait;
     process.stderr.write(`Marketing job ${job.id}: ${reason}; ${settled.outcome} ${settled.status ?? 'unavailable'}\n`);

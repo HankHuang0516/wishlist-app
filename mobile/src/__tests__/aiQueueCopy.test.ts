@@ -10,8 +10,8 @@ const q = (value: Partial<AiQueue>): AiQueue => ({ state: 'WAITING', ahead: 0, e
 
 describe('AI queue wording', () => {
   it('names the place in line and a rough wait', () => {
-    expect(aiQueueText('photo', 'PENDING', q({ ahead: 2, etaSeconds: 105 }), now)).toBe('AI 排隊中，前面還有 2 件，預計約 2 分鐘完成');
-    expect(aiQueueText('photo', 'PENDING', q({}), now)).toBe('AI 排隊中，下一個就輪到你，預計不到 1 分鐘完成');
+    expect(aiQueueText('photo', 'PENDING', q({ ahead: 2, etaSeconds: 105 }), now)).toBe('AI 排隊中，前面還有 2 張照片，預計約 2 分鐘完成');
+    expect(aiQueueText('photo', 'PENDING', q({}), now)).toBe('AI 排隊中，你的照片排第一個，預計不到 1 分鐘完成');
     expect(aiQueueText('photo', 'PROCESSING', q({ state: 'WORKING', etaSeconds: 20 }), now)).toBe('AI 辨識中，預計不到 1 分鐘完成');
     expect(aiQueueText('photo', 'PROCESSING', q({ state: 'WORKING', etaSeconds: null }), now)).toBe('AI 辨識中');
     expect(aiQueueText('marketing', 'PENDING', q({ ahead: 1, etaSeconds: 300 }), now)).toBe('已排隊，前面還有 1 件，預計約 5 分鐘完成');
@@ -84,8 +84,11 @@ describe('photo cards and the marketing assistant', () => {
     expect(button).not.toMatch(/重試/);
     expect(composer).toMatch(/LISTING_AI_RETRY_LIMIT/);
     // A lost reply is checked with a read before anything is said; no "這次沒有送出".
-    expect(composer).toMatch(/confirmAiState\(card\.key, card\.record\.id\)/);
-    expect(composer).toMatch(/confirmAiState\(card\.key, savedId\)/);
+    expect(composer).toMatch(/confirmAiState\(card\.key, card\.record\.id, card\.ai\)/);
+    expect(composer).toMatch(/confirmAiState\(card\.key, savedId, 'SKIPPED'\)/);
+    // Re-sent only after reads show nothing changed; a refusal because AI is not open is handled before that.
+    expect(composer).toMatch(/state\.status !== before/);
+    expect(composer.slice(composer.indexOf('async function retry'), composer.indexOf('async function confirmAiState'))).toMatch(/LISTING_AI_UNAVAILABLE/);
     expect(composer).not.toMatch(/這次沒有送出辨識|這次沒有排進/);
     expect(composer).toMatch(/aiDraftAttempts: row\.aiDraftAttempts/);
   });

@@ -93,14 +93,16 @@ describe('marketing four-image workflow / isolated PostgreSQL', () => {
         expect(paused.status).toBe('PENDING');
         expect(paused.queue).toEqual({ state: 'PAUSED', ahead: 0, etaSeconds: null, since: stored!.generatorPausedAt!.toISOString() });
         // A restarted worker cannot take it again before the wait is over, and the old lease cannot fail it.
-        expect((await next()).status).toBe(204);
+        // (Other suites may leave waiting jobs of other owners in the shared test database.)
+        const early = await next();
+        expect(early.status === 204 || early.body.id !== created.body.id).toBe(true);
         expect((await isolatedHttp.post(`/api/internal/marketing/${created.body.id}/fail`).set('Authorization', `Bearer ${worker}`)
             .set('x-marketing-lease', claimed.body.leaseId).send({})).status).toBe(409);
         expect((await prisma.marketingJob.findUnique({ where: { id: created.body.id } }))!.status).toBe('PENDING');
         // After the wait the worker tries again and is refused again: the pause keeps its first start.
         await prisma.marketingJob.update({ where: { id: created.body.id }, data: { claimableAfter: new Date(Date.now() - 1000) } });
         const again = await next();
-        expect(again.status).toBe(200);
+        expect(again.status).toBe(200); expect(again.body.id).toBe(created.body.id);
         expect((await defer(again.body.leaseId)).status).toBe(204);
         expect((await prisma.marketingJob.findUnique({ where: { id: created.body.id } }))!.generatorPausedAt).toEqual(stored!.generatorPausedAt);
         // A day after the pause began, a seller's read ends it even with no worker asking for work.

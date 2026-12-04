@@ -96,6 +96,8 @@ describe('photo cards and the marketing assistant', () => {
     expect(composer).toMatch(/aiQueueText\('photo', card\.ai, card\.queue\)/);
     expect(marketing).toMatch(/aiQueueText\('marketing', job\.status, parseAiQueue\(job\.queue\)\)/);
     expect(marketing).toMatch(/marketingFailureText\(job\.failureCode\)/);
+    // A paused or unreachable generator is not working on the job, so the spinner is not shown then.
+    expect(marketing).toMatch(/\['PAUSED', 'OFFLINE'\]\.includes\(parseAiQueue\(job\.queue\)\?\.state \?\? ''\) && <ActivityIndicator \/>/);
     expect(marketing).not.toMatch(/重試|稍後再試/);
   });
 });

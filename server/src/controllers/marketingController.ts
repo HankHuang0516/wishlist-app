@@ -187,7 +187,7 @@ async function withMarketingQueue<T extends {id:string;status:string;failureCode
             OR:[{createdAt:{lt:job.createdAt}},{createdAt:job.createdAt,id:{lt:job.id}}]}}):0;
         // The service's pause start (the same one the account notice shows), not this job's own deferral time. One worker
         // serves every job in turn, so a waiting job that was not deferred yet waits on the same pause.
-        const pausedAt=job.status==='PENDING'?await marketingPauseStart()??(job.failureCode==='GENERATOR_PAUSED'?pause?.generatorPausedAt??job.updatedAt:null):null;
+        const pausedAt=job.status==='PENDING'?await marketingPauseStart().catch(()=>null)??(job.failureCode==='GENERATOR_PAUSED'?pause?.generatorPausedAt??null:null):null;
         // stopsAfterDay: this job was deferred, so it ends a day after its own first deferral if the service is not back
         // (PAUSED_GIVE_UP_MS), whether the page shows the service paused or unreachable.
         return {...job,queue:{...aiQueueStatus('marketing',{status:job.status,ahead,startedAt:job.updatedAt,pausedAt}),

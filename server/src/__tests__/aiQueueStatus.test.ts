@@ -93,6 +93,17 @@ describe('AI queue status', () => {
         expect(aiLaneNotice('vision', recorded, gone)).toMatchObject({ state: 'PAUSED', since: recorded.toISOString() });
         expect(aiQueueStatus('vision', { status: 'PENDING', ahead: 2, pausedAt: recorded }, gone)).toMatchObject({ state: 'PAUSED', since: recorded.toISOString() });
     });
+    it('a finished job ends a pause recorded before it: the jobs deferred earlier are only waiting their turn', () => {
+        const recorded = new Date(t0 - 10 * 60_000);
+        noteWorkerPoll('vision', t0);
+        expect(aiLaneNotice('vision', recorded, t0 + 1000)).toMatchObject({ state: 'PAUSED' });
+        noteLaneRecovered('vision', t0 + 2000);
+        expect(aiLaneNotice('vision', recorded, t0 + 3000)).toBeNull();
+        expect(aiQueueStatus('vision', { status: 'PENDING', ahead: 1, pausedAt: recorded }, t0 + 3000)).toMatchObject({ state: 'WAITING', ahead: 1 });
+        // A refusal after the recovery pauses the lane again.
+        noteLanePaused('vision', t0 + 400_000, t0 + 40_000);
+        expect(aiLaneNotice('vision', recorded, t0 + 41_000)).toMatchObject({ state: 'PAUSED', since: new Date(t0 + 40_000).toISOString() });
+    });
     it('a rate-limit pause says so, and a finished job ends a pause at once', () => {
         noteWorkerPoll('vision', t0);
         noteLanePaused('vision', t0 + 360_000, t0, 'RATE_LIMIT');

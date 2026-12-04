@@ -248,14 +248,12 @@ async function aiDraftResponse(record: { id: string; aiDraftStatus: string; aiDr
                     { aiDraftStatus: 'PROCESSING', aiDraftUpdatedAt: { lt: new Date(Date.now() - VISION_LEASE_MS) } }] }],
                 ...(users === null ? {} : { ownerUserId: { in: users } }) } }) : 0;
         }
-        // MINIMAX_QUOTA / MINIMAX_RATE_LIMIT: the worker deferred this photo because the AI service refused.
-        const deferred = record.aiDraftStatus === 'PENDING' && (record.aiDraftError === 'MINIMAX_QUOTA' || record.aiDraftError === 'MINIMAX_RATE_LIMIT');
         // One worker serves every photo in turn, so while the AI service is paused every waiting photo waits on it, and
-        // each shows the service's pause start (the same one the account notice shows), not its own deferral time.
-        const service = record.aiDraftStatus === 'PENDING' ? await visionPauseStart() : null;
+        // each shows exactly what the account notice shows (the service's recorded pause, within the same day), never
+        // its own deferral time. A failed read of the record leaves the live signals in charge.
+        const service = record.aiDraftStatus === 'PENDING' ? await visionPauseStart().catch(() => null) : null;
         return { ...base, queue: aiQueueStatus('vision', { status: record.aiDraftStatus, ahead, startedAt: record.aiDraftUpdatedAt,
-            pausedAt: service?.at ?? (deferred ? record.aiDraftUpdatedAt : null),
-            pausedCause: service?.cause ?? (record.aiDraftError === 'MINIMAX_RATE_LIMIT' ? 'RATE_LIMIT' : 'ALLOWANCE') }) };
+            pausedAt: service?.at ?? null, pausedCause: service?.cause ?? 'ALLOWANCE' }) };
     } catch { return base; }
 }
 

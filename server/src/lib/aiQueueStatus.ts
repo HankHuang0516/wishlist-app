@@ -18,8 +18,8 @@ export type AiLaneNotice = { state: 'PAUSED' | 'OFFLINE'; since: string | null; 
 // calls (four generated scenes), a photo about a minute.
 const OFFLINE_AFTER_MS: Record<AiLane, number> = { vision: 180_000, marketing: 8 * 60_000 };
 const DEFAULT_MS: Record<AiLane, number> = { vision: 35_000, marketing: 150_000 };
-type Signal = { lastPollAt: number; averageMs: number; pausedUntil: number; pausedSince: number; cause: AiPauseCause };
-const fresh = (lane: AiLane): Signal => ({ lastPollAt: 0, averageMs: DEFAULT_MS[lane], pausedUntil: 0, pausedSince: 0, cause: 'ALLOWANCE' });
+type Signal = { lastPollAt: number; averageMs: number; pausedUntil: number; pausedSince: number; cause: AiPauseCause; recoveredAt: number };
+const fresh = (lane: AiLane): Signal => ({ lastPollAt: 0, averageMs: DEFAULT_MS[lane], pausedUntil: 0, pausedSince: 0, cause: 'ALLOWANCE', recoveredAt: 0 });
 const lanes: Record<AiLane, Signal> = { vision: fresh('vision'), marketing: fresh('marketing') };
 
 // Any call from the worker (asking for work, uploading, reporting) shows it is reachable.
@@ -37,9 +37,10 @@ export function noteLanePaused(lane: AiLane, untilMs: number, now = Date.now(), 
     if (untilMs > now) lanes[lane].cause = cause;
     lanes[lane].pausedUntil = untilMs;
 }
-// A job finished: the AI service works again, so any pause is over.
-export function noteLaneRecovered(lane: AiLane) {
-    lanes[lane].pausedUntil = 0; lanes[lane].pausedSince = 0;
+// A job finished: the AI service works again, so any pause is over, including one still recorded in the database for
+// jobs deferred before it (they are simply waiting their turn now).
+export function noteLaneRecovered(lane: AiLane, now = Date.now()) {
+    lanes[lane].pausedUntil = 0; lanes[lane].pausedSince = 0; lanes[lane].recoveredAt = now;
 }
 export function resetAiQueueSignals() {
     for (const lane of Object.keys(lanes) as AiLane[]) lanes[lane] = fresh(lane);
@@ -87,6 +88,6 @@ export function aiLaneNotice(lane: AiLane, pausedAt: Date | null = null, now = D
     }
     if (signal.lastPollAt > 0 && now - signal.lastPollAt > OFFLINE_AFTER_MS[lane])
         return { state: 'OFFLINE', since: new Date(signal.lastPollAt).toISOString(), until: null };
-    if (pausedAt) return { state: 'PAUSED', since: pausedAt.toISOString(), until: null, cause: pausedCause };
+    if (pausedAt && signal.recoveredAt <= pausedAt.getTime()) return { state: 'PAUSED', since: pausedAt.toISOString(), until: null, cause: pausedCause };
     return null;
 }

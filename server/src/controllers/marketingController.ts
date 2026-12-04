@@ -7,7 +7,7 @@ import { isListingId } from '../lib/listingRules';
 import { parseListingSellerDraft } from '../lib/listingSellerDraft';
 import { freeMarketingWindow, MARKETING_FREE_MONTHLY_LIMIT, mayRequestFreeRevision } from '../lib/marketingAssistantRules';
 import { aiQueueStatus } from '../lib/aiQueueStatus';
-import { expirePausedMarketingJobs, PAUSED_GIVE_UP_MS } from '../lib/marketingGeneratorPause';
+import { expirePausedMarketingJobs, marketingPauseStart, PAUSED_GIVE_UP_MS } from '../lib/marketingGeneratorPause';
 import { MarketingInputError, marketingEnabledFor, marketingRequestId, marketingRevisionPrompt, marketingSnapshotHash } from '../lib/marketingAssistantAccess';
 import { forbiddenListingField, privateContactField } from '../lib/listingPolicy';
 import { listingCreationGate, ListingCreationError } from '../lib/listingCreation';
@@ -185,7 +185,8 @@ async function withMarketingQueue<T extends {id:string;status:string;failureCode
         }
         const ahead=job.status==='PENDING'?await prisma.marketingJob.count({where:{status:'PENDING',attempts:{lt:3},
             OR:[{createdAt:{lt:job.createdAt}},{createdAt:job.createdAt,id:{lt:job.id}}]}}):0;
-        const pausedAt=job.failureCode==='GENERATOR_PAUSED'?pause?.generatorPausedAt??job.updatedAt:null;
+        // The service's pause start (the same one the account notice shows), not this job's own deferral time.
+        const pausedAt=job.failureCode==='GENERATOR_PAUSED'?await marketingPauseStart()??pause?.generatorPausedAt??job.updatedAt:null;
         return {...job,queue:aiQueueStatus('marketing',{status:job.status,ahead,startedAt:job.updatedAt,pausedAt})};
     }catch{return job;}
 }

@@ -61,8 +61,10 @@ export function aiQueueStatus(lane: AiLane, job: { status: string; ahead: number
         return { state: 'WORKING', ahead: 0, etaSeconds: left > 0 ? Math.max(5, Math.round(left / 1000)) : null, since: null, until: null };
     }
     if (signal.pausedUntil > now || job.pausedAt) {
-        const since = job.pausedAt?.getTime() || signal.pausedSince || now;
-        const cause = signal.pausedUntil > now ? signal.cause : job.pausedCause ?? 'ALLOWANCE';
+        const live = signal.pausedUntil > now;
+        // The same start as the lane notice: the live pause first, then the one recorded in the database.
+        const since = (live ? signal.pausedSince : 0) || job.pausedAt?.getTime() || signal.pausedSince || now;
+        const cause = live ? signal.cause : job.pausedCause ?? 'ALLOWANCE';
         return { state: 'PAUSED', ahead, etaSeconds: null, since: new Date(since).toISOString(), until: null, cause };
     }
     if (signal.lastPollAt > 0 && now - signal.lastPollAt > OFFLINE_AFTER_MS[lane])

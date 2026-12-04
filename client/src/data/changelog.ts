@@ -12,6 +12,7 @@ export interface ChangelogEntry {
 }
 
 export const changelogData: ChangelogEntry[] = [
+ {version:'2.0.873',date:'2026-12-04',title:'AI 排隊會顯示前面幾件和大約多久',type:'Fullstack',items:[{type:'New',content:'拍照刊登的 AI 辨識和行銷小助手排隊時，會顯示前面還有幾件、大約多久完成；AI 服務暫停或連不上時，會寫從幾點開始，恢復後自動接著做，不用重新按。'},{type:'Fix',content:'行銷小助手的生圖服務暫時沒有額度時，工作會留在排隊等恢復，不再直接失敗；一天內沒有恢復才停止，不扣次數。沒有完成時會寫原因。'},{type:'Fix',content:'網頁的「已儲存」改成狀態文字；有一件商品正在儲存時，其他會被擋下的按鈕會先停用。辨識 3 次都沒有成功的照片不再顯示「重新辨識」。'}]},
  {version:'2.0.872',date:'2026-12-04',title:'拍照刊登的 AI 建議恢復正常',type:'Backend',items:[{type:'Fix',content:'剛上傳的照片在相簿服務還沒準備好原圖時，AI 讀不到照片，拍照刊登的 AI 建議因此每次都失敗；現在剛上傳的照片會先由我們的伺服器提供，AI 也會在讀不到時稍候重試。'}]},
  {version:'2.0.871',date:'2026-12-03',title:'返回回到上一步',type:'Fullstack',items:[{type:'Fix',content:'網站的「返回」改成回到你剛才所在的頁面（例如從探索的商品去代問，返回就回到那件商品和原本的搜尋）；直接打開連結進來時，才回到所屬的上一層。'},{type:'Fix',content:'App 的聊天室和代問改成開在目前的畫面上，返回就回到原處，不再跳到社交分頁；分頁切換後保留原本的篩選與位置，Android 返回鍵一次退一步。App 的部分隨下一版 App 更新。'}]},
  {version:'2.0.870',date:'2026-12-03',title:'代問清單顯示時間、由新到舊',type:'Fullstack',items:[{type:'Fix',content:'Wishlist AI 代問清單改成最近有動態（送出問題、賣家回覆）的排最上面，原本的順序是亂的；每一則都會顯示最後動態的時間。'},{type:'Fix',content:'App 聊天清單的時間在昨天以前會加上日期，不再只顯示幾點幾分。'}]},

@@ -10,7 +10,8 @@ import { encodeListingPhoto, PhotoInputError } from '../lib/listingPhoto';
 import { ListingMediaStorage, MediaStorageConfigurationError, PhotoVariant } from '../lib/listingMediaStorage';
 import { ListingFlickrStorage, FlickrMediaUnavailable, FlickrOrphanedUpload } from '../lib/listingFlickrStorage';
 import { photoCacheControl } from '../lib/mediaCachePolicy';
-import { isMinimaxWorker, listingAiEnabledFor } from '../lib/minimaxWorkerAuth';
+import { isMinimaxWorker, listingAiEnabledFor, listingAiUserIds } from '../lib/minimaxWorkerAuth';
+import { aiQueueStatus } from '../lib/aiQueueStatus';
 import { ListingSellerDraftError, parseListingSellerDraft } from '../lib/listingSellerDraft';
 import { ListingCreationError, listingCreationGate } from '../lib/listingCreation';
 import { assertUploadReceipt, compatibleUploadHash, photoUploadHash } from '../lib/photoUploadReceipt';
@@ -221,9 +222,31 @@ export function getListingAiAvailability(req: AuthRequest, res: Response) {
     res.setHeader('Cache-Control', 'private, no-store');
     return res.json({ available: listingAiEnabledFor(req.user.id) });
 }
-function aiDraftResponse(record: { id: string; aiDraftStatus: string; aiDraft: Prisma.JsonValue | null; aiDraftUpdatedAt: Date | null }) {
-    return { mediaId: record.id, status: record.aiDraftStatus, draft: record.aiDraftStatus === 'COMPLETED' ? record.aiDraft : null,
-        updatedAt: record.aiDraftUpdatedAt };
+// Waiting photos also report their place in the vision queue, counted the way the worker claims them
+// (routes/minimaxRecognitionRoutes.ts claimListing): oldest first, then id; a photo whose lease ran out goes back in
+// line at its original place. Only listing photos are counted; the worker also serves other kinds in turn, so the
+// wait is an estimate ("預計約").
+const VISION_LEASE_MS = 10 * 60 * 1000;
+async function aiDraftResponse(record: { id: string; aiDraftStatus: string; aiDraft: Prisma.JsonValue | null; aiDraftUpdatedAt: Date | null;
+    aiDraftAttempts?: number }) {
+    const base = { mediaId: record.id, status: record.aiDraftStatus, draft: record.aiDraftStatus === 'COMPLETED' ? record.aiDraft : null,
+        updatedAt: record.aiDraftUpdatedAt,
+        // After three recognitions the server refuses another (LISTING_AI_RETRY_LIMIT); pages hide the button then.
+        ...(record.aiDraftAttempts !== undefined ? { retryLimitReached: record.aiDraftAttempts >= 3 } : {}) };
+    if (record.aiDraftStatus !== 'PENDING' && record.aiDraftStatus !== 'PROCESSING') return base;
+    try {
+        let ahead = 0;
+        if (record.aiDraftStatus === 'PENDING') {
+            const users = listingAiUserIds();
+            const self = await prisma.listingMedia.findUnique({ where: { id: record.id }, select: { createdAt: true } });
+            ahead = self ? await prisma.listingMedia.count({ where: { listingId: null, wishItemId: null,
+                OR: [{ createdAt: { lt: self.createdAt } }, { createdAt: self.createdAt, id: { lt: record.id } }],
+                AND: [{ OR: [{ aiDraftStatus: 'PENDING' },
+                    { aiDraftStatus: 'PROCESSING', aiDraftUpdatedAt: { lt: new Date(Date.now() - VISION_LEASE_MS) } }] }],
+                ...(users === null ? {} : { ownerUserId: { in: users } }) } }) : 0;
+        }
+        return { ...base, queue: aiQueueStatus('vision', { status: record.aiDraftStatus, ahead, startedAt: record.aiDraftUpdatedAt }) };
+    } catch { return base; }
 }
 
 export async function requestListingAiDraft(req: AuthRequest, res: Response) {
@@ -235,13 +258,13 @@ export async function requestListingAiDraft(req: AuthRequest, res: Response) {
         const record = await prisma.listingMedia.findFirst({ where, select: aiDraftSelect });
         if (!record) return res.status(404).json({ error: '照片不存在或已被使用' });
         if (!listingAiEnabledFor(req.user.id)) return res.status(503).json({ error: '照片 AI 刊登暫未開放此帳號', errorCode: 'LISTING_AI_UNAVAILABLE' });
-        if (record.aiDraftStatus === 'COMPLETED' || record.aiDraftStatus === 'PENDING' || record.aiDraftStatus === 'PROCESSING') return res.json(aiDraftResponse(record));
-        if (record.aiDraftAttempts >= 3) return res.status(429).json({ error: '此照片已達辨識重試上限', errorCode: 'LISTING_AI_RETRY_LIMIT' });
+        if (record.aiDraftStatus === 'COMPLETED' || record.aiDraftStatus === 'PENDING' || record.aiDraftStatus === 'PROCESSING') return res.json(await aiDraftResponse(record));
+        if (record.aiDraftAttempts >= 3) return res.status(429).json({ error: '這張照片已經辨識 3 次都沒有成功，請自己填寫商品資料', errorCode: 'LISTING_AI_RETRY_LIMIT' });
         await prisma.listingMedia.updateMany({ where: { ...where, aiDraftStatus: record.aiDraftStatus, aiDraftAttempts: { lt: 3 } },
             data: { aiDraftStatus: 'PENDING', aiDraft: Prisma.DbNull, aiDraftError: null, aiDraftJobId: null,
                 aiDraftAttempts: { increment: 1 }, aiDraftUpdatedAt: new Date() } });
         const updated = await prisma.listingMedia.findFirst({ where, select: aiDraftSelect });
-        return updated ? res.status(202).json(aiDraftResponse(updated)) : res.status(404).json({ error: '照片不存在' });
+        return updated ? res.status(202).json(await aiDraftResponse(updated)) : res.status(404).json({ error: '照片不存在' });
     } catch { return res.status(503).json({ error: '照片辨識暫時無法排隊', errorCode: 'LISTING_AI_QUEUE_UNAVAILABLE' }); }
 }
 
@@ -251,7 +274,7 @@ export async function getListingAiDraft(req: AuthRequest, res: Response) {
     if (!isListingId(req.params.id)) return res.status(404).json({ error: '照片不存在' });
     try {
         const record = await prisma.listingMedia.findFirst({ where: { id: req.params.id, ownerUserId: req.user.id }, select: aiDraftSelect });
-        return record ? res.json(aiDraftResponse(record)) : res.status(404).json({ error: '照片不存在' });
+        return record ? res.json(await aiDraftResponse(record)) : res.status(404).json({ error: '照片不存在' });
     } catch { return res.status(503).json({ error: '照片辨識狀態暫時無法讀取', errorCode: 'LISTING_AI_STATUS_UNAVAILABLE' }); }
 }
 

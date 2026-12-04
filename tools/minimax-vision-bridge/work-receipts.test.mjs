@@ -68,3 +68,22 @@ test('the heartbeat records polls, results and fixed error codes for the monitor
     await beat.failed('https://secret.example/?token=abc');
     assert.ok(!readFileSync(file, 'utf8').includes('?'), 'only safe characters are kept');
 });
+
+test('a credit pause tells the monitor MiniMax quota ran out and when the worker asks again; a result clears it', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'heartbeat-')), file = join(dir, 'heartbeat.json');
+    let t = Date.parse('2026-12-04T11:28:43Z');
+    const beat = workerHeartbeat(file, { now: () => t });
+    await beat.paused('GENERATOR_CREDITS_LOW', t + 300000);
+    let hb = JSON.parse(readFileSync(file, 'utf8'));
+    assert.equal(hb.quotaProblem, true);
+    assert.equal(hb.quotaSince, '2026-12-04T11:28:43.000Z');
+    assert.equal(hb.nextAttemptAt, '2026-12-04T11:33:43.000Z');
+    assert.equal(hb.lastError, 'GENERATOR_CREDITS_LOW');
+    t += 300000; await beat.paused('GENERATOR_CREDITS_LOW', t + 300000);
+    hb = JSON.parse(readFileSync(file, 'utf8'));
+    assert.equal(hb.quotaSince, '2026-12-04T11:28:43.000Z', 'the pause keeps its first start');
+    assert.equal(hb.nextAttemptAt, '2026-12-04T11:38:43.000Z');
+    t += 60000; await beat.succeeded();
+    hb = JSON.parse(readFileSync(file, 'utf8'));
+    assert.equal(hb.quotaProblem, false); assert.equal(hb.quotaSince, null); assert.equal(hb.nextAttemptAt, null);
+});

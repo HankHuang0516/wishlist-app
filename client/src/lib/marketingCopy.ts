@@ -55,7 +55,6 @@ const english = {
   '返回查核': 'Back to verification',
   '重新排隊生成四圖': 'Queue four images again',
   '生成四張行銷圖': 'Generate four marketing images',
-  '已排隊，稍後自動更新': 'Queued; updates will appear automatically',
   '正在生成四張圖片與文案': 'Generating four images and copy',
   '選用圖 {slot} · {selected} · AI 示意': 'Use image {slot} · {selected} · AI illustration',
   '已選用': 'Selected', '未選用': 'Not selected',
@@ -98,6 +97,7 @@ const english = {
 function chinese() {
   try { return getUserLocale().startsWith('zh'); } catch { return false; }
 }
+export const marketingLocale = (): 'zh' | 'en' => chinese() ? 'zh' : 'en';
 export function marketingText(key: keyof typeof english, values: Record<string, string | number> = {}) {
   const template = chinese() ? key : english[key];
   return template.replace(/\{(\w+)\}/g, (whole, name: string) => String(values[name] ?? whole));

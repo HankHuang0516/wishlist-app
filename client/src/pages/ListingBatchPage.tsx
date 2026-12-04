@@ -7,7 +7,8 @@ import PrivatePhoto from '../components/PrivateMarketplacePhoto';
 import MarketingAssistantWeb from '../components/MarketingAssistantWeb';
 import { useAuth } from '../context/AuthContext';
 import { buildPublishedListing, emptyListingDraft, firstListingPublishIssue, isUuid, listingCategories, mergeAiDraft, parseAiState, parseSellerDraft, prepareListingUploadFile, sameSellerContent } from '../lib/listingBatch';
-import type { AiDraft, AiStatus, ListingDraftForm, ListingField, ListingPublishField, ListingTouched, PublishDetails, SellerDraft } from '../lib/listingBatch';
+import { aiQueueText, photoAiFailedText, type AiQueue } from '../../../mobile/shared/aiQueueCopy';
+import type { AiDraft, AiState, AiStatus, ListingDraftForm, ListingField, ListingPublishField, ListingTouched, PublishDetails, SellerDraft } from '../lib/listingBatch';
 import { loadPrivateMediaPages } from '../lib/listingUploadJournal';
 import { API_URL } from '../config';
 import { pendingRequestKey, privatePendingStore } from '../lib/webPendingStore';
@@ -20,7 +21,7 @@ import { ListingComposerDrafts } from '../lib/listingComposerDraft';
 import DateField from '../components/DateField';
 
 type Card = { unavailable?: boolean; serverDraft:SellerDraft|null; id: string; clientListingId: string; form: ListingDraftForm; touched: ListingTouched; version: number;
-  ai: AiStatus; draft: AiDraft | null; dirty: boolean; saving: boolean; publishing: boolean; published: boolean;
+  ai: AiStatus; draft: AiDraft | null; queue?: AiQueue | null; aiRetryLimit?: boolean; dirty: boolean; saving: boolean; publishing: boolean; published: boolean;
   error: string; confirmed: boolean };
 const emptyDetails: PublishDetails = { county: '', district: '', latitude: '', longitude: '', meetup: true, shipping: false, negotiable: false, expiryDate: '', consent: false };
 const pendingKey = (userId: number) => `wishlist:listing-pending:${userId}`;
@@ -29,22 +30,22 @@ function fromMedia(raw: unknown): Card {
   if (!raw || typeof raw !== 'object') throw new Error('私人照片資料不正確');
   const row = raw as Record<string, unknown>;
   if (!isUuid(row.id) || !Number.isSafeInteger(row.sellerDraftVersion) || (row.sellerDraftVersion as number) < 0) throw new Error('私人照片資料不正確');
-  const ai = parseAiState({ mediaId: row.id, status: row.aiDraftStatus, draft: row.aiDraft ?? null }, row.id);
+  const ai = parseAiState({ mediaId: row.id, status: row.aiDraftStatus, draft: row.aiDraft ?? null, aiDraftAttempts: row.aiDraftAttempts }, row.id);
   const saved = parseSellerDraft(row.sellerDraft ?? null);
   const touched = saved?.touched ?? {};
   const form = ai.draft ? mergeAiDraft(saved?.form ?? emptyListingDraft(), touched, ai.draft) : saved?.form ?? emptyListingDraft();
   return { id: row.id, serverDraft:saved, clientListingId: saved?.clientListingId ?? crypto.randomUUID(), form, touched,
-    version: row.sellerDraftVersion as number, ai: ai.status, draft: ai.draft, dirty: !saved || !sameSellerContent({ form, touched }, saved),
+    version: row.sellerDraftVersion as number, ai: ai.status, draft: ai.draft, aiRetryLimit: ai.retryLimitReached === true, dirty: !saved || !sameSellerContent({ form, touched }, saved),
     saving: false, publishing: false, published: false, error: '', confirmed: false };
 }
 
-function applyAi(card: Card, ai: { status: AiStatus; draft: AiDraft | null }): Card {
+function applyAi(card: Card, ai: AiState): Card {
   const form = ai.draft ? mergeAiDraft(card.form, card.touched, ai.draft) : card.form;
   const changed = !sameSellerContent(card, { form, touched: card.touched });
   // An identical poll is not a new suggestion. Changed evidence also requires
   // review even when the editable fields happen to remain the same.
   const reviewChanged = changed || JSON.stringify(ai.draft) !== JSON.stringify(card.draft);
-  return { ...card, ai: ai.status, draft: ai.draft, form, dirty: card.dirty || changed,
+  return { ...card, ai: ai.status, draft: ai.draft, queue: ai.queue ?? null, aiRetryLimit: ai.retryLimitReached === true, form, dirty: card.dirty || changed,
     confirmed: reviewChanged ? false : card.confirmed, error: '' };
 }
 
@@ -112,7 +113,8 @@ function ListingBatchSession({ token, userId }: { token: string; userId: number 
   const hasPendingAi = cards.some(card => card.ai === 'PENDING' || card.ai === 'PROCESSING');
   const confirmedCards = cards.filter(card => card.confirmed && !card.published && !card.unavailable && !localDrafts.get(card.id)?.conflict);
   const locked = busy || !!pending || !!photoPending || !!removalPending || !!draftPending && !draftInFlight || photoLegacy || !!legacy && !legacyVerified || storageError || !ready;
-  const actionsLocked = locked || !!draftPending || localFailed;
+  // save() holds a batch-wide lock before draftPending is set; every action that refuses during it shows as disabled.
+  const actionsLocked = locked || !!draftPending || localFailed || cards.some(card => card.saving);
 
   useEffect(() => {
     localAlive.current=true;
@@ -298,7 +300,9 @@ function ListingBatchSession({ token, userId }: { token: string; userId: number 
       return true;
     } catch (error) {
       if (error instanceof ApiFailure && error.code === 'LISTING_AI_UNAVAILABLE') setAiAvailable(false);
-      replace(id, card => ({ ...card, error: (error as Error).message }));
+      const limit = error instanceof ApiFailure && error.code === 'LISTING_AI_RETRY_LIMIT';
+      replace(id, card => ({ ...card, ...(limit ? { aiRetryLimit: true } : {}),
+        error: limit ? '這張照片已經辨識 3 次都沒有成功，請自己填寫商品資料。' : (error as Error).message }));
       return !(error instanceof ApiFailure && error.code === 'LISTING_AI_UNAVAILABLE');
     }
   }
@@ -742,7 +746,7 @@ function ListingBatchSession({ token, userId }: { token: string; userId: number 
         <label className="text-sm">緯度（度）<input {...sharedProps('latitude')} className="mt-1 w-full rounded-xl border p-3" inputMode="decimal" value={details.latitude} onChange={event => updateDetails({ latitude: event.target.value })} placeholder="25.05" /></label>
         <label className="text-sm">經度（度）<input {...sharedProps('longitude')} className="mt-1 w-full rounded-xl border p-3" inputMode="decimal" value={details.longitude} onChange={event => updateDetails({ longitude: event.target.value })} placeholder="121.53" /></label>
       </div>
-      <div className="mt-4 rounded-xl border border-blue-200 bg-blue-50 p-3 text-sm"><p className="text-xs font-semibold text-blue-800">快捷選用 · 可略過並手動填寫</p><button className="mt-2 inline-flex min-h-11 items-center gap-2 rounded-xl border border-blue-300 bg-white px-4 py-2" onClick={locate}><MapPin size={16} />使用目前位置</button></div>
+      <div className="mt-4 rounded-xl border border-blue-200 bg-blue-50 p-3 text-sm"><p className="text-xs font-semibold text-blue-800">快捷選用 · 可略過並手動填寫</p><button className="mt-2 inline-flex min-h-11 items-center gap-2 rounded-xl border border-blue-300 bg-white px-4 py-2 disabled:opacity-50" disabled={actionsLocked} onClick={locate}><MapPin size={16} />使用目前位置</button></div>
       <p className="mt-2 text-xs text-stone-500">送出前即轉為約 2 公里的網格點；伺服器也只保存該約略位置。請勿填住家門牌。</p>
       <div className="mt-5 flex flex-wrap gap-5 text-sm">
         <label><input {...sharedProps('delivery')} type="checkbox" checked={details.meetup} onChange={event => updateDetails({ meetup: event.target.checked })} /> 面交</label>
@@ -760,7 +764,7 @@ function ListingBatchSession({ token, userId }: { token: string; userId: number 
         <div className="flex flex-wrap items-start gap-5">{!card.unavailable && <PrivatePhoto id={card.id} token={token} label={card.published ? '已確認刊登的商品實拍照片' : '僅本人可見的商品照片'} />}
           <div className="min-w-0 flex-1"><p className="text-xs font-semibold uppercase tracking-widest text-stone-500">第 {index + 1} 件 · {card.published ? '刊登已確認' : '私人草稿'}</p>
             <h3 className="mt-2 text-lg font-semibold">{card.form.title || '等待辨識或手動填寫'}</h3>
-            <p className="mt-2 text-sm text-stone-600">{card.published ? '原刊登已確認。最新狀態請前往我的商品查看。' : card.ai === 'PENDING' || card.ai === 'PROCESSING' ? 'AI 正在排隊辨識…' : card.ai === 'COMPLETED' ? 'AI 已提供建議，請核對商品實況' : card.ai === 'FAILED' ? 'AI 暫時無法辨識，可重試或手動填寫' : aiAvailable === false ? '可手動填寫私人草稿' : '可請 AI 辨識'}</p>
+            <p className="mt-2 text-sm text-stone-600">{card.published ? '原刊登已確認。最新狀態請前往我的商品查看。' : card.ai === 'PENDING' || card.ai === 'PROCESSING' ? aiQueueText('photo', card.ai, card.queue ?? null) : card.ai === 'COMPLETED' ? 'AI 已提供建議，請核對商品實況' : card.ai === 'FAILED' ? photoAiFailedText(card.aiRetryLimit === true) : aiAvailable === false ? '可手動填寫私人草稿' : '可請 AI 辨識'}</p>
             {card.draft && <div className="mt-3 rounded-xl bg-amber-50 p-3 text-sm text-amber-900">AI 參考價格：{card.draft.estimatedPriceLowTwd === null ? '無足夠依據' : `NT$${card.draft.estimatedPriceLowTwd}–${card.draft.estimatedPriceHighTwd}`}<br />{card.draft.priceBasis || '請自行核對市場價格'}<p className="mt-1 text-xs">AI 可能辨識錯誤；下方售價由賣家決定。</p></div>}
           </div>
         </div>
@@ -811,12 +815,13 @@ function ListingBatchSession({ token, userId }: { token: string; userId: number 
               await localDrafts.acknowledge(card.id,restored.version,restored.serverDraft,'server');
               if(epoch!==lifetime.current)return;
               replace(card.id, current => current.dirty ? current : restored);
-            }} />}
+            }} pageLocked={actionsLocked}/>}
           <label data-batch-review className="mt-5 flex min-h-11 items-start gap-3 rounded-xl border border-stone-300 bg-stone-50 p-3 text-sm"><input {...fieldProps(card.id, 'review')} type="checkbox" checked={card.confirmed} disabled={actionsLocked || !!localDrafts.get(card.id)?.conflict || card.unavailable || card.saving} onChange={() => confirmCard(card)} />我已逐欄確認第 {index + 1} 件商品的照片、內容及售價</label>
           {card.error && <p id={`listing-error-${card.id}`} role="alert" className="mt-4 text-sm text-red-700">{card.error}</p>}
           <div className="mt-6 flex flex-wrap gap-3">
-            {aiAvailable !== false && (card.ai === 'SKIPPED' || card.ai === 'FAILED') && <button className="inline-flex min-h-11 items-center gap-2 rounded-xl border px-4 py-2 text-sm" disabled={actionsLocked || !!localDrafts.get(card.id)?.conflict || card.unavailable} onClick={() => void requestAi(card.id)}><RefreshCw size={16} />{card.ai === 'FAILED' ? '重新辨識' : 'AI 辨識'}</button>}
-            <button className="inline-flex min-h-11 items-center gap-2 rounded-xl border px-4 py-2 text-sm" disabled={actionsLocked || !!localDrafts.get(card.id)?.conflict || card.unavailable || card.saving} onClick={() => void save(card)}>{card.saving ? '儲存中…' : card.dirty ? '儲存私人草稿' : '已儲存'}</button>
+            {aiAvailable !== false && !card.aiRetryLimit && (card.ai === 'SKIPPED' || card.ai === 'FAILED') && <button className="inline-flex min-h-11 items-center gap-2 rounded-xl border px-4 py-2 text-sm" disabled={actionsLocked || !!localDrafts.get(card.id)?.conflict || card.unavailable} onClick={() => void requestAi(card.id)}><RefreshCw size={16} />{card.ai === 'FAILED' ? '重新辨識' : 'AI 辨識'}</button>}
+            {card.dirty || card.saving ? <button className="inline-flex min-h-11 items-center gap-2 rounded-xl border px-4 py-2 text-sm" disabled={actionsLocked || !!localDrafts.get(card.id)?.conflict || card.unavailable || card.saving} onClick={() => void save(card)}>{card.saving ? '儲存中…' : '儲存私人草稿'}</button>
+              : <span role="status" className="inline-flex min-h-11 items-center px-1 text-sm text-stone-500">私人草稿已儲存</span>}
             <button className="inline-flex min-h-11 items-center gap-2 rounded-xl bg-stone-900 px-5 py-2 text-sm font-semibold text-white" disabled={actionsLocked || !!localDrafts.get(card.id)?.conflict || card.unavailable || card.saving || card.publishing} onClick={() => void publishReviewed([card])}><Sparkles size={16} />{card.publishing ? '刊登中…' : '確認並刊登'}</button>
             <button aria-label={`刪除第 ${index + 1} 件私人照片`} className="inline-flex min-h-11 items-center gap-2 rounded-xl border border-red-200 px-4 py-2 text-sm text-red-700" disabled={actionsLocked || !!localDrafts.get(card.id)?.conflict || card.unavailable} onClick={() => void remove(card.id)}><Trash2 size={16} />刪除</button>
           </div>

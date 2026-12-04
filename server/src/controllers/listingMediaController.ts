@@ -247,9 +247,10 @@ async function aiDraftResponse(record: { id: string; aiDraftStatus: string; aiDr
                     { aiDraftStatus: 'PROCESSING', aiDraftUpdatedAt: { lt: new Date(Date.now() - VISION_LEASE_MS) } }] }],
                 ...(users === null ? {} : { ownerUserId: { in: users } }) } }) : 0;
         }
-        // MINIMAX_QUOTA: the worker deferred this photo because the AI allowance was used up.
-        const pausedAt = record.aiDraftStatus === 'PENDING' && record.aiDraftError === 'MINIMAX_QUOTA' ? record.aiDraftUpdatedAt : null;
-        return { ...base, queue: aiQueueStatus('vision', { status: record.aiDraftStatus, ahead, startedAt: record.aiDraftUpdatedAt, pausedAt }) };
+        // MINIMAX_QUOTA / MINIMAX_RATE_LIMIT: the worker deferred this photo because the AI service refused.
+        const deferred = record.aiDraftStatus === 'PENDING' && (record.aiDraftError === 'MINIMAX_QUOTA' || record.aiDraftError === 'MINIMAX_RATE_LIMIT');
+        return { ...base, queue: aiQueueStatus('vision', { status: record.aiDraftStatus, ahead, startedAt: record.aiDraftUpdatedAt,
+            pausedAt: deferred ? record.aiDraftUpdatedAt : null, pausedCause: record.aiDraftError === 'MINIMAX_RATE_LIMIT' ? 'RATE_LIMIT' : 'ALLOWANCE' }) };
     } catch { return base; }
 }
 

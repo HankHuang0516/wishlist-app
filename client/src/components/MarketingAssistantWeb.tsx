@@ -26,6 +26,8 @@ function MarketingAssistantSession({ token, userId, sourceMediaId, listingId, ge
   // several assistants passes its own reading in.
   const ownStatus = useAiStatus(token, aiNotice === undefined && expanded && generationAccess === 'available');
   const overload = aiNotice === undefined ? ownStatus.marketing : aiNotice;
+  // Sending waits for the first reading, so the notice cannot appear only after the press.
+  const statusPending = aiNotice === undefined && !ownStatus.loaded;
   const [dragging, setDragging] = useState<string | null>(null);
   const [refreshNeeded, setRefreshNeeded] = useState(false);
   const approvalOriginal=useRef(''),approvalConfirmed=useRef<MarketingApprovalResult|null>(null);
@@ -95,7 +97,7 @@ function MarketingAssistantSession({ token, userId, sourceMediaId, listingId, ge
   const remaining = Math.max(0, deadline - now);
   const mayAdjust = !!job && !job.parentJobId && ['REVIEW', 'COMPLETED'].includes(job.status) && remaining > 0;
   const selectionLocked = busy || refreshNeeded || !!queuePending || !queueReady || job?.status === 'COMPLETED';
-  const generationLocked = generationAccess!=='available'||busy||refreshNeeded||!!queuePending||!queueReady||pageLocked;
+  const generationLocked = generationAccess!=='available'||busy||refreshNeeded||!!queuePending||!queueReady||pageLocked||(expanded&&statusPending);
   async function settleQueue(result:MarketingQueueResult,raw:string,isActive:()=>boolean){
     if(!isActive())return;queueConfirmed.current=result;
     if(result.job){const value=await api<unknown>(token,`/marketing/jobs/${result.job.id}`);if(!isActive())return;const restored=parseMarketingJob(value,sourceMediaId,listingId??null,result.job.id);
@@ -274,6 +276,7 @@ function MarketingAssistantSession({ token, userId, sourceMediaId, listingId, ge
             <p className="mt-2">{mt("勾選要重新生成的圖片（最多一次）")}</p><div className="mt-2 flex gap-3">{[1, 2, 3, 4].map(slot => <label key={slot}>
               <input type="checkbox" disabled={generationLocked} checked={slots.includes(slot)} onChange={event => setSlots(old => event.target.checked ? [...old, slot] : old.filter(value => value !== slot))} /> {mt("圖")} {slot}</label>)}</div>
             <input aria-label={mt("描述要調整的地方")} disabled={generationLocked} className="mt-3 w-full rounded-xl border p-3" maxLength={500} placeholder={mt("例如：改成更明亮的背景")} value={adjustment} onChange={event => setAdjustment(event.target.value)} />
+            {!!overload && <p role="alert" className="mt-3 rounded-xl border border-orange-300 bg-white p-3 font-semibold text-orange-900">{aiNoticeText('marketing', overload, Date.now(), marketingLocale(), true)}</p>}
             <button type="button" disabled={generationLocked} onClick={() => void revise()} className="mt-3 min-h-11 rounded-xl border px-4">{mt("免費調整一次")}</button>
           </div>}
         </>}

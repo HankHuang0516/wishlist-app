@@ -3,7 +3,10 @@
 // paused (the AI allowance is used up: 「滿載」) or unreachable. Without it (an older server) the plain status stays.
 // `until` is the known recovery time; null when nobody knows, and the page says so instead of guessing.
 export type AiQueueState = 'WAITING' | 'WORKING' | 'PAUSED' | 'OFFLINE';
-export type AiQueue = { state: AiQueueState; ahead: number; etaSeconds: number | null; since: string | null; until: string | null };
+// `cause` (PAUSED only): ALLOWANCE = the AI allowance is used up, RATE_LIMIT = the AI service is busy (rate limited).
+export type AiPauseCause = 'ALLOWANCE' | 'RATE_LIMIT';
+export type AiQueue = { state: AiQueueState; ahead: number; etaSeconds: number | null; since: string | null; until: string | null; cause?: AiPauseCause };
+const parseCause = (value: unknown): AiPauseCause => value === 'RATE_LIMIT' ? 'RATE_LIMIT' : 'ALLOWANCE';
 export type AiQueueKind = 'photo' | 'marketing';
 
 // A malformed or missing value is ignored rather than shown, so a status read never fails because of it.
@@ -15,19 +18,20 @@ export function parseAiQueue(value: unknown): AiQueue | null {
   if (!(row.etaSeconds === null || Number.isSafeInteger(row.etaSeconds) && (row.etaSeconds as number) >= 0 && (row.etaSeconds as number) <= 7 * 86_400)) return null;
   if (!(row.since === null || typeof row.since === 'string' && Number.isFinite(Date.parse(row.since)))) return null;
   const until = typeof row.until === 'string' && Number.isFinite(Date.parse(row.until)) ? row.until : null;
-  return { state: row.state as AiQueueState, ahead: row.ahead as number, etaSeconds: row.etaSeconds as number | null, since: row.since as string | null, until };
+  return { state: row.state as AiQueueState, ahead: row.ahead as number, etaSeconds: row.etaSeconds as number | null, since: row.since as string | null, until,
+    ...(row.state === 'PAUSED' ? { cause: parseCause(row.cause) } : {}) };
 }
 
 // Before anything is sent: is the AI behind a feature paused (allowance used up) or unreachable right now?
 // `GET /api/ai/status` answers per feature for the signed-in account; null = running normally (or not open to them).
-export type AiNotice = { state: 'PAUSED' | 'OFFLINE'; since: string | null; until: string | null };
+export type AiNotice = { state: 'PAUSED' | 'OFFLINE'; since: string | null; until: string | null; cause?: AiPauseCause };
 export type AiFeature = 'wishPhoto' | 'listingPhoto' | 'marketing';
 export function parseAiNotice(value: unknown): AiNotice | null {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
   const row = value as Record<string, unknown>;
   if (row.state !== 'PAUSED' && row.state !== 'OFFLINE') return null;
   const time = (v: unknown) => typeof v === 'string' && Number.isFinite(Date.parse(v)) ? v : null;
-  return { state: row.state, since: time(row.since), until: time(row.until) };
+  return { state: row.state, since: time(row.since), until: time(row.until), ...(row.state === 'PAUSED' ? { cause: parseCause(row.cause) } : {}) };
 }
 export function parseAiStatus(value: unknown): Record<AiFeature, AiNotice | null> {
   const row = value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : {};
@@ -62,35 +66,41 @@ const FEATURE_NAME: Record<AiQueueLocale, Record<AiFeature, string>> = {
 };
 // 「21:51 起行銷小助手滿載（AI 生圖額度用完），恢復時間還不確定。」 — what stopped, since when, and the recovery time
 // only when it is known. Ends with a full stop and a space-free join for Chinese.
-function interruption(feature: AiFeature, notice: { state: string; since: string | null; until: string | null }, now: number, locale: AiQueueLocale) {
+function interruption(feature: AiFeature, notice: { state: string; since: string | null; until: string | null; cause?: AiPauseCause }, now: number, locale: AiQueueLocale) {
+  const busy = notice.cause === 'RATE_LIMIT';
   const time = notice.since ? taipeiTime(notice.since, now) : '', until = notice.until ? taipeiTime(notice.until, now) : '';
   if (locale === 'en') {
     const what = notice.state === 'PAUSED'
-      ? `${FEATURE_NAME.en[feature]} is overloaded (the AI ${feature === 'marketing' ? 'image ' : ''}allowance is used up)`
+      ? `${FEATURE_NAME.en[feature]} is overloaded (${busy ? 'the AI service is busy' : `the AI ${feature === 'marketing' ? 'image ' : ''}allowance is used up`})`
       : feature === 'marketing' ? 'The marketing assistant cannot reach the AI service' : 'The AI photo service cannot be reached';
     return `${what}${time ? ` since ${time} (Taipei)` : ''}; ${until ? `expected back at ${until} (Taipei)` : 'no recovery time yet'}.`;
   }
   const what = notice.state === 'PAUSED'
-    ? `${FEATURE_NAME.zh[feature]}滿載（AI ${feature === 'marketing' ? '生圖' : ''}額度用完）`
+    ? `${FEATURE_NAME.zh[feature]}滿載（${busy ? 'AI 服務忙線' : `AI ${feature === 'marketing' ? '生圖' : ''}額度用完`}）`
     : feature === 'marketing' ? '行銷小助手連不上 AI 服務' : '連不上 AI 辨識服務';
   // Chinese text keeps a space before a Latin word: 「19:28 起 AI 辨識滿載」, 「19:28 起行銷小助手滿載」.
   const start = time ? `${time} 起${/^[A-Za-z]/.test(what) ? ' ' : ''}` : '';
   return `${start}${what}，${until ? `預計 ${until} 恢復` : '恢復時間還不確定'}。`;
 }
 
-// The notice next to the button, before anything is sent: what happens to what they send now.
-export function aiNoticeText(feature: AiFeature, notice: AiNotice, now = Date.now(), locale: AiQueueLocale = 'zh') {
-  const head = interruption(feature, notice, now, locale);
-  if (locale === 'en') return head + ({
-    marketing: ' A request sent now waits in the queue and is created by itself when the service is back; if it is not back within a day, it stops and no use is counted.',
-    listingPhoto: ' You can still take and save photos; AI reading continues by itself when the service is back.',
-    wishPhoto: ' Your wish is saved; AI reading continues by itself when the service is back.',
-  })[feature];
-  return head + ({
-    marketing: '現在送出會先排隊，恢復後會自動生成；一天內沒有恢復就停止，不扣次數。',
-    listingPhoto: '照片可以先拍先存，恢復後會自動接著辨識。',
-    wishPhoto: '願望會先存好，恢復後會自動接著辨識。',
-  })[feature];
+// The notice next to the button, before anything is sent: what happens to what they send now, and when a use is
+// counted (Hank's rule: say it as it is). `revision` is the marketing assistant's one free adjustment.
+export function aiNoticeText(feature: AiFeature, notice: AiNotice, now = Date.now(), locale: AiQueueLocale = 'zh', revision = false) {
+  const head = interruption(feature, notice, now, locale), paused = notice.state === 'PAUSED';
+  if (locale === 'en') {
+    if (feature === 'marketing') return head + (revision
+      ? ` An adjustment sent now waits in the queue and is made by itself when the service is back; sending it uses your free adjustment${paused ? ', and it stops if the service is not back within a day' : ''}.`
+      : ` A request sent now waits in the queue and counts as this month's use; it is created by itself when the service is back${paused ? ', and if it is not back within a day it stops and is not counted' : ''}.`);
+    return head + (feature === 'listingPhoto'
+      ? ' You can still take and save photos; AI reading continues by itself when the service is back, without using another try.'
+      : ' Your wish is saved; AI reading continues by itself when the service is back, without counting again.');
+  }
+  if (feature === 'marketing') return head + (revision
+    ? `現在送出會先排隊，恢復後會自動重新生成；送出就會用掉這次免費調整${paused ? '，一天內沒有恢復就停止' : ''}。`
+    : `現在送出會先排隊並先算入本月次數，恢復後會自動生成${paused ? '；一天內沒有恢復就停止，這次不算' : ''}。`);
+  return head + (feature === 'listingPhoto'
+    ? '照片可以先拍先存，恢復後會自動接著辨識，不會多算辨識次數。'
+    : '願望會先存好，恢復後會自動接著辨識，不會重複扣辨識次數。');
 }
 
 export function aiQueueText(kind: AiQueueKind, status: 'PENDING' | 'PROCESSING', queue: AiQueue | null, now = Date.now(),

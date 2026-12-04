@@ -275,7 +275,7 @@ test('an allowance refusal from MiniMax is named VISION_QUOTA_EXHAUSTED so the j
     }), error => error.message === 'VISION_QUOTA_EXHAUSTED');
     await assert.rejects(recognizeListingImage('https://fixture.invalid/image', { fetchImpl: fakeImage,
         execCommand: answer({ code: 429, message: 'Too Many Requests', results: [] }),
-    }), error => error.message === 'VISION_QUOTA_EXHAUSTED');
+    }), error => error.message === 'VISION_RATE_LIMITED');
     await assert.rejects(recognizeListingImage('https://fixture.invalid/image', { fetchImpl: fakeImage,
         execCommand: async (_command, args) => args[0] === 'upload-temp-url' ? upload
             : Promise.reject(Object.assign(new Error('Command failed'), { stdout: '{"code":1,"message":"plan allowance used up"}' })),
@@ -285,4 +285,5 @@ test('an allowance refusal from MiniMax is named VISION_QUOTA_EXHAUSTED so the j
         execCommand: answer({ code: 0, message: 'ok', results: [{ success: false, error: 'content policy rejected the image' }] }),
     }), error => error.message === 'VISION_UPSTREAM_FAILED');
     assert.equal(safeVisionError(new Error('VISION_QUOTA_EXHAUSTED')), 'VISION_QUOTA_EXHAUSTED');
+    assert.equal(safeVisionError(new Error('VISION_RATE_LIMITED')), 'VISION_RATE_LIMITED');
 });

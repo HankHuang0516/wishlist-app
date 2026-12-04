@@ -49,6 +49,8 @@ export function MarketingAssistant({ api, apiUrl, token, sourceMediaId, listingI
   const [now, setNow] = useState(Date.now());
   const ownStatus = useAiStatus(api, available && aiNotice === undefined);
   const overload = aiNotice === undefined ? ownStatus.marketing : aiNotice;
+  // Sending waits for the first reading, so the notice cannot appear only after the press.
+  const statusPending = aiNotice === undefined && !ownStatus.loaded;
   useEffect(() => {
     let active = true;
     void Promise.all([api<{ available: boolean }>('/marketing/availability'),
@@ -135,7 +137,7 @@ export function MarketingAssistant({ api, apiUrl, token, sourceMediaId, listingI
       {job?.status === 'FAILED' && <Text accessibilityRole="alert" style={s.small}>{marketingFailureText(job.failureCode)}</Text>}
       {/* Told before pressing: the generator is overloaded, and what happens to a request sent now. */}
       {!!overload && <Text accessibilityRole="alert" style={s.overload}>{aiNoticeText('marketing', overload)}</Text>}
-      <Pressable accessibilityRole="button" disabled={loading} style={s.button} onPress={() => void begin()}>
+      <Pressable accessibilityRole="button" disabled={loading || statusPending} style={s.button} onPress={() => void begin()}>
       <Text style={s.buttonText}>{job?.status === 'FAILED' ? '重新排隊生成四圖' : '生成四張行銷圖'}</Text></Pressable></>
       : job.status === 'PENDING' || job.status === 'PROCESSING' ? <View>
         {/* A paused or unreachable service is not working on it, so no spinner. */}
@@ -173,7 +175,8 @@ export function MarketingAssistant({ api, apiUrl, token, sourceMediaId, listingI
               <Text>{revisionSlots.includes(slot) ? '☑' : '☐'} 圖 {slot}</Text></Pressable>)}</View>
             <TextInput placeholderTextColor={iosColors.secondaryLabel} accessibilityLabel="描述要調整的地方" placeholder="例如：改成更明亮的背景" maxLength={500}
               value={revisionText} onChangeText={setRevisionText} style={s.input} />
-            <Pressable accessibilityRole="button" disabled={loading} style={s.chip} onPress={() => void revise()}><Text>免費調整一次</Text></Pressable>
+            {!!overload && <Text accessibilityRole="alert" style={s.overload}>{aiNoticeText('marketing', overload, now, 'zh', true)}</Text>}
+            <Pressable accessibilityRole="button" disabled={loading || statusPending} style={s.chip} onPress={() => void revise()}><Text>免費調整一次</Text></Pressable>
           </View>}
         </>}
     {!!message && <Text accessibilityLiveRegion="polite" style={s.small}>{message}</Text>}

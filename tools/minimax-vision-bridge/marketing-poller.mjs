@@ -8,7 +8,7 @@ import { join } from 'node:path';
 import { createHash } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { workReceipts, workerHeartbeat } from './work-receipts.mjs';
-import { CREDIT_PAUSE_MS, creditShortage, settleUnfinishedJob } from './marketing-outcome.mjs';
+import { CREDIT_PAUSE_MS, capacityRefusal, refusalReason, settleUnfinishedJob } from './marketing-outcome.mjs';
 import { composeFramedMarketingImage, composeMarketingImage, cutoutMayOmitPhotoDetails } from './marketing-compose.mjs';
 
 const exec = promisify(execFile);
@@ -137,7 +137,7 @@ async function cycle() {
       { success_items: [] };
     if (!Array.isArray(generated.success_items) || generated.success_items.length !== requests.length ||
         generated.success_items.some(item => !item?.node_id))
-      throw new Error(creditShortage(generated) ? 'GENERATOR_CREDITS_LOW' : 'FOUR_SCENES_REQUIRED');
+      throw new Error(refusalReason(capacityRefusal(generated)) ?? 'FOUR_SCENES_REQUIRED');
     const hashes = new Set();
     for (const [index, item] of generated.success_items.entries()) {
       const slot = remainingSlots[index];
@@ -167,7 +167,7 @@ async function cycle() {
     const reason = error instanceof Error && /^[A-Z][A-Z0-9_]{2,64}$/.test(error.message)
       ? error.message : 'WORKER_UNKNOWN';
     // Short timeouts: three deferral tries must end well inside the 15-minute lease.
-    const post = path => call(`/${job.id}/${path}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' }, job.leaseId, 20_000).catch(() => null);
+    const post = (path, body = {}) => call(`/${job.id}/${path}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }, job.leaseId, 20_000).catch(() => null);
     const settled = await settleUnfinishedJob(reason, { post, heartbeat });
     paused = settled.wait;
     process.stderr.write(`Marketing job ${job.id}: ${reason}; ${settled.outcome} ${settled.status ?? 'unavailable'}\n`);

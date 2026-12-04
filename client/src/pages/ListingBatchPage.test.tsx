@@ -266,7 +266,7 @@ describe('web private batch listing flow', () => {
   it('says before any upload that the photo AI is overloaded, and that photos are still kept', async () => {
     aiStatusReply = { wishPhoto: null, listingPhoto: { state: 'PAUSED', since: '2026-12-04T13:51:03.000Z', until: null }, marketing: null };
     render(<MemoryRouter><AuthContext.Provider value={auth}><ListingBatchPage /></AuthContext.Provider></MemoryRouter>);
-    expect(await screen.findByText(/AI 辨識滿載（AI 額度用完），恢復時間還不確定。照片可以先拍先存，恢復後會自動接著辨識。/)).toBeInTheDocument();
+    expect(await screen.findByText(/AI 辨識滿載（AI 額度用完），恢復時間還不確定。照片可以先拍先存，恢復後會自動接著辨識，不會多算辨識次數。/)).toBeInTheDocument();
   });
 
   it('offers 重新辨識 for a failed photo only while the server still allows another recognition', async () => {

@@ -1,7 +1,7 @@
-// The vision worker's answer to an allowance refusal: put the job back in the server's queue (POST /defer). A server
-// error or no answer is asked again a few times; if it never answers, the job's lease runs out and the server returns
-// it to the queue by itself, so the job is never failed for a refusal. A server without the route (404) gets the old
-// failure result instead.
+// The vision worker's answer to a MiniMax capacity refusal: put the job back in the server's queue (POST /defer with
+// the cause). A server error or no answer is asked again a few times; if it never answers, or the server is too old to
+// have the route (404), the job's lease runs out and the server returns it to the queue by itself. A refused job is
+// never failed.
 const ATTEMPTS = 3;
 
 export async function deferVisionJob({ post, sleep = ms => new Promise(resolve => setTimeout(resolve, ms)) }) {
@@ -13,6 +13,5 @@ export async function deferVisionJob({ post, sleep = ms => new Promise(resolve =
   }
   if (response?.status === 204) return 'requeued';
   if (response?.status === 409) return 'lease-lost';
-  if (response?.status === 404) return 'old-server';
   return 'left';
 }

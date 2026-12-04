@@ -17,6 +17,27 @@ import { assertUploadReceipt, compatibleUploadHash, photoUploadHash } from '../l
 
 const storage = new ListingMediaStorage();
 const flickrStorage = new ListingFlickrStorage();
+
+// 2026-12-04: Flickr serves a just-uploaded photo's full-size rendition only after a short while (a probe on production:
+// 2 s and 7 s after upload failed, 38 s worked), so the photo AI worker, which reads it seconds after the seller asks for
+// a draft, got 404 and every draft failed. For the first FRESH_UPLOAD_MS the bytes this server just sent to Flickr stand
+// in when Flickr cannot serve the rendition yet. They are served only after the same access check, never cached by the
+// client, and dropped after the window or when the map is full.
+const FRESH_UPLOAD_MS = 10 * 60 * 1000, FRESH_UPLOAD_MAX = 32;
+const freshUploads = new Map<string, { image: Buffer; thumbnail: Buffer; until: number }>();
+function rememberFreshUpload(id: string, image: Buffer, thumbnail: Buffer) {
+    const now = Date.now();
+    for (const [key, entry] of freshUploads) if (entry.until <= now) freshUploads.delete(key);
+    while (freshUploads.size >= FRESH_UPLOAD_MAX) freshUploads.delete(freshUploads.keys().next().value!);
+    freshUploads.set(id, { image, thumbnail, until: now + FRESH_UPLOAD_MS });
+}
+function freshUpload(id: string, variant: 'image' | 'thumbnail') {
+    const entry = freshUploads.get(id);
+    if (!entry) return null;
+    if (entry.until <= Date.now()) { freshUploads.delete(id); return null; }
+    return variant === 'image' ? entry.image : entry.thumbnail;
+}
+export function clearFreshUploads() { freshUploads.clear(); }
 // Keep the live volume path until the Flickr token has delete scope and the
 // explicit cutover flag is enabled. Existing media always follows its row.
 const uploadProvider = (ownerUserId: number) => {
@@ -127,6 +148,7 @@ export async function uploadListingMedia(req: AuthRequest, res: Response) {
                 return { media, created: true };
             });
             if (!record.created) { await rollbackUpload(id, flickrPhotoId); persisted = false; }
+            else if (flickrPhotoId) rememberFreshUpload(id, photo.image, photo.thumbnail);
             return res.status(record.created ? 201 : 200).json(record.media);
         } catch (error) {
             await rollbackUpload(id, flickrPhotoId).catch(() => console.error('Photo rollback cleanup needs retry; details withheld'));
@@ -167,7 +189,16 @@ export async function getListingMedia(req: AuthRequest, res: Response) {
         if (record.flickrPhotoId) {
             const source = variant === 'image' ? record.flickrImageUrl : record.flickrThumbnailUrl;
             if (!source) throw new FlickrMediaUnavailable();
-            const bytes = await flickrStorage.read(source, record.flickrPhotoId);
+            let bytes: Buffer;
+            try { bytes = await flickrStorage.read(source, record.flickrPhotoId); }
+            catch (error) {
+                const fresh = freshUpload(id, variant as 'image' | 'thumbnail');
+                if (!fresh) throw error;
+                // The photo may have been removed while Flickr was being asked: answer only if it still exists.
+                if (!await prisma.listingMedia.findUnique({ where: { id }, select: { id: true } })) { freshUploads.delete(id); throw error; }
+                return res.set({ 'Content-Type': 'image/webp', 'X-Content-Type-Options': 'nosniff', 'Cache-Control': 'private, no-store',
+                    'Content-Disposition': 'inline; filename="listing-photo.webp"' }).send(fresh);
+            }
             return res.set({ 'Content-Type': 'image/jpeg', 'X-Content-Type-Options': 'nosniff', 'Cache-Control': cacheControl,
                 'Content-Disposition': 'inline; filename="listing-photo.jpg"' }).send(bytes);
         }

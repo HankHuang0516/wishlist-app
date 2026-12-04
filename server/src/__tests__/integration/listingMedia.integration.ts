@@ -12,7 +12,8 @@ import listingRoutes from '../../routes/listingRoutes';
 import mediaRoutes from '../../routes/listingMediaRoutes';
 import wishRoutes from '../../routes/nativeWishRoutes';
 import { drainMediaErasureTasks } from '../../lib/accountErasure';
-import { ListingFlickrStorage } from '../../lib/listingFlickrStorage';
+import { FlickrMediaUnavailable, ListingFlickrStorage } from '../../lib/listingFlickrStorage';
+import { clearFreshUploads } from '../../controllers/listingMediaController';
 
 const { assertTestDatabase } = require('../../../../scripts/assert-test-database.cjs');
 assertTestDatabase(process.env.TEST_DATABASE_URL);
@@ -385,6 +386,41 @@ describe('real listing photo upload / private read / PostgreSQL', () => {
             expect((await fs.readdir(path.join(root, otherUserUpload.body.id))).sort()).toEqual(['image.webp', 'thumbnail.webp']);
         } finally {
             ready.mockRestore(); uploadRemote.mockRestore(); readRemote.mockRestore(); removeRemote.mockRestore();
+            if (savedProvider === undefined) delete process.env.LISTING_MEDIA_STORAGE_PROVIDER; else process.env.LISTING_MEDIA_STORAGE_PROVIDER = savedProvider;
+            if (savedPilotUserId === undefined) delete process.env.LISTING_MEDIA_FLICKR_PILOT_USER_ID; else process.env.LISTING_MEDIA_FLICKR_PILOT_USER_ID = savedPilotUserId;
+        }
+    });
+    // 2026-12-04: Flickr serves a just-uploaded photo's full-size rendition only after a short while; the photo AI worker
+    // reads it seconds after upload and every draft failed with 404.
+    it('serves a just-uploaded photo from the bytes it sent to Flickr until Flickr can serve it, after the same access check', async () => {
+        process.env.LISTING_MEDIA_STORAGE_PROVIDER = 'flickr';
+        process.env.LISTING_MEDIA_FLICKR_PILOT_USER_ID = String(seller);
+        const ready = jest.spyOn(ListingFlickrStorage.prototype, 'ready').mockResolvedValue();
+        const uploadRemote = jest.spyOn(ListingFlickrStorage.prototype, 'upload').mockResolvedValue({ photoId: '654321',
+            imageSource: 'https://live.staticflickr.com/22/654321_abc_h.jpg', thumbnailSource: 'https://live.staticflickr.com/22/654321_abc_n.jpg' });
+        const readRemote = jest.spyOn(ListingFlickrStorage.prototype, 'read').mockRejectedValue(new FlickrMediaUnavailable());
+        try {
+            const uploaded = await upload(); expect(uploaded.status).toBe(201);
+            const fresh = await image(uploaded.body.id, 'image', seller);
+            expect(fresh.status).toBe(200);
+            expect(fresh.headers['content-type']).toBe('image/webp');
+            expect(fresh.headers['cache-control']).toBe('private, no-store');
+            expect(fresh.body.subarray(8, 12).toString('ascii')).toBe('WEBP');
+            expect((await image(uploaded.body.id, 'thumbnail', seller)).status).toBe(200);
+            expect((await image(uploaded.body.id)).status).toBe(404);                      // anonymous: same access check
+            expect((await image(uploaded.body.id, 'image', third)).status).toBe(404);      // another account
+            const removed = await upload(); expect(removed.status).toBe(201);
+            expect((await image(removed.body.id, 'image', seller)).status).toBe(200);
+            await prisma.listingMedia.delete({ where: { id: removed.body.id } });
+            expect((await image(removed.body.id, 'image', seller)).status).toBe(404);     // removed: nothing from memory
+            clearFreshUploads();
+            expect((await image(uploaded.body.id, 'image', seller)).status).toBe(404);     // past the window, Flickr still down
+            readRemote.mockResolvedValue(await sharp(jpeg).jpeg().toBuffer());
+            const later = await image(uploaded.body.id, 'image', seller);
+            expect(later.status).toBe(200); expect(later.headers['content-type']).toBe('image/jpeg');
+        } finally {
+            clearFreshUploads();
+            ready.mockRestore(); uploadRemote.mockRestore(); readRemote.mockRestore();
             if (savedProvider === undefined) delete process.env.LISTING_MEDIA_STORAGE_PROVIDER; else process.env.LISTING_MEDIA_STORAGE_PROVIDER = savedProvider;
             if (savedPilotUserId === undefined) delete process.env.LISTING_MEDIA_FLICKR_PILOT_USER_ID; else process.env.LISTING_MEDIA_FLICKR_PILOT_USER_ID = savedPilotUserId;
         }

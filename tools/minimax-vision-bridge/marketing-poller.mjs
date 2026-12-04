@@ -6,7 +6,8 @@ import { mkdtemp, readFile, writeFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createHash } from 'node:crypto';
-import { workReceipts } from './work-receipts.mjs';
+import { fileURLToPath } from 'node:url';
+import { workReceipts, workerHeartbeat } from './work-receipts.mjs';
 import { composeFramedMarketingImage, composeMarketingImage, cutoutMayOmitPhotoDetails } from './marketing-compose.mjs';
 
 const exec = promisify(execFile);
@@ -18,6 +19,7 @@ const apiBase = process.env.WISHLIST_MINIMAX_API_URL || 'https://wishlist-app-pr
 const token = process.env.WISHLIST_MINIMAX_CALLBACK_TOKEN;
 const once = process.argv.includes('--once');
 const receipts = workReceipts('wishlist-marketing', 'marketing_sets_generated');
+const heartbeat = workerHeartbeat(fileURLToPath(new URL('./marketing-heartbeat.json', import.meta.url)));
 const qaLoopback = process.env.NODE_ENV === 'test' && /^http:\/\/127\.0\.0\.1:\d+\/api$/.test(apiBase);
 if (!token || token.length < 32 || !(/^https:\/\/[a-z0-9.-]+\/api$/i.test(apiBase) || qaLoopback))
   throw new Error('WORKER_CONFIG_INVALID');
@@ -85,6 +87,7 @@ async function marketingCopy(tempUrl, snapshot, adjustment) {
 }
 async function cycle() {
   const response = await call('/next');
+  await heartbeat.polled(response.status);
   if (response.status === 204) return false;
   if (!response.ok) throw new Error(`POLL_HTTP_${response.status}`);
   const job = await response.json();
@@ -155,12 +158,15 @@ async function cycle() {
     if (delivered.status !== 204) throw new Error(`COMPLETE_HTTP_${delivered.status}`);
     completed = true;
     await receipts.completed(job.id);
+    await heartbeat.succeeded();
     process.stdout.write(`Marketing job ${job.id}: REVIEW, four distinct private images\n`);
   } catch (error) {
     const failure = await call(`/${job.id}/fail`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' }, job.leaseId).catch(() => null);
     const reason = error instanceof Error && /^[A-Z][A-Z0-9_]{2,64}$/.test(error.message)
       ? error.message : 'WORKER_UNKNOWN';
     process.stderr.write(`Marketing job ${job.id}: ${reason}; fail callback ${failure?.status ?? 'unavailable'}\n`);
+    // "image http" makes the monitor name a photo download failure media_download_failed.
+    await heartbeat.failed(reason === 'IMAGE_FETCH_FAILED' ? `image http ${reason}` : reason);
   } finally {
     await rm(dir, { recursive: true, force: true });
   }
@@ -175,6 +181,7 @@ do {
     if (!worked) await new Promise(resolve => setTimeout(resolve, 3000));
   } catch (error) {
     process.stderr.write(`Marketing worker unavailable: ${error.message}\n`);
+    await heartbeat.failed(`cycle error: ${String(error.message).replace(/[^A-Z0-9_]/g, '').slice(0, 40) || 'UNKNOWN'}`);
     if (once) { process.exitCode = 1; break; }
     await new Promise(resolve => setTimeout(resolve, 10000));
   }

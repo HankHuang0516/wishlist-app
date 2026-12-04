@@ -1,11 +1,13 @@
-import { recognizeImage, recognizeListingImage, recognizeExternalCandidateImage, validExternalImageUrl, safeVisionError } from './server.mjs';
+import { recognizeImage, recognizeListingImage, recognizeExternalCandidateImage, validExternalImageUrl, safeVisionError, retryFreshPhoto } from './server.mjs';
 import { writeFile } from 'node:fs/promises';
-import { workReceipts } from './work-receipts.mjs';
+import { fileURLToPath } from 'node:url';
+import { workReceipts, workerHeartbeat } from './work-receipts.mjs';
 
 const API = process.env.WISHLIST_MINIMAX_API_URL || 'https://wishlist-app-production.up.railway.app/api';
 const token = process.env.WISHLIST_MINIMAX_CALLBACK_TOKEN;
 const once = process.argv.includes('--once');
 const receipts = workReceipts('wishlist-vision', 'images_recognized');
+const heartbeat = workerHeartbeat(fileURLToPath(new URL('./vision-heartbeat.json', import.meta.url)));
 
 if (!token || token.length < 32) throw new Error('WISHLIST_MINIMAX_CALLBACK_TOKEN must be configured locally');
 if (!/^https:\/\/[a-z0-9.-]+\/api$/i.test(API)) throw new Error('WISHLIST_MINIMAX_API_URL must be an HTTPS API origin');
@@ -18,6 +20,7 @@ async function api(path, init = {}) {
 
 async function cycle() {
     const response = await api('/next');
+    await heartbeat.polled(response.status);
     if (response.status === 204) return false;
     if (!response.ok) throw new Error(`POLL_HTTP_${response.status}`);
     const job = await response.json();
@@ -29,7 +32,7 @@ async function cycle() {
         (kind === 'EXTERNAL_CANDIDATE' && !validExternalImageUrl(job.imageUrl, job.imageHost))) throw new Error('POLL_BAD_JOB');
     let body;
     try { body = { status: 'COMPLETED', result: kind === 'LISTING_DRAFT'
-        ? await recognizeListingImage(job.imageUrl, { authToken: token }) : kind === 'EXTERNAL_CANDIDATE'
+        ? await retryFreshPhoto(() => recognizeListingImage(job.imageUrl, { authToken: token })) : kind === 'EXTERNAL_CANDIDATE'
             ? await recognizeExternalCandidateImage(job.imageUrl, job.imageHost) : await recognizeImage(job.imageUrl) }; }
     catch (error) {
         const code = safeVisionError(error);
@@ -39,11 +42,13 @@ async function cycle() {
             at: new Date().toISOString(), kind, jobId: job.jobId, code,
         }) + '\n', { mode: 0o600 }).catch(() => undefined);
         process.stderr.write(`MiniMax image recognition failed for job ${job.jobId}: ${code}\n`);
+        // "image http" makes the monitor name it media_download_failed.
+        await heartbeat.failed(code === 'IMAGE_FETCH_FAILED' ? `image http ${code}` : code);
         body = { status: 'FAILED' };
     }
     const delivered = await api(`/${job.jobId}/result`, { method: 'POST', body: JSON.stringify(body) });
     if (delivered.status !== 204) throw new Error(`CALLBACK_HTTP_${delivered.status}`);
-    if (body.status === 'COMPLETED') await receipts.completed(job.jobId);
+    if (body.status === 'COMPLETED') { await receipts.completed(job.jobId); await heartbeat.succeeded(); }
     process.stdout.write(`MiniMax vision job ${job.jobId}: ${body.status}\n`);
     return true;
 }
@@ -58,6 +63,7 @@ do {
         const reason = /^(?:POLL_HTTP_|CALLBACK_HTTP_)\d{3}$/.test(error?.message || '') || error?.message === 'POLL_BAD_JOB'
             ? error.message : 'POLL_UNAVAILABLE';
         process.stderr.write(`MiniMax pilot poll unavailable: ${reason}\n`);
+        await heartbeat.failed(`cycle error: ${reason}`);
         if (once) process.exitCode = 1;
         else await new Promise(resolve => setTimeout(resolve, 10000));
     }

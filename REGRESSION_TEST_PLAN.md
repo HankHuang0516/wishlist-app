@@ -70,6 +70,15 @@ Verify that the chat summary and open dialog agree immediately after confirm/can
 - Installed apps before the next app release show the push as a system notice when the app is in the background; it carries `kind:'gift'`, which they do not route yet.
 - The account deletion inventory counts a gift follow under 通知偏好 (its keys are unchanged for released apps).
 
+### Photo AI drafts work again — Web 2.0.872 (server and Mac workers)
+
+- Owner question 2026-12-04 「為甚麼拍照刊登的ai worker壞了也沒有任何警示通知? 壞多久了?」: a photo uploaded from the App asked for an AI draft; the Mac vision worker claimed it 3 s later, its `GET /api/listing-media/:id/image` answered 404 and the draft failed (again 1.6 min later). Last successful draft 2026-10-26; nobody used the feature between 10-28 and 12-04 (only the pilot account may).
+- Cause: listing photos are stored on Flickr, which serves a just-uploaded photo's full-size rendition only after a short while (production probe: 2 s and 7 s after upload failed, 38 s worked). The thumbnail was readable at once.
+- **Server**: for 10 minutes after upload the bytes this server sent to Flickr (WebP) stand in when Flickr cannot serve a rendition yet, only after the same access check, as `image/webp` with `Cache-Control: private, no-store`. Test: `listingMedia.integration` "serves a just-uploaded photo…" (fails on the old controller).
+- **Workers** (`tools/minimax-vision-bridge`): for listing photos only, the vision worker retries `IMAGE_FETCH_FAILED` after 5, 15 and 30 s (a backstop; other job kinds are not held up). The vision and marketing workers write `vision-heartbeat.json` / `marketing-heartbeat.json` (lastPollAt, lastPollStatus, lastItemAt, lastError, lastErrorAt; fixed codes only), which the MiniMax worker monitor already reads, so a failure with no later success shows as degraded and the hub alerts. Tests: `server.test.mjs`, `work-receipts.test.mjs`.
+- Review (Codex, 2026-12-04) fixes: the stand-in is remembered only after the database keeps the upload, and is not served if the photo was removed while Flickr was being asked; per-write temporary heartbeat files; the marketing worker's photo download failure is named as such.
+- Not covered: a real phone upload through the App on production after deploy (checked separately by a production probe and the worker's heartbeat).
+
 ### Back returns to the previous step — Web 2.0.871 (App with the next release)
 
 - Owner rule 2026-12-03 「返回是回到上一動 不是跳轉到其他地方」, after back from a 代問 opened in 探索 landed on the 社交 inbox. An audit listed every back control on the App and the web.

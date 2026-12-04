@@ -46,6 +46,7 @@ describe('web private batch listing flow', () => {
   let releaseUploadAck: (() => void) | undefined;
   let showUploadedPrivatePhoto = false;
   let showPendingPrivatePhoto = false;
+  let failedPhotoAttempts: number | null = null;
   let holdSellerSave = false;
   let loseSellerSave = false;
   let releaseSellerSave: (() => void) | undefined;
@@ -73,6 +74,7 @@ describe('web private batch listing flow', () => {
     releaseUploadAck = undefined;
     showUploadedPrivatePhoto = false;
     showPendingPrivatePhoto = false;
+    failedPhotoAttempts = null;
     holdSellerSave = false;
     loseSellerSave = false;
     releaseSellerSave = undefined;
@@ -107,7 +109,8 @@ describe('web private batch listing flow', () => {
             nextCursor: start + 30 < rows.length ? items[items.length - 1].id : null }) };
         }
         unusedReads++;
-        const items = showPendingPrivatePhoto ? [{ id: mediaId, clientUploadId: currentUploadId,
+        const items = failedPhotoAttempts !== null ? [{ id: mediaId, clientUploadId: currentUploadId, aiDraftStatus: 'FAILED', aiDraft: null,
+          aiDraftAttempts: failedPhotoAttempts, sellerDraft: null, sellerDraftVersion: 0 }] : showPendingPrivatePhoto ? [{ id: mediaId, clientUploadId: currentUploadId,
           aiDraftStatus: 'PENDING', aiDraft: null, sellerDraftVersion: 0,
           sellerDraft: { clientListingId: '33333333-3333-4333-8333-333333333333', touched: {},
             form: { title: '賣家確認的檯燈', description: '賣家已檢查外觀。', brand: '', category: 'home', condition: 'USED', price: '350' } } }] :
@@ -137,7 +140,7 @@ describe('web private batch listing flow', () => {
         return { ok: true, status: 200, json: async () => photoReceipts.get(id) };
       }
       if (path.endsWith(`/listing-media/${mediaId}/ai-draft`) && method === 'POST') return { ok: true, status: 202, json: async () => ({ mediaId, status: 'COMPLETED', draft: ai }) };
-      if (path.endsWith(`/listing-media/${mediaId}/ai-draft`) && method === 'GET') return { ok: true, status: 200, json: async () => ({ mediaId, status: aiGetStatus, draft: aiGetStatus === 'COMPLETED' ? ai : null }) };
+      if (path.endsWith(`/listing-media/${mediaId}/ai-draft`) && method === 'GET') return { ok: true, status: 200, json: async () => ({ mediaId, status: aiGetStatus, draft: aiGetStatus === 'COMPLETED' ? ai : null, ...(aiGetStatus === 'PENDING' ? { queue: { state: 'WAITING', ahead: 1, etaSeconds: 70, since: null } } : {}) }) };
       if (path.includes('/seller-draft-operations/')) {
         const actionId=path.split('/seller-draft-operations/')[1].split('/')[0];
         if(method==='POST'&&!path.endsWith('/abandon')&&!draftReceipts.has(actionId)){
@@ -262,6 +265,18 @@ describe('web private batch listing flow', () => {
     expect(calls.some(call => call.path.endsWith('/listings'))).toBe(false);
   });
 
+  it('offers 重新辨識 for a failed photo only while the server still allows another recognition', async () => {
+    failedPhotoAttempts = 3;
+    const first = render(<MemoryRouter><AuthContext.Provider value={auth}><ListingBatchPage /></AuthContext.Provider></MemoryRouter>);
+    await screen.findByText('AI 辨識 3 次都沒有成功，請自己填寫商品資料');
+    expect(screen.queryByRole('button', { name: /重新辨識/ })).not.toBeInTheDocument();
+    first.unmount();
+    failedPhotoAttempts = 1;
+    render(<MemoryRouter><AuthContext.Provider value={auth}><ListingBatchPage /></AuthContext.Provider></MemoryRouter>);
+    expect(await screen.findByRole('button', { name: /重新辨識/ })).toBeInTheDocument();
+    expect(screen.getByText('AI 沒有完成，可以重新辨識或自己填寫')).toBeInTheDocument();
+  });
+
   it('keeps review on identical polls but resets it on a new AI suggestion', async () => {
     showPendingPrivatePhoto = true;
     aiGetStatus = 'PENDING';
@@ -278,6 +293,7 @@ describe('web private batch listing flow', () => {
     fireEvent.click(review);
     await act(async () => tick!());
     expect(review).toBeChecked();
+    expect(screen.getByText('AI 排隊中，前面還有 1 張照片，預計約 2 分鐘完成')).toBeInTheDocument();
     aiGetStatus = 'COMPLETED';
     await act(async () => tick!());
     expect(review).not.toBeChecked();
@@ -402,7 +418,7 @@ describe('web private batch listing flow', () => {
     expect(screen.getByLabelText('商品名稱')).toHaveValue('我的未送出名稱');expect(screen.getByText('後台最新草稿（版本 3）')).toBeInTheDocument();
     expect(savedDrafts.get(mediaId)!.sellerDraft.form.title).toBe('後台較新名稱');fireEvent.click(screen.getByText('保留我的修改，稍後再儲存'));
     await screen.findByText('已保留你的修改並核對最新版本；尚未重新儲存，請逐欄比較後明確保存。');expect(calls.filter(c=>c.path.includes('/seller-draft-operations/')&&c.method==='POST')).toHaveLength(1);
-    fireEvent.click(screen.getByText('儲存私人草稿'));await screen.findByText('已儲存');expect(savedDrafts.get(mediaId)).toMatchObject({sellerDraftVersion:4,sellerDraft:{form:{title:'我的未送出名稱'}}});
+    fireEvent.click(screen.getByText('儲存私人草稿'));await screen.findByText('私人草稿已儲存');expect(savedDrafts.get(mediaId)).toMatchObject({sellerDraftVersion:4,sellerDraft:{form:{title:'我的未送出名稱'}}});
   });
   it('can adopt a newer backend draft without another write after an older applied ACK',async()=>{
     showUploadedPrivatePhoto=true;holdSellerSave=true;
@@ -454,7 +470,7 @@ describe('web private batch listing flow', () => {
     await waitFor(() => expect(screen.getByText('儲存私人草稿')).toBeEnabled());
     holdSellerSave = false;
     fireEvent.click(screen.getByText('儲存私人草稿'));
-    await screen.findByText('已儲存');
+    await screen.findByText('私人草稿已儲存');
     const saves = calls.filter(call => call.path.includes('/seller-draft-operations/') && call.method === 'POST');
     expect(saves).toHaveLength(2);
     expect(JSON.parse(saves[1].body!)).toMatchObject({ expectedVersion: 1, draft: { form: { description: '儲存期間仍可輸入的最新商品說明。' } } });

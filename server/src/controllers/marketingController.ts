@@ -6,6 +6,8 @@ import { AuthRequest } from '../middleware/auth';
 import { isListingId } from '../lib/listingRules';
 import { parseListingSellerDraft } from '../lib/listingSellerDraft';
 import { freeMarketingWindow, MARKETING_FREE_MONTHLY_LIMIT, mayRequestFreeRevision } from '../lib/marketingAssistantRules';
+import { aiQueueStatus } from '../lib/aiQueueStatus';
+import { expirePausedMarketingJobs, PAUSED_GIVE_UP_MS } from '../lib/marketingGeneratorPause';
 import { MarketingInputError, marketingEnabledFor, marketingRequestId, marketingRevisionPrompt, marketingSnapshotHash } from '../lib/marketingAssistantAccess';
 import { forbiddenListingField, privateContactField } from '../lib/listingPolicy';
 import { listingCreationGate, ListingCreationError } from '../lib/listingCreation';
@@ -167,6 +169,26 @@ export async function marketingJobView(tx:Prisma.TransactionClient,userId:number
     const selectedMediaIds=proof?proof.selectedMediaIds:[...media,...previousMedia].filter(m=>m.marketingSelected).sort((a,b)=>a.position-b.position).map(m=>m.id);
     return {...job,copy:proof?proof.copy:job.copy,generatedMedia:media,previousMedia,selectedMediaIds,imageCount:media.length};
 }
+// A waiting job reports its place in the marketing queue (worker claim order:
+// oldest PENDING first, then id). A deferred job that has waited a day for the
+// generator ends here too, even when no worker asks for work any more. A status
+// read never fails because of these extras.
+async function withMarketingQueue<T extends {id:string;status:string;failureCode:string|null;createdAt:Date;updatedAt:Date}>(job:T,userId:number){
+    if(job.status!=='PENDING'&&job.status!=='PROCESSING')return job;
+    try{
+        const pause=await prisma.marketingJob.findUnique({where:{id:job.id},select:{generatorPausedAt:true}});
+        // Owner-scoped; after any attempt the current state is read again (another read may have ended it first).
+        if(job.status==='PENDING'&&job.failureCode==='GENERATOR_PAUSED'&&pause?.generatorPausedAt&&
+            pause.generatorPausedAt.getTime()<Date.now()-PAUSED_GIVE_UP_MS){
+            await expirePausedMarketingJobs({id:job.id,ownerUserId:userId});
+            return await prisma.$transaction(tx=>marketingJobView(tx,userId,job.id))??job;
+        }
+        const ahead=job.status==='PENDING'?await prisma.marketingJob.count({where:{status:'PENDING',attempts:{lt:3},
+            OR:[{createdAt:{lt:job.createdAt}},{createdAt:job.createdAt,id:{lt:job.id}}]}}):0;
+        const pausedAt=job.failureCode==='GENERATOR_PAUSED'?pause?.generatorPausedAt??job.updatedAt:null;
+        return {...job,queue:aiQueueStatus('marketing',{status:job.status,ahead,startedAt:job.updatedAt,pausedAt})};
+    }catch{return job;}
+}
 export async function getMarketingJob(req:AuthRequest,res:Response){
     if(!req.user)return res.status(401).json({error:'請先登入'});
     res.set('Cache-Control','private, no-store');
@@ -174,7 +196,8 @@ export async function getMarketingJob(req:AuthRequest,res:Response){
     if(!isListingId(jobId))return res.status(404).json({error:'行銷工作不存在'});
     try{
         const job=await prisma.$transaction(async tx=>{await listingCreationGate(tx,req,req.user!.id);return marketingJobView(tx,req.user!.id,jobId);});
-        return job?res.json(job):res.status(404).json({error:'行銷工作不存在'});
+        if(!job)return res.status(404).json({error:'行銷工作不存在'});
+        return res.json(await withMarketingQueue(job,req.user.id));
     }catch(error){return fail(res,error);}
 }
 export async function latestMarketingJob(req:AuthRequest,res:Response){

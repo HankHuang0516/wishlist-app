@@ -211,6 +211,19 @@ describe('real listing photo upload / private read / PostgreSQL', () => {
             const queued = await request(server).post(url).set('Authorization', 'Bearer ' + token(seller));
             expect(queued.status).toBe(202); expect(queued.body).toMatchObject({ mediaId: photo.id, status: 'PENDING', draft: null });
             expect((await request(server).post(url).set('Authorization', 'Bearer ' + token(seller))).status).toBe(200);
+            // A waiting photo reports its place in the vision queue: an older waiting photo is ahead of it.
+            expect(queued.body.queue).toMatchObject({ state: 'WAITING', ahead: 0, since: null });
+            const older = (await upload()).body;
+            await prisma.listingMedia.update({ where: { id: older.id }, data: { aiDraftStatus: 'PENDING', createdAt: new Date(Date.now() - 3_600_000) } });
+            const behind = await request(server).get(url).set('Authorization', 'Bearer ' + token(seller));
+            expect(behind.body.queue).toMatchObject({ state: 'WAITING', ahead: 1 });
+            expect(behind.body.queue.etaSeconds).toBeGreaterThan(queued.body.queue.etaSeconds);
+            // A stalled older photo goes back in line at its place, so it still counts.
+            await prisma.listingMedia.update({ where: { id: older.id }, data: { aiDraftStatus: 'PROCESSING', aiDraftUpdatedAt: new Date(Date.now() - 11 * 60_000) } });
+            expect((await request(server).get(url).set('Authorization', 'Bearer ' + token(seller))).body.queue).toMatchObject({ ahead: 1 });
+            await prisma.listingMedia.update({ where: { id: older.id }, data: { aiDraftStatus: 'PROCESSING', aiDraftUpdatedAt: new Date() } });
+            expect((await request(server).get(url).set('Authorization', 'Bearer ' + token(seller))).body.queue).toMatchObject({ ahead: 0 });
+            await prisma.listingMedia.update({ where: { id: older.id }, data: { aiDraftStatus: 'SKIPPED' } });
             expect((await request(server).get(url).set('Authorization', 'Bearer ' + token(third))).status).toBe(404);
             const unused = await request(server).get('/api/listing-media/unused').set('Authorization', 'Bearer ' + token(seller));
             expect(unused.body.items).toEqual(expect.arrayContaining([expect.objectContaining({ id: photo.id, aiDraftStatus: 'PENDING' })]));
@@ -219,7 +232,15 @@ describe('real listing photo upload / private read / PostgreSQL', () => {
             await prisma.listingMedia.update({ where: { id: photo.id }, data: { aiDraftStatus: 'PROCESSING', aiDraftJobId: randomUUID() } });
             expect((await request(server).get(`/api/listing-media/${photo.id}/image`).set('Authorization', `Bearer ${workerToken}`)).status).toBe(200);
             expect((await request(server).get(`/api/listing-media/${photo.id}/thumbnail`).set('Authorization', `Bearer ${workerToken}`)).status).toBe(404);
+            expect((await request(server).get(url).set('Authorization', 'Bearer ' + token(seller))).body.queue).toMatchObject({ state: 'WORKING', ahead: 0 });
             await prisma.listingMedia.update({ where: { id: photo.id }, data: { aiDraftStatus: 'COMPLETED', aiDraftJobId: null } });
+            // After three recognitions the server says so with the status, and refuses another with a fixed code.
+            await prisma.listingMedia.update({ where: { id: photo.id }, data: { aiDraftStatus: 'FAILED', aiDraftAttempts: 3 } });
+            expect((await request(server).get(url).set('Authorization', 'Bearer ' + token(seller))).body).toMatchObject({ status: 'FAILED', retryLimitReached: true });
+            const refused = await request(server).post(url).set('Authorization', 'Bearer ' + token(seller));
+            expect(refused.status).toBe(429); expect(refused.body.errorCode).toBe('LISTING_AI_RETRY_LIMIT');
+            expect(refused.body.error).not.toMatch(/重試/);
+            await prisma.listingMedia.update({ where: { id: photo.id }, data: { aiDraftStatus: 'COMPLETED', aiDraftAttempts: 1 } });
             expect((await request(server).get(`/api/listing-media/${photo.id}/image`).set('Authorization', `Bearer ${workerToken}`)).status).toBe(404);
         } finally {
             for (const [key, value] of Object.entries({ MINIMAX_LISTING_AI_ENABLED: saved.enabled,

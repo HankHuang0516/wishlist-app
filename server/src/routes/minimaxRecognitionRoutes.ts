@@ -8,6 +8,7 @@ import { isMinimaxWorker, listingAiEnabledFor, listingAiUserIds, minimaxPilotUse
 import { checkAndIncrementAiUsage } from '../lib/usageService';
 import { validListingAiDraft } from '../lib/listingAiDraft';
 import { forbiddenListingField } from '../lib/listingPolicy';
+import { noteWorkDuration, noteWorkerPoll } from '../lib/aiQueueStatus';
 
 const router = Router();
 const LEASE_MS = 10 * 60 * 1000;
@@ -94,7 +95,7 @@ async function claimListing(prefix: string) {
     for (let attempt = 0; attempt < 3; attempt++) {
         const media = await prisma.listingMedia.findFirst({ where: { aiDraftStatus: 'PENDING', listingId: null, wishItemId: null,
             ...ownerFilter },
-            orderBy: { createdAt: 'asc' }, select: { id: true, ownerUserId: true, imageUrl: true } });
+            orderBy: [{ createdAt: 'asc' }, { id: 'asc' }], select: { id: true, ownerUserId: true, imageUrl: true } });
         if (!media) break;
         if (!listingAiEnabledFor(media.ownerUserId) || media.imageUrl !== `${prefix}${media.id}/image`) {
             await prisma.listingMedia.updateMany({ where: { id: media.id, aiDraftStatus: 'PENDING' },
@@ -165,6 +166,7 @@ router.get('/next', async (_req, res) => {
     const { userIds, prefix } = res.locals.minimax as NonNullable<ReturnType<typeof config>>;
     const firstLane = nextLaneIndex;
     nextLaneIndex = (nextLaneIndex + 1) % 3;
+    noteWorkerPoll('vision');
     try {
         for (let offset = 0; offset < 3; offset++) {
             const lane = (firstLane + offset) % 3;
@@ -178,6 +180,7 @@ router.get('/next', async (_req, res) => {
 
 router.post('/:jobId/result', async (req, res) => {
     const { userIds } = res.locals.minimax as NonNullable<ReturnType<typeof config>>;
+    noteWorkerPoll('vision');
     const jobId = req.params.jobId;
     if (!/^[0-9a-f-]{36}$/.test(jobId)) return res.status(400).json({ error: 'INVALID_JOB' });
     const failed = req.body?.status === 'FAILED';
@@ -192,7 +195,7 @@ router.post('/:jobId/result', async (req, res) => {
                     { name: result!.name, price: result!.price, currency: result!.currency, notes: result!.notes, aiStatus: 'COMPLETED', aiError: null } });
             return changed.count ? res.status(204).send() : res.status(409).json({ error: 'LEASE_EXPIRED' });
         }
-        const media = await prisma.listingMedia.findFirst({ where: { aiDraftStatus: 'PROCESSING', aiDraftJobId: jobId }, select: { id: true, ownerUserId: true } });
+        const media = await prisma.listingMedia.findFirst({ where: { aiDraftStatus: 'PROCESSING', aiDraftJobId: jobId }, select: { id: true, ownerUserId: true, aiDraftUpdatedAt: true } });
         if (media) {
             if (!listingAiEnabledFor(media.ownerUserId)) return res.status(409).json({ error: 'LEASE_EXPIRED' });
             const draft = failed ? null : validListingAiDraft(req.body?.result);
@@ -201,6 +204,7 @@ router.post('/:jobId/result', async (req, res) => {
                 listingId: null, wishItemId: null }, data: failed ? { aiDraftStatus: 'FAILED', aiDraftError: 'MINIMAX_VISION_FAILED', aiDraftJobId: null,
                 aiDraftUpdatedAt: new Date() } : { aiDraftStatus: 'COMPLETED', aiDraft: draft as unknown as Prisma.InputJsonObject,
                 aiDraftError: null, aiDraftJobId: null, aiDraftUpdatedAt: new Date() } });
+            if (changed.count && !failed && media.aiDraftUpdatedAt) noteWorkDuration('vision', Date.now() - media.aiDraftUpdatedAt.getTime());
             return changed.count ? res.status(204).send() : res.status(409).json({ error: 'LEASE_EXPIRED' });
         }
         if (process.env.MINIMAX_EXTERNAL_CANDIDATE_AI_ENABLED !== '1') return res.status(409).json({ error: 'LEASE_EXPIRED' });

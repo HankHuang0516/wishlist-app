@@ -1,0 +1,64 @@
+import { aiQueueStatus, noteLanePaused, noteWorkDuration, noteWorkerPoll, resetAiQueueSignals } from '../lib/aiQueueStatus';
+
+// 2026-12-04: sellers only saw "AI 排隊中" with no idea how long, and a marketing job whose image generator had run
+// out of credits failed silently. The queue status names the place in line, a rough wait, and pauses or outages.
+const t0 = Date.parse('2026-12-04T11:30:00Z');
+beforeEach(() => resetAiQueueSignals());
+
+describe('AI queue status', () => {
+    it('counts the jobs ahead and estimates the wait from the typical working time', () => {
+        noteWorkerPoll('vision', t0);
+        expect(aiQueueStatus('vision', { status: 'PENDING', ahead: 2 }, t0 + 1000))
+            .toEqual({ state: 'WAITING', ahead: 2, etaSeconds: 105, since: null });
+        expect(aiQueueStatus('vision', { status: 'PENDING', ahead: 0 }, t0 + 1000)).toMatchObject({ ahead: 0, etaSeconds: 35 });
+    });
+    it('a job being worked on shows the remaining time, never below a few seconds', () => {
+        noteWorkerPoll('marketing', t0);
+        const startedAt = new Date(t0 - 60_000);
+        expect(aiQueueStatus('marketing', { status: 'PROCESSING', ahead: 3, startedAt }, t0))
+            .toEqual({ state: 'WORKING', ahead: 0, etaSeconds: 90, since: null });
+        expect(aiQueueStatus('marketing', { status: 'PROCESSING', ahead: 0, startedAt: new Date(t0 - 148_000) }, t0).etaSeconds).toBe(5);
+        // Longer than usual: no estimate rather than "under a minute" for ever.
+        expect(aiQueueStatus('marketing', { status: 'PROCESSING', ahead: 0, startedAt: new Date(t0 - 3_600_000) }, t0).etaSeconds).toBeNull();
+    });
+    it('finished jobs move the estimate; impossible durations are ignored', () => {
+        noteWorkDuration('vision', 15_000);
+        expect(aiQueueStatus('vision', { status: 'PENDING', ahead: 0 }).etaSeconds).toBe(29);
+        noteWorkDuration('vision', 3 * 3_600_000);
+        expect(aiQueueStatus('vision', { status: 'PENDING', ahead: 0 }).etaSeconds).toBe(29);
+    });
+    it('a worker with no call for a while shows as unreachable since its last call; a long job is not mistaken for that', () => {
+        noteWorkerPoll('vision', t0);
+        expect(aiQueueStatus('vision', { status: 'PENDING', ahead: 1 }, t0 + 179_000).state).toBe('WAITING');
+        expect(aiQueueStatus('vision', { status: 'PENDING', ahead: 1 }, t0 + 181_000))
+            .toEqual({ state: 'OFFLINE', ahead: 1, etaSeconds: null, since: '2026-12-04T11:30:00.000Z' });
+        // Four generated scenes can take ~6 minutes without a call from the marketing worker.
+        noteWorkerPoll('marketing', t0);
+        expect(aiQueueStatus('marketing', { status: 'PENDING', ahead: 0 }, t0 + 6 * 60_000).state).toBe('WAITING');
+        expect(aiQueueStatus('marketing', { status: 'PENDING', ahead: 0 }, t0 + 9 * 60_000).state).toBe('OFFLINE');
+        // A claimed job is being worked on; its lease returns it to the queue if the worker is gone.
+        expect(aiQueueStatus('marketing', { status: 'PROCESSING', ahead: 0, startedAt: new Date(t0) }, t0 + 9 * 60_000).state).toBe('WORKING');
+    });
+    it('before the first poll after a restart the queue is waiting, not unreachable', () => {
+        expect(aiQueueStatus('vision', { status: 'PENDING', ahead: 0 }, t0).state).toBe('WAITING');
+    });
+    it('a generator pause keeps its first start until a job finishes', () => {
+        noteWorkerPoll('marketing', t0);
+        noteLanePaused('marketing', t0 + 360_000, t0);
+        expect(aiQueueStatus('marketing', { status: 'PENDING', ahead: 0 }, t0 + 1000))
+            .toEqual({ state: 'PAUSED', ahead: 0, etaSeconds: null, since: '2026-12-04T11:30:00.000Z' });
+        // The worker retries after five minutes (the pause lifts while it tries), then defers again.
+        noteLanePaused('marketing', 0, t0 + 300_000);
+        noteLanePaused('marketing', t0 + 660_000, t0 + 301_000);
+        expect(aiQueueStatus('marketing', { status: 'PENDING', ahead: 0 }, t0 + 302_000).since).toBe('2026-12-04T11:30:00.000Z');
+        noteWorkDuration('marketing', 120_000);
+        noteLanePaused('marketing', 0, t0 + 700_000);
+        noteWorkerPoll('marketing', t0 + 700_000);
+        expect(aiQueueStatus('marketing', { status: 'PENDING', ahead: 0 }, t0 + 700_000).state).toBe('WAITING');
+    });
+    it('a job the worker already deferred stays paused after an API restart', () => {
+        const pausedAt = new Date(t0 - 120_000);
+        expect(aiQueueStatus('marketing', { status: 'PENDING', ahead: 0, pausedAt }, t0))
+            .toEqual({ state: 'PAUSED', ahead: 0, etaSeconds: null, since: pausedAt.toISOString() });
+    });
+});

@@ -7,6 +7,7 @@ import * as Crypto from 'expo-crypto';
 import * as ImagePicker from 'expo-image-picker';
 import { ImageManipulator, ImageRef, SaveFormat } from 'expo-image-manipulator';
 import { ApiError, createApi } from './api';
+import { aiQueueText, photoAiFailedText, type AiQueue } from './aiQueueCopy';
 import { confirmedBatchCandidates, parseListingAiState, polledReviewStateAfterAi, restoreBatchCaptureOrder, reviewStateAfterAi, type ListingAiDraft, type ListingAiField, type ListingAiState, type ListingAiTouched } from './listingAiDraft';
 import { buildListingBody, CATEGORIES, emptyListingForm, firstListingPublishIssue, ListingFormError, parsePhotoRecord, type ListingForm, type PhotoRecord, uuid } from './listingForm';
 import { pendingRequestKey, privatePendingStore } from './nativePendingStore';
@@ -22,10 +23,10 @@ import { ListingExpiryPicker } from './ListingExpiryPicker';
 import { MarketingAssistant } from './MarketingAssistant';
 
 type Card = { key: string; clientListingId: string; uri: string; local: boolean; record?: PhotoRecord;
-  ai: ListingAiState['status']; draft: ListingAiDraft | null; form: ListingForm; touched: ListingAiTouched; error: string; confirmed: boolean; published: boolean };
+  ai: ListingAiState['status']; draft: ListingAiDraft | null; queue: AiQueue | null; aiRetryLimit?: boolean; form: ListingForm; touched: ListingAiTouched; error: string; confirmed: boolean; published: boolean };
 const MAX_ITEMS = 12;
 const initialCard = (key: string, uri: string, local: boolean, record?: PhotoRecord): Card => ({ key,
-  clientListingId: Crypto.randomUUID(), uri, local, record, ai: 'SKIPPED', draft: null,
+  clientListingId: Crypto.randomUUID(), uri, local, record, ai: 'SKIPPED', draft: null, queue: null,
   form: { ...emptyListingForm }, touched: {}, error: '', confirmed: false, published: false });
 const applyAi = (card: Card, state: ListingAiState): Card => {
   return { ...card, ...reviewStateAfterAi(card, state), error: '' };
@@ -139,7 +140,8 @@ export function ListingBatchComposer({ api, apiUrl, userId, token, onClose, onAd
         const recovered = restoreBatchCaptureOrder(captureRecovery.items, captureRecovery.items.length).map(raw => {
           const record = parsePhotoRecord(raw, apiUrl, __DEV__);
           const row = raw as Record<string, unknown>;
-          const state = parseListingAiState({ mediaId: record.id, status: row.aiDraftStatus, draft: row.aiDraft ?? null }, record.id);
+          const state = parseListingAiState({ mediaId: record.id, status: row.aiDraftStatus, draft: row.aiDraft ?? null,
+            aiDraftAttempts: row.aiDraftAttempts }, record.id);
           const restored = parseSellerDraft(row.sellerDraft ?? null);
           if (!Number.isSafeInteger(row.sellerDraftVersion) || (row.sellerDraftVersion as number) < 0) throw new Error('PRIVATE_DRAFT_BAD_VERSION');
           sync.hydrate(record.id, row.sellerDraftVersion as number, restored);
@@ -149,7 +151,7 @@ export function ListingBatchComposer({ api, apiUrl, userId, token, onClose, onAd
         });
         const localCards = captureRecovery.retryCaptures.map(capture => ({
           ...initialCard(capture.clientUploadId, capture.uri, true),
-          error: '照片仍在此裝置；雲端狀態未確認，請重試私密上傳。',
+          error: '照片仍在此裝置；雲端狀態未確認，請按「重新上傳照片」。',
         }));
         for (const clientUploadId of captureRecovery.releaseUploadIds)
           try { await releasePrivateCapture(apiUrl, userId, clientUploadId); } catch { /* retry cleanup on next open */ }
@@ -201,11 +203,11 @@ export function ListingBatchComposer({ api, apiUrl, userId, token, onClose, onAd
     } finally { rendered?.release(); manipulator.release(); }
   }
   async function upload(card: Card) {
-    let privatePhotoSaved = false;
+    let privatePhotoSaved = false, savedId: string | undefined;
     try {
       const form = jpegPhotoUploadForm(card.key, card.uri, 'listing-photo.jpg', 'BATCH_ITEM');
       const record = await uploadPhotoRecord(api, apiUrl, card.key, form, __DEV__);
-      privatePhotoSaved = true;
+      privatePhotoSaved = true; savedId = record.id;
       // Register the private draft before exposing the saved card to React's
       // effect, which queues seller edits as soon as `record` is present.
       if (!sellerSync.current?.has(record.id)) sellerSync.current?.hydrate(record.id, 0, null);
@@ -219,11 +221,13 @@ export function ListingBatchComposer({ api, apiUrl, userId, token, onClose, onAd
       if (failure instanceof ApiError && failure.code === 'LISTING_AI_UNAVAILABLE') {
         aiAvailableRef.current = false; setAiAvailable(false);
       }
+      const unavailable = failure instanceof ApiError && failure.code === 'LISTING_AI_UNAVAILABLE';
+      if (privatePhotoSaved && !unavailable && savedId && await confirmAiState(card.key, savedId, 'SKIPPED')) return true;
       const message = privatePhotoSaved
-        ? failure instanceof ApiError && failure.code === 'LISTING_AI_UNAVAILABLE'
-          ? 'AI 尚未對此帳號開放；照片已私密保存，可稍後重試或手動編輯。'
-          : '照片已私密保存，但 AI 排隊未完成；請稍後重試。'
-        : '照片上傳尚未確認；已停止連拍，請重試保存。';
+        ? unavailable
+          ? 'AI 尚未對此帳號開放；照片已私密保存，可以自己填寫商品資料。'
+          : '照片已私密保存，AI 辨識狀態待確認；可以按「重新辨識」或自己填寫。'
+        : '照片上傳尚未確認；已停止連拍，請按「重新上傳照片」。';
       setCards(old => old.map(current => current.key === card.key ? { ...current, error: message, ai: 'FAILED' } : current));
       return privatePhotoSaved;
     }
@@ -246,7 +250,7 @@ export function ListingBatchComposer({ api, apiUrl, userId, token, onClose, onAd
           setCaptureProgress('');
           return saved;
         });
-        if (sequence.stopped === 'UNSAVED') setError('最新照片尚未確認已私密保存；連拍已暫停。請在商品卡片重試上傳後再繼續。');
+        if (sequence.stopped === 'UNSAVED') setError('最新照片尚未確認已私密保存；連拍已暫停。請在商品卡片按「重新上傳照片」後再繼續。');
       } else {
         const result = await ImagePicker.launchImageLibraryAsync({ mediaTypes: ['images'], allowsMultipleSelection: true, selectionLimit: remaining, quality: 1, exif: false });
         if (result.canceled) return;
@@ -255,7 +259,7 @@ export function ListingBatchComposer({ api, apiUrl, userId, token, onClose, onAd
           setCards(old => [...old, card]);
           setCaptureProgress(`正在私密儲存第 ${index + 1}／${Math.min(result.assets.length, remaining)} 件照片…`);
           if (!await upload(card)) {
-            setError('這張照片尚未確認已私密保存；批次處理已暫停。請重試後再選擇其餘照片。');
+            setError('這張照片尚未確認已私密保存；批次處理已暫停。請按「重新上傳照片」後再選擇其餘照片。');
             break;
           }
         }
@@ -273,7 +277,32 @@ export function ListingBatchComposer({ api, apiUrl, userId, token, onClose, onAd
         const state = parseListingAiState(await api<unknown>(`/listing-media/${card.record.id}/ai-draft`, { method: 'POST' }), card.record.id);
         setCards(old => old.map(current => current.key === card.key ? applyAi(current, state) : current));
       }
-    } catch { setError('辨識重試未成功，照片仍保留在私人草稿。'); } finally { end(); }
+    } catch (failure) {
+      // The server allows three recognitions per photo; after that the button would do nothing, so it goes away.
+      if (failure instanceof ApiError && failure.code === 'LISTING_AI_RETRY_LIMIT')
+        setCards(old => old.map(current => current.key === card.key ? { ...current, aiRetryLimit: true,
+          error: '這張照片已經辨識 3 次都沒有成功，請自己填寫商品資料。' } : current));
+      else if (failure instanceof ApiError && failure.code === 'LISTING_AI_UNAVAILABLE') {
+        aiAvailableRef.current = false; setAiAvailable(false);
+        setCards(old => old.map(current => current.key === card.key ? { ...current, error: 'AI 尚未對此帳號開放；照片已私密保存，可以自己填寫商品資料。' } : current));
+      } else if (card.record && !await confirmAiState(card.key, card.record.id, card.ai)) setError('辨識狀態待確認，照片仍保留在私人草稿。');
+    } finally { end(); }
+  }
+  // A lost reply does not mean the request was not queued. Read the photo's AI state a few times; a change shows the
+  // request arrived. Still unchanged after about ten seconds, it is sent once more (the server answers a photo that is
+  // already queued unchanged, so this cannot queue it twice).
+  async function confirmAiState(key: string, mediaId: string, before: ListingAiState['status']) {
+    const show = (state: ListingAiState) => { if (active.current) setCards(old => old.map(current => current.key === key ? applyAi(current, state) : current)); };
+    if (active.current) setCards(old => old.map(current => current.key === key ? { ...current, error: '正在確認辨識狀態…' } : current));
+    try {
+      for (const delay of [0, 3000, 7000]) {
+        if (delay) await new Promise(resolve => setTimeout(resolve, delay));
+        const state = parseListingAiState(await api<unknown>(`/listing-media/${mediaId}/ai-draft`), mediaId);
+        if (state.status !== before) { show(state); return true; }
+      }
+      show(parseListingAiState(await api<unknown>(`/listing-media/${mediaId}/ai-draft`, { method: 'POST' }), mediaId));
+      return true;
+    } catch { return false; }
   }
   async function adoptLegacy(record: PhotoRecord) {
     if (!ready || pending || removalRef.current || cards.filter(card => !card.published).length >= MAX_ITEMS || !begin()) return;
@@ -293,7 +322,7 @@ export function ListingBatchComposer({ api, apiUrl, userId, token, onClose, onAd
         aiAvailableRef.current = false; setAiAvailable(false);
       }
       setError(failure instanceof ApiError && failure.code === 'LISTING_AI_UNAVAILABLE'
-        ? '舊照片已加入私人批次；AI 尚未開放，可手動編輯或稍後重試。'
+        ? '舊照片已加入私人批次；AI 尚未開放，可以自己填寫商品資料。'
         : '舊照片加入狀態未確認；請重新開啟後檢查，避免重複操作。');
     } finally { end(); }
   }
@@ -458,7 +487,7 @@ export function ListingBatchComposer({ api, apiUrl, userId, token, onClose, onAd
       {cards.map((card, index) => <View key={card.key} onLayout={event => { offsets.current[`card:${card.key}`] = event.nativeEvent.layout.y; }} style={s.card}>
         <View onLayout={event => { offsets.current[`${card.key}:photo`] = event.nativeEvent.layout.y; }} style={[s.row, highlightKey === `${card.key}:photo` && s.highlight]}><PrivateListingPhoto localUri={card.local ? card.uri : undefined}
           thumbnailUrl={card.record?.thumbnailUrl} apiUrl={apiUrl} token={token} style={s.image} label={`第${index + 1}件商品照片`} />
-          <View style={s.grow}><Text style={s.cardTitle}>第 {index + 1} 件 {card.published ? '· 已刊登' : ''}</Text><Text style={s.small}>{card.ai === 'COMPLETED' ? 'AI 草稿已完成，請確認' : card.ai === 'PENDING' ? 'AI 排隊中' : card.ai === 'PROCESSING' ? 'AI 辨識中' : card.ai === 'FAILED' ? 'AI 未完成，可重試或手動修正' : card.record ? aiAvailable === false ? '照片已私密保存，可手動編輯' : '照片已私密保存，可開始 AI 辨識' : '等待上傳'}</Text></View></View>
+          <View style={s.grow}><Text style={s.cardTitle}>第 {index + 1} 件 {card.published ? '· 已刊登' : ''}</Text><Text style={s.small}>{card.ai === 'COMPLETED' ? 'AI 草稿已完成，請確認' : card.ai === 'PENDING' || card.ai === 'PROCESSING' ? aiQueueText('photo', card.ai, card.queue) : card.ai === 'FAILED' ? photoAiFailedText(card.aiRetryLimit === true) : card.record ? aiAvailable === false ? '照片已私密保存，可手動編輯' : '照片已私密保存，可開始 AI 辨識' : '等待上傳'}</Text></View></View>
         {!card.published && <View style={s.row}><Pressable accessibilityRole="button" disabled={busy || !!pending||!!removalRaw} accessibilityLabel={`移除第${index+1}件草稿與照片`} onPress={() => askRemove(card,index)} style={[s.chip,{borderColor:iosColors.danger}]}><Text style={[s.text,{color:iosColors.danger}]}>移除這件草稿</Text></Pressable></View>}
         {issueText(`${card.key}:photo`)}
         {!!card.draft && <><Text accessibilityLabel={`第${index + 1}件 AI 二手參考價：${card.draft.estimatedPriceLowTwd === null ? '無法可靠估價' : `NT$ ${card.draft.estimatedPriceLowTwd}–${card.draft.estimatedPriceHighTwd}`}`} style={s.small}>AI 二手參考價：{card.draft.estimatedPriceLowTwd === null ? '無法可靠估價' : `NT$ ${card.draft.estimatedPriceLowTwd}–${card.draft.estimatedPriceHighTwd}`}</Text><Text style={s.small}>{card.draft.priceBasis || '圖片不足以推定市場價格'}</Text><Text style={s.small}>待確認：{card.draft.uncertainties.join('、') || '請仍確認實際商品狀況'}</Text>{Object.keys(card.touched).length > 0 && <Pressable accessibilityRole="button" disabled={busy || !!pending||!!removalRaw} style={s.chip} onPress={() => setCards(old => old.map(current => current.key === card.key ? applyAi({ ...current, touched: {} }, { mediaId: card.record!.id, status: 'COMPLETED', draft: card.draft }) : current))}><Text style={s.text}>重新套用 AI 建議</Text></Pressable>}</>}
@@ -486,7 +515,7 @@ export function ListingBatchComposer({ api, apiUrl, userId, token, onClose, onAd
           }} onApproved={() => refreshMarketingDraft(card.record!.id)} />}
         {!card.published && <Pressable accessibilityRole="checkbox" accessibilityState={{ checked: card.confirmed, disabled: busy || !!pending||!!removalRaw || !card.record }}
           disabled={busy || !!pending||!!removalRaw || !card.record} onPress={() => confirmCard(card)} style={s.chip}><Text style={s.text}>{card.confirmed ? '☑' : '☐'} 我已逐欄確認第 {index + 1} 件商品的照片、內容及售價</Text></Pressable>}
-        {!card.published && <View style={s.row}>{(!card.record || aiAvailable !== false) && <Pressable accessibilityRole="button" disabled={busy || !!pending||!!removalRaw} onPress={() => void retry(card)} style={s.chip}><Text style={s.text}>{card.record ? '重試 AI' : '重試儲存照片'}</Text></Pressable>}</View>}
+        {!card.published && (!card.record || aiAvailable !== false && !card.aiRetryLimit && (card.ai === 'FAILED' || card.ai === 'SKIPPED')) && <View style={s.row}><Pressable accessibilityRole="button" disabled={busy || !!pending||!!removalRaw} onPress={() => void retry(card)} style={s.chip}><Text style={s.text}>{!card.record ? '重新上傳照片' : card.ai === 'FAILED' ? '重新辨識' : '開始 AI 辨識'}</Text></Pressable></View>}
       </View>)}
       <View onLayout={event => { offsets.current['shared:location'] = event.nativeEvent.layout.y; }} style={[s.group, highlightKey === 'shared:location' && s.highlight]}>
         <Text style={s.section}>商品地點 · 刊登必要</Text>

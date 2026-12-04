@@ -3,12 +3,13 @@ import { ActivityIndicator, Animated, PanResponder, Pressable, StyleSheet, Text,
 import * as Crypto from 'expo-crypto';
 import { ApiError, createApi } from './api';
 import { PrivateListingPhoto } from './PrivateListingPhoto';
+import { aiQueueText, marketingFailureText, parseAiQueue } from './aiQueueCopy';
 import { iosColors, iosRadius, iosSpacing, iosType, minimumTapSize } from './iosTheme';
 
 type MarketingMedia = { id: string; thumbnailUrl: string; marketingSlot: number; marketingSelected: boolean };
 type Job = { id: string; status: 'PENDING' | 'PROCESSING' | 'REVIEW' | 'COMPLETED' | 'FAILED';
   parentJobId: string | null; deliveredAt: string | null; copy: string | null; generatedMedia: MarketingMedia[];
-  previousMedia?: MarketingMedia[]; selectedMediaIds?: string[]; failureCode: string | null };
+  previousMedia?: MarketingMedia[]; selectedMediaIds?: string[]; failureCode: string | null; queue?: unknown };
 type Props = { api: ReturnType<typeof createApi>; apiUrl: string; token: string; sourceMediaId: string;
   listingId?: string; beforeStart?: () => Promise<boolean>; onApproved?: () => Promise<void> | void };
 
@@ -55,8 +56,9 @@ export function MarketingAssistant({ api, apiUrl, token, sourceMediaId, listingI
   useEffect(() => {
     if (!job || !['PENDING', 'PROCESSING'].includes(job.status)) return;
     let active = true;
-    const timer = setInterval(() => { void api<Job>(`/marketing/jobs/${job.id}`).then(value => { if (active) setJob(value); })
-      .catch(() => { if (active) setError('排隊狀態暫時無法讀取；照片仍安全保存。'); }); }, 3000);
+    // Reads repeat every 3 s by themselves; a missed read says so until the next one succeeds.
+    const timer = setInterval(() => { void api<Job>(`/marketing/jobs/${job.id}`).then(value => { if (active) { setJob(value); setError(''); } })
+      .catch(() => { if (active) setError('排隊狀態暫時讀不到，正在重新讀取…'); }); }, 3000);
     return () => { active = false; clearInterval(timer); };
   }, [api, job?.id, job?.status]);
   useEffect(() => { if (!job || !['REVIEW', 'COMPLETED'].includes(job.status)) return;
@@ -79,7 +81,7 @@ export function MarketingAssistant({ api, apiUrl, token, sourceMediaId, listingI
         generatedMedia: [], failureCode: null });
     } catch (failure) { setError(failure instanceof ApiError && ['MONTHLY_LIMIT','MARKETING_CREDITS_EXHAUSTED'].includes(failure.code??'')
       ? '本期行銷額度與永久加值已用完，請到贊助與升級核對權益。'
-      : '無法加入行銷排隊；請檢查資料是否已儲存，再稍後重試。'); }
+      : '無法加入行銷排隊；請確認商品名稱、說明與售價已儲存。'); }
     finally { setLoading(false); }
   }
   async function revise() {
@@ -124,10 +126,12 @@ export function MarketingAssistant({ api, apiUrl, token, sourceMediaId, listingI
     <Pressable accessibilityRole="button" accessibilityLabel="收合行銷小助手 Beta" accessibilityState={{ expanded: true }}
       onPress={() => setExpanded(false)} style={s.entryHeader}><Text style={s.title}>行銷小助手 · Beta</Text><Text style={s.entryChevron}>⌃</Text></Pressable>
     <Text style={s.small}>原始實拍照保留；以下 AI 圖僅為行銷示意，確認前不公開。</Text>
-    {!job || job.status === 'FAILED' ? <Pressable accessibilityRole="button" disabled={loading} style={s.button} onPress={() => void begin()}>
-      <Text style={s.buttonText}>{job?.status === 'FAILED' ? '重新排隊生成四圖' : '生成四張行銷圖'}</Text></Pressable>
-      : ['PENDING', 'PROCESSING'].includes(job.status) ? <View><ActivityIndicator />
-        <Text accessibilityLiveRegion="polite" style={s.small}>{job.status === 'PENDING' ? '已排隊，稍後自動更新' : '正在生成四張圖片與文案'}</Text></View>
+    {!job || job.status === 'FAILED' ? <>
+      {job?.status === 'FAILED' && <Text accessibilityRole="alert" style={s.small}>{marketingFailureText(job.failureCode)}</Text>}
+      <Pressable accessibilityRole="button" disabled={loading} style={s.button} onPress={() => void begin()}>
+      <Text style={s.buttonText}>{job?.status === 'FAILED' ? '重新排隊生成四圖' : '生成四張行銷圖'}</Text></Pressable></>
+      : job.status === 'PENDING' || job.status === 'PROCESSING' ? <View><ActivityIndicator />
+        <Text accessibilityLiveRegion="polite" style={s.small}>{aiQueueText('marketing', job.status, parseAiQueue(job.queue))}</Text></View>
         : <>
           <Text style={s.stepTitle}>1 · 挑選要公開的 AI 照片</Text>
           <Text style={s.small}>點照片選用；調整版與原版屬同一張，選新版本會替換舊版本。</Text>

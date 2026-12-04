@@ -41,7 +41,8 @@ export function workReceipts(workerId, metric, { root = join(homedir(), '.local/
 // worker as degraded, and the hub raises an alert. Only fixed codes are written, never URLs, prompts or tokens.
 export function workerHeartbeat(file, { intervalSeconds = 3, minGapMs = 15_000, now = () => Date.now() } = {}) {
   const state = { pid: process.pid, startedAt: new Date(now()).toISOString(), intervalSeconds,
-    lastPollAt: null, lastPollStatus: null, lastItemAt: null, lastError: null, lastErrorAt: null };
+    lastPollAt: null, lastPollStatus: null, lastItemAt: null, lastError: null, lastErrorAt: null,
+    quotaProblem: false, quotaSince: null, nextAttemptAt: null };
   let lastWrite = 0, writes = 0, writing = Promise.resolve();
   const write = force => {
     if (!force && now() - lastWrite < minGapMs) return writing;
@@ -59,7 +60,18 @@ export function workerHeartbeat(file, { intervalSeconds = 3, minGapMs = 15_000, 
       if (state.lastPollStatus !== 200) { state.lastError = `pending HTTP ${status}`; state.lastErrorAt = state.lastPollAt; }
       return write(state.lastPollStatus !== 200);
     },
-    succeeded() { state.lastItemAt = stampNow(); return write(true); },
+    succeeded() {
+      state.lastItemAt = stampNow(); state.quotaProblem = false; state.quotaSince = null; state.nextAttemptAt = null;
+      return write(true);
+    },
+    // The model provider refused for lack of credits: the monitor names this minimax_quota_exhausted and shows
+    // when the worker tries again; queued jobs stay on the server until then.
+    paused(code, untilMs) {
+      state.lastError = String(code).replace(/[^A-Za-z0-9_ :-]/g, '').slice(0, 80); state.lastErrorAt = stampNow();
+      if (!state.quotaProblem) state.quotaSince = state.lastErrorAt;
+      state.quotaProblem = true; state.nextAttemptAt = new Date(untilMs).toISOString();
+      return write(true);
+    },
     failed(code) { state.lastError = String(code).replace(/[^A-Za-z0-9_ :-]/g, '').slice(0, 80); state.lastErrorAt = stampNow(); return write(true); },
   };
 }

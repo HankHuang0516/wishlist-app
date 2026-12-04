@@ -1,3 +1,4 @@
+import { parseAiQueue, type AiQueue } from '../../../mobile/shared/aiQueueCopy';
 import { api } from './marketplaceApi';
 import { isUuid } from './listingBatch';
 import { sha256, type PendingStore } from './webPendingStore';
@@ -35,7 +36,8 @@ export async function parseMarketingQueueJournal(raw:string):Promise<MarketingQu
 const statuses=['PENDING','PROCESSING','REVIEW','COMPLETED','FAILED'];
 export type MarketingMedia={id:string;marketingSlot:number;marketingSelected:boolean};
 export type MarketingJob={id:string;status:'PENDING'|'PROCESSING'|'REVIEW'|'COMPLETED'|'FAILED';sourceMediaId:string;listingId:string|null;
-  parentJobId:string|null;deliveredAt:string|null;copy:string|null;generatedMedia:MarketingMedia[];previousMedia:MarketingMedia[];selectedMediaIds:string[]};
+  parentJobId:string|null;deliveredAt:string|null;copy:string|null;generatedMedia:MarketingMedia[];previousMedia:MarketingMedia[];selectedMediaIds:string[];
+  failureCode:string|null;queue:AiQueue|null};
 export function parseMarketingJob(value:unknown,sourceMediaId:string,listingId:string|null,jobId?:string):MarketingJob {
   const row=object(value);
   if(!uuid(row.id)||jobId&&row.id!==jobId||row.sourceMediaId!==sourceMediaId||row.listingId!==listingId||!statuses.includes(String(row.status))||!(row.parentJobId===null||uuid(row.parentJobId))||
@@ -48,7 +50,10 @@ export function parseMarketingJob(value:unknown,sourceMediaId:string,listingId:s
   if((row.status==='REVIEW'||row.status==='COMPLETED')&&(generatedMedia.length!==4||row.deliveredAt===null||row.copy===null)||previousMedia.length&&!row.parentJobId||!Array.isArray(row.selectedMediaIds)||row.selectedMediaIds.length>4||new Set(row.selectedMediaIds).size!==row.selectedMediaIds.length||row.selectedMediaIds.some(id=>!ids.has(id)))return fail();
   const all=[...generatedMedia,...previousMedia],selected=row.selectedMediaIds as string[];
   if(new Set(selected.map(id=>all.find(m=>m.id===id)!.marketingSlot)).size!==selected.length||row.status==='COMPLETED'&&!selected.length)return fail();
-  return {id:row.id as string,status:row.status as MarketingJob['status'],sourceMediaId,listingId,parentJobId:row.parentJobId as string|null,deliveredAt:row.deliveredAt as string|null,copy:row.copy as string|null,generatedMedia,previousMedia,selectedMediaIds:selected};
+  // Display-only extras: an unknown failure code shows the generic reason, a malformed queue the plain status.
+  const failureCode=typeof row.failureCode==='string'&&/^[A-Z][A-Z0-9_]{2,63}$/.test(row.failureCode)?row.failureCode:null;
+  const queue=row.status==='PENDING'||row.status==='PROCESSING'?parseAiQueue(row.queue):null;
+  return {id:row.id as string,status:row.status as MarketingJob['status'],sourceMediaId,listingId,parentJobId:row.parentJobId as string|null,deliveredAt:row.deliveredAt as string|null,copy:row.copy as string|null,generatedMedia,previousMedia,selectedMediaIds:selected,failureCode,queue};
 }
 export type MarketingQueueResult={state:'QUEUED'|'ABANDONED';job:{id:string;status:'PENDING'|'PROCESSING'|'REVIEW'|'COMPLETED'|'FAILED';sourceMediaId:string;listingId:string|null;parentJobId:string|null}|null};
 export async function marketingQueueResult(value:unknown,raw:string):Promise<MarketingQueueResult>{

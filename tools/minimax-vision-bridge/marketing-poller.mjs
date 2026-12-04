@@ -8,6 +8,7 @@ import { join } from 'node:path';
 import { createHash } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { workReceipts, workerHeartbeat } from './work-receipts.mjs';
+import { CREDIT_PAUSE_MS, creditShortage, settleUnfinishedJob } from './marketing-outcome.mjs';
 import { composeFramedMarketingImage, composeMarketingImage, cutoutMayOmitPhotoDetails } from './marketing-compose.mjs';
 
 const exec = promisify(execFile);
@@ -24,6 +25,7 @@ const qaLoopback = process.env.NODE_ENV === 'test' && /^http:\/\/127\.0\.0\.1:\d
 if (!token || token.length < 32 || !(/^https:\/\/[a-z0-9.-]+\/api$/i.test(apiBase) || qaLoopback))
   throw new Error('WORKER_CONFIG_INVALID');
 const auth = { Authorization: `Bearer ${token}` };
+
 const scenes = [
   'warm natural wood tabletop and cream wall, bright clean catalog lighting',
   'calm sage-green studio wall and pale oak tabletop, soft daylight from the left',
@@ -55,10 +57,10 @@ async function bounded(url, headers = {}, max = 8 * 1024 * 1024) {
   if (!png && !jpeg && !webp) throw new Error('IMAGE_FORMAT_INVALID');
   return { bytes, extension: png ? 'png' : jpeg ? 'jpg' : 'webp' };
 }
-async function call(path, init = {}, leaseId) {
+async function call(path, init = {}, leaseId, timeoutMs = 180_000) {
   const response = await fetch(`${apiBase}/internal/marketing${path}`, { ...init, redirect: 'error',
     headers: { ...auth, ...(leaseId ? { 'x-marketing-lease': leaseId } : {}), ...init.headers },
-    signal: AbortSignal.timeout(180_000) });
+    signal: AbortSignal.timeout(timeoutMs) });
   return response;
 }
 async function marketingCopy(tempUrl, snapshot, adjustment) {
@@ -104,7 +106,7 @@ async function cycle() {
   if (originalUrl.origin !== expected.origin || !/^\/api\/listing-media\/[0-9a-f-]{36}\/image$/.test(originalUrl.pathname))
     throw new Error('SOURCE_URL_INVALID');
   const dir = await mkdtemp(join(tmpdir(), 'wishlist-marketing-'));
-  let completed = false;
+  let completed = false, paused = false;
   try {
     const original = await bounded(originalUrl, auth);
     const sourcePath = join(dir, `source.${original.extension}`);
@@ -134,7 +136,8 @@ async function cycle() {
       '--args', JSON.stringify({ requests })], { timeout: 360_000, maxBuffer: 2_000_000 })).stdout, 'GENERATE') :
       { success_items: [] };
     if (!Array.isArray(generated.success_items) || generated.success_items.length !== requests.length ||
-        generated.success_items.some(item => !item?.node_id)) throw new Error('FOUR_SCENES_REQUIRED');
+        generated.success_items.some(item => !item?.node_id))
+      throw new Error(creditShortage(generated) ? 'GENERATOR_CREDITS_LOW' : 'FOUR_SCENES_REQUIRED');
     const hashes = new Set();
     for (const [index, item] of generated.success_items.entries()) {
       const slot = remainingSlots[index];
@@ -161,24 +164,26 @@ async function cycle() {
     await heartbeat.succeeded();
     process.stdout.write(`Marketing job ${job.id}: REVIEW, four distinct private images\n`);
   } catch (error) {
-    const failure = await call(`/${job.id}/fail`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' }, job.leaseId).catch(() => null);
     const reason = error instanceof Error && /^[A-Z][A-Z0-9_]{2,64}$/.test(error.message)
       ? error.message : 'WORKER_UNKNOWN';
-    process.stderr.write(`Marketing job ${job.id}: ${reason}; fail callback ${failure?.status ?? 'unavailable'}\n`);
-    // "image http" makes the monitor name a photo download failure media_download_failed.
-    await heartbeat.failed(reason === 'IMAGE_FETCH_FAILED' ? `image http ${reason}` : reason);
+    // Short timeouts: three deferral tries must end well inside the 15-minute lease.
+    const post = path => call(`/${job.id}/${path}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' }, job.leaseId, 20_000).catch(() => null);
+    const settled = await settleUnfinishedJob(reason, { post, heartbeat });
+    paused = settled.wait;
+    process.stderr.write(`Marketing job ${job.id}: ${reason}; ${settled.outcome} ${settled.status ?? 'unavailable'}\n`);
   } finally {
     await rm(dir, { recursive: true, force: true });
   }
-  return completed;
+  return paused ? 'PAUSED' : completed;
 }
 
 await receipts.start();
 do {
   try {
     const worked = await cycle();
-    if (once) { if (!worked) process.exitCode = 1; break; }
-    if (!worked) await new Promise(resolve => setTimeout(resolve, 3000));
+    if (once) { if (worked !== true) process.exitCode = 1; break; }
+    if (worked === 'PAUSED') await new Promise(resolve => setTimeout(resolve, CREDIT_PAUSE_MS));
+    else if (!worked) await new Promise(resolve => setTimeout(resolve, 3000));
   } catch (error) {
     process.stderr.write(`Marketing worker unavailable: ${error.message}\n`);
     await heartbeat.failed(`cycle error: ${String(error.message).replace(/[^A-Z0-9_]/g, '').slice(0, 40) || 'UNKNOWN'}`);

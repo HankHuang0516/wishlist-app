@@ -141,7 +141,8 @@ export function ListingBatchComposer({ api, apiUrl, userId, token, onClose, onAd
         const recovered = restoreBatchCaptureOrder(captureRecovery.items, captureRecovery.items.length).map(raw => {
           const record = parsePhotoRecord(raw, apiUrl, __DEV__);
           const row = raw as Record<string, unknown>;
-          const state = parseListingAiState({ mediaId: record.id, status: row.aiDraftStatus, draft: row.aiDraft ?? null }, record.id);
+          const state = parseListingAiState({ mediaId: record.id, status: row.aiDraftStatus, draft: row.aiDraft ?? null,
+            aiDraftAttempts: row.aiDraftAttempts }, record.id);
           const restored = parseSellerDraft(row.sellerDraft ?? null);
           if (!Number.isSafeInteger(row.sellerDraftVersion) || (row.sellerDraftVersion as number) < 0) throw new Error('PRIVATE_DRAFT_BAD_VERSION');
           sync.hydrate(record.id, row.sellerDraftVersion as number, restored);
@@ -203,11 +204,11 @@ export function ListingBatchComposer({ api, apiUrl, userId, token, onClose, onAd
     } finally { rendered?.release(); manipulator.release(); }
   }
   async function upload(card: Card) {
-    let privatePhotoSaved = false;
+    let privatePhotoSaved = false, savedId: string | undefined;
     try {
       const form = jpegPhotoUploadForm(card.key, card.uri, 'listing-photo.jpg', 'BATCH_ITEM');
       const record = await uploadPhotoRecord(api, apiUrl, card.key, form, __DEV__);
-      privatePhotoSaved = true;
+      privatePhotoSaved = true; savedId = record.id;
       // Register the private draft before exposing the saved card to React's
       // effect, which queues seller edits as soon as `record` is present.
       if (!sellerSync.current?.has(record.id)) sellerSync.current?.hydrate(record.id, 0, null);
@@ -221,10 +222,12 @@ export function ListingBatchComposer({ api, apiUrl, userId, token, onClose, onAd
       if (failure instanceof ApiError && failure.code === 'LISTING_AI_UNAVAILABLE') {
         aiAvailableRef.current = false; setAiAvailable(false);
       }
+      const unavailable = failure instanceof ApiError && failure.code === 'LISTING_AI_UNAVAILABLE';
+      if (privatePhotoSaved && !unavailable && savedId && await confirmAiState(card.key, savedId)) return true;
       const message = privatePhotoSaved
-        ? failure instanceof ApiError && failure.code === 'LISTING_AI_UNAVAILABLE'
+        ? unavailable
           ? 'AI 尚未對此帳號開放；照片已私密保存，可以自己填寫商品資料。'
-          : '照片已私密保存，但這次沒有排進 AI 辨識；可以按「重新辨識」或自己填寫。'
+          : '照片已私密保存，AI 辨識狀態待確認；可以按「重新辨識」或自己填寫。'
         : '照片上傳尚未確認；已停止連拍，請按「重新上傳照片」。';
       setCards(old => old.map(current => current.key === card.key ? { ...current, error: message, ai: 'FAILED' } : current));
       return privatePhotoSaved;
@@ -280,8 +283,16 @@ export function ListingBatchComposer({ api, apiUrl, userId, token, onClose, onAd
       if (failure instanceof ApiError && failure.code === 'LISTING_AI_RETRY_LIMIT')
         setCards(old => old.map(current => current.key === card.key ? { ...current, aiRetryLimit: true,
           error: '這張照片已經辨識 3 次都沒有成功，請自己填寫商品資料。' } : current));
-      else setError('這次沒有送出辨識，照片仍保留在私人草稿。');
+      else if (card.record && !await confirmAiState(card.key, card.record.id)) setError('辨識狀態待確認，照片仍保留在私人草稿。');
     } finally { end(); }
+  }
+  // A lost reply does not mean the request was not queued: read the photo's AI state and show that instead.
+  async function confirmAiState(key: string, mediaId: string) {
+    try {
+      const state = parseListingAiState(await api<unknown>(`/listing-media/${mediaId}/ai-draft`), mediaId);
+      if (active.current) setCards(old => old.map(current => current.key === key ? applyAi(current, state) : current));
+      return true;
+    } catch { return false; }
   }
   async function adoptLegacy(record: PhotoRecord) {
     if (!ready || pending || removalRef.current || cards.filter(card => !card.published).length >= MAX_ITEMS || !begin()) return;

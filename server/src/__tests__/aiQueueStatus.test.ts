@@ -17,7 +17,9 @@ describe('AI queue status', () => {
         const startedAt = new Date(t0 - 60_000);
         expect(aiQueueStatus('marketing', { status: 'PROCESSING', ahead: 3, startedAt }, t0))
             .toEqual({ state: 'WORKING', ahead: 0, etaSeconds: 90, since: null });
-        expect(aiQueueStatus('marketing', { status: 'PROCESSING', ahead: 0, startedAt: new Date(t0 - 3_600_000) }, t0).etaSeconds).toBe(5);
+        expect(aiQueueStatus('marketing', { status: 'PROCESSING', ahead: 0, startedAt: new Date(t0 - 148_000) }, t0).etaSeconds).toBe(5);
+        // Longer than usual: no estimate rather than "under a minute" for ever.
+        expect(aiQueueStatus('marketing', { status: 'PROCESSING', ahead: 0, startedAt: new Date(t0 - 3_600_000) }, t0).etaSeconds).toBeNull();
     });
     it('finished jobs move the estimate; impossible durations are ignored', () => {
         noteWorkDuration('vision', 15_000);
@@ -25,10 +27,17 @@ describe('AI queue status', () => {
         noteWorkDuration('vision', 3 * 3_600_000);
         expect(aiQueueStatus('vision', { status: 'PENDING', ahead: 0 }).etaSeconds).toBe(29);
     });
-    it('a worker that stopped asking for work shows as unreachable since its last poll', () => {
+    it('a worker with no call for a while shows as unreachable since its last call; a long job is not mistaken for that', () => {
         noteWorkerPoll('vision', t0);
-        expect(aiQueueStatus('vision', { status: 'PENDING', ahead: 1 }, t0 + 91_000))
+        expect(aiQueueStatus('vision', { status: 'PENDING', ahead: 1 }, t0 + 179_000).state).toBe('WAITING');
+        expect(aiQueueStatus('vision', { status: 'PENDING', ahead: 1 }, t0 + 181_000))
             .toEqual({ state: 'OFFLINE', ahead: 1, etaSeconds: null, since: '2026-12-04T11:30:00.000Z' });
+        // Four generated scenes can take ~6 minutes without a call from the marketing worker.
+        noteWorkerPoll('marketing', t0);
+        expect(aiQueueStatus('marketing', { status: 'PENDING', ahead: 0 }, t0 + 6 * 60_000).state).toBe('WAITING');
+        expect(aiQueueStatus('marketing', { status: 'PENDING', ahead: 0 }, t0 + 9 * 60_000).state).toBe('OFFLINE');
+        // A claimed job is being worked on; its lease returns it to the queue if the worker is gone.
+        expect(aiQueueStatus('marketing', { status: 'PROCESSING', ahead: 0, startedAt: new Date(t0) }, t0 + 9 * 60_000).state).toBe('WORKING');
     });
     it('before the first poll after a restart the queue is waiting, not unreachable', () => {
         expect(aiQueueStatus('vision', { status: 'PENDING', ahead: 0 }, t0).state).toBe('WAITING');

@@ -8,7 +8,7 @@ export type ListingAiDraft = {
   evidence: string[]; uncertainties: string[]; confidence: number; source: 'MINIMAX_CODE_VISION';
 };
 export type ListingAiState = { mediaId: string; status: 'SKIPPED' | 'PENDING' | 'PROCESSING' | 'COMPLETED' | 'FAILED'; draft: ListingAiDraft | null;
-  queue?: AiQueue | null };
+  queue?: AiQueue | null; retryLimitReached?: boolean };
 const object = (value: unknown): Record<string, unknown> => {
   if (!value || typeof value !== 'object' || Array.isArray(value)) throw new ListingAiDraftError('AI 草稿回應不正確');
   return value as Record<string, unknown>;
@@ -21,7 +21,9 @@ export function parseListingAiState(value: unknown, mediaId: string): ListingAiS
   if (row.status !== 'COMPLETED') {
     if (row.draft !== null) throw new ListingAiDraftError('AI 草稿狀態不正確');
     const waiting = row.status === 'PENDING' || row.status === 'PROCESSING';
-    return { mediaId, status: row.status as ListingAiState['status'], draft: null, queue: waiting ? parseAiQueue(row.queue) : null };
+    return { mediaId, status: row.status as ListingAiState['status'], draft: null, queue: waiting ? parseAiQueue(row.queue) : null,
+      // The server refuses a fourth recognition; status reads say so (recovery rows carry the attempt count instead).
+      retryLimitReached: row.retryLimitReached === true || typeof row.aiDraftAttempts === 'number' && row.aiDraftAttempts >= 3 };
   }
   const draft = object(row.draft);
   const low = draft.estimatedPriceLowTwd, high = draft.estimatedPriceHighTwd;
@@ -59,7 +61,7 @@ export function mergeListingAiSuggestions(form: ListingForm, draft: ListingAiDra
 // Any new AI response can change what the seller is reviewing. A previous
 // confirmation must not authorize publication after a retry or failed retry.
 export function reviewStateAfterAi(card: { form: ListingForm; touched: ListingAiTouched }, state: ListingAiState) {
-  return { ai: state.status, draft: state.draft, queue: state.queue ?? null,
+  return { ai: state.status, draft: state.draft, queue: state.queue ?? null, aiRetryLimit: state.retryLimitReached === true,
     form: state.draft ? mergeListingAiSuggestions(card.form, state.draft, card.touched) : card.form,
     confirmed: false };
 }

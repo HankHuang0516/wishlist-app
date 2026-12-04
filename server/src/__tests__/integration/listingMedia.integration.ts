@@ -218,6 +218,11 @@ describe('real listing photo upload / private read / PostgreSQL', () => {
             const behind = await request(server).get(url).set('Authorization', 'Bearer ' + token(seller));
             expect(behind.body.queue).toMatchObject({ state: 'WAITING', ahead: 1 });
             expect(behind.body.queue.etaSeconds).toBeGreaterThan(queued.body.queue.etaSeconds);
+            // A stalled older photo goes back in line at its place, so it still counts.
+            await prisma.listingMedia.update({ where: { id: older.id }, data: { aiDraftStatus: 'PROCESSING', aiDraftUpdatedAt: new Date(Date.now() - 11 * 60_000) } });
+            expect((await request(server).get(url).set('Authorization', 'Bearer ' + token(seller))).body.queue).toMatchObject({ ahead: 1 });
+            await prisma.listingMedia.update({ where: { id: older.id }, data: { aiDraftStatus: 'PROCESSING', aiDraftUpdatedAt: new Date() } });
+            expect((await request(server).get(url).set('Authorization', 'Bearer ' + token(seller))).body.queue).toMatchObject({ ahead: 0 });
             await prisma.listingMedia.update({ where: { id: older.id }, data: { aiDraftStatus: 'SKIPPED' } });
             expect((await request(server).get(url).set('Authorization', 'Bearer ' + token(third))).status).toBe(404);
             const unused = await request(server).get('/api/listing-media/unused').set('Authorization', 'Bearer ' + token(seller));
@@ -229,6 +234,13 @@ describe('real listing photo upload / private read / PostgreSQL', () => {
             expect((await request(server).get(`/api/listing-media/${photo.id}/thumbnail`).set('Authorization', `Bearer ${workerToken}`)).status).toBe(404);
             expect((await request(server).get(url).set('Authorization', 'Bearer ' + token(seller))).body.queue).toMatchObject({ state: 'WORKING', ahead: 0 });
             await prisma.listingMedia.update({ where: { id: photo.id }, data: { aiDraftStatus: 'COMPLETED', aiDraftJobId: null } });
+            // After three recognitions the server says so with the status, and refuses another with a fixed code.
+            await prisma.listingMedia.update({ where: { id: photo.id }, data: { aiDraftStatus: 'FAILED', aiDraftAttempts: 3 } });
+            expect((await request(server).get(url).set('Authorization', 'Bearer ' + token(seller))).body).toMatchObject({ status: 'FAILED', retryLimitReached: true });
+            const refused = await request(server).post(url).set('Authorization', 'Bearer ' + token(seller));
+            expect(refused.status).toBe(429); expect(refused.body.errorCode).toBe('LISTING_AI_RETRY_LIMIT');
+            expect(refused.body.error).not.toMatch(/重試/);
+            await prisma.listingMedia.update({ where: { id: photo.id }, data: { aiDraftStatus: 'COMPLETED', aiDraftAttempts: 1 } });
             expect((await request(server).get(`/api/listing-media/${photo.id}/image`).set('Authorization', `Bearer ${workerToken}`)).status).toBe(404);
         } finally {
             for (const [key, value] of Object.entries({ MINIMAX_LISTING_AI_ENABLED: saved.enabled,

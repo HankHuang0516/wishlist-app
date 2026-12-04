@@ -8,12 +8,15 @@ export type AiQueueState = 'WAITING' | 'WORKING' | 'PAUSED' | 'OFFLINE';
 // can say "19:28 起…" instead of guessing an end time.
 export type AiQueueStatus = { state: AiQueueState; ahead: number; etaSeconds: number | null; since: string | null };
 
-const OFFLINE_AFTER_MS = 90_000;
+// No call from the worker for this long means it is unreachable. A marketing job can run up to ~6 minutes between
+// calls (four generated scenes), a photo about a minute.
+const OFFLINE_AFTER_MS: Record<AiLane, number> = { vision: 180_000, marketing: 8 * 60_000 };
 const DEFAULT_MS: Record<AiLane, number> = { vision: 35_000, marketing: 150_000 };
 type Signal = { lastPollAt: number; averageMs: number; pausedUntil: number; pausedSince: number };
 const fresh = (lane: AiLane): Signal => ({ lastPollAt: 0, averageMs: DEFAULT_MS[lane], pausedUntil: 0, pausedSince: 0 });
 const lanes: Record<AiLane, Signal> = { vision: fresh('vision'), marketing: fresh('marketing') };
 
+// Any call from the worker (asking for work, uploading, reporting) shows it is reachable.
 export function noteWorkerPoll(lane: AiLane, now = Date.now()) { lanes[lane].lastPollAt = now; }
 // One finished job's working time nudges the estimate; outliers are ignored.
 // A finished job also ends any pause.
@@ -34,22 +37,25 @@ export function resetAiQueueSignals() {
 }
 
 // `ahead` counts waiting jobs created before this one; `startedAt` is the
-// claim time of a job that is already being worked on; `pausedAt` marks a
-// waiting job the worker already deferred (kept in the database, so it
+// claim time of a job that is already being worked on; `pausedAt` is when the
+// generator pause of a deferred job first started (kept in the database, so it
 // survives an API restart).
 export function aiQueueStatus(lane: AiLane, job: { status: string; ahead: number; startedAt?: Date | null; pausedAt?: Date | null },
     now = Date.now()): AiQueueStatus {
     const signal = lanes[lane];
     const ahead = Math.max(0, job.ahead);
-    if (job.status !== 'PROCESSING' && (signal.pausedUntil > now || job.pausedAt)) {
-        const since = signal.pausedSince || job.pausedAt?.getTime() || now;
-        return { state: 'PAUSED', ahead, etaSeconds: null, since: new Date(since).toISOString() };
-    }
-    if (signal.lastPollAt > 0 && now - signal.lastPollAt > OFFLINE_AFTER_MS)
-        return { state: 'OFFLINE', ahead, etaSeconds: null, since: new Date(signal.lastPollAt).toISOString() };
+    // A claimed job is being worked on; a lost worker returns it to the queue when its lease runs out.
     if (job.status === 'PROCESSING') {
         const elapsed = job.startedAt ? now - job.startedAt.getTime() : 0;
-        return { state: 'WORKING', ahead: 0, etaSeconds: Math.max(5, Math.round((signal.averageMs - elapsed) / 1000)), since: null };
+        // Past the usual time there is no honest estimate any more, so none is given.
+        const left = signal.averageMs - elapsed;
+        return { state: 'WORKING', ahead: 0, etaSeconds: left > 0 ? Math.max(5, Math.round(left / 1000)) : null, since: null };
     }
+    if (signal.pausedUntil > now || job.pausedAt) {
+        const since = job.pausedAt?.getTime() || signal.pausedSince || now;
+        return { state: 'PAUSED', ahead, etaSeconds: null, since: new Date(since).toISOString() };
+    }
+    if (signal.lastPollAt > 0 && now - signal.lastPollAt > OFFLINE_AFTER_MS[lane])
+        return { state: 'OFFLINE', ahead, etaSeconds: null, since: new Date(signal.lastPollAt).toISOString() };
     return { state: 'WAITING', ahead, etaSeconds: Math.round((ahead + 1) * signal.averageMs / 1000), since: null };
 }

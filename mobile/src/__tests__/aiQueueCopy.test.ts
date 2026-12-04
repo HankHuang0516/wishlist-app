@@ -13,12 +13,13 @@ describe('AI queue wording', () => {
     expect(aiQueueText('photo', 'PENDING', q({ ahead: 2, etaSeconds: 105 }), now)).toBe('AI 排隊中，前面還有 2 件，預計約 2 分鐘完成');
     expect(aiQueueText('photo', 'PENDING', q({}), now)).toBe('AI 排隊中，下一個就輪到你，預計不到 1 分鐘完成');
     expect(aiQueueText('photo', 'PROCESSING', q({ state: 'WORKING', etaSeconds: 20 }), now)).toBe('AI 辨識中，預計不到 1 分鐘完成');
+    expect(aiQueueText('photo', 'PROCESSING', q({ state: 'WORKING', etaSeconds: null }), now)).toBe('AI 辨識中');
     expect(aiQueueText('marketing', 'PENDING', q({ ahead: 1, etaSeconds: 300 }), now)).toBe('已排隊，前面還有 1 件，預計約 5 分鐘完成');
     expect(aiQueueText('marketing', 'PROCESSING', q({ state: 'WORKING', etaSeconds: 90 }), now)).toBe('正在生成四張圖片與文案，預計約 2 分鐘完成');
   });
   it('a pause or outage says since when, that the end is unknown, and that it continues by itself', () => {
     const paused = aiQueueText('marketing', 'PENDING', q({ state: 'PAUSED', etaSeconds: null, since: '2026-12-04T11:28:43Z' }), now);
-    expect(paused).toBe('19:28 起 AI 生圖暫停，恢復時間還不確定。恢復後會自動接著生成，不用重新按。');
+    expect(paused).toBe('19:28 起 AI 生圖暫停，恢復時間還不確定。恢復後會自動接著生成，不用重新按。超過一天沒有恢復，這次會停止，不扣次數。');
     const offline = aiQueueText('photo', 'PENDING', q({ state: 'OFFLINE', etaSeconds: null, since: '2026-12-03T15:05:00Z' }), now);
     expect(offline).toBe('12/3 23:05 起連不上 AI 辨識服務，恢復時間還不確定。恢復後會自動接著辨識，不用重新按。');
   });
@@ -29,13 +30,15 @@ describe('AI queue wording', () => {
   it('English for the web page', () => {
     expect(aiQueueText('marketing', 'PENDING', q({ ahead: 3, etaSeconds: 600 }), now, 'en')).toBe('Queued, 3 ahead, done in about 10 minutes');
     expect(aiQueueText('marketing', 'PENDING', q({ state: 'PAUSED', etaSeconds: null, since: '2026-12-04T11:28:43Z' }), now, 'en'))
-      .toBe('AI image generation paused since 19:28 (Taipei); no restart time yet. It continues by itself when the service is back, no need to press again.');
+      .toBe('AI image generation paused since 19:28 (Taipei); no restart time yet. It continues by itself when the service is back, no need to press again. If it is not back within a day, this request stops and no use is counted.');
     expect(marketingFailureText('GENERATOR_UNAVAILABLE', 'en')).toMatch(/no use was counted/);
   });
   it('a failed marketing job says why and that no use was counted', () => {
-    expect(marketingFailureText('GENERATOR_UNAVAILABLE')).toBe('AI 生圖服務一天內沒有恢復，這次沒有生成圖片，沒有扣次數。按下方按鈕可以重新排隊。');
-    expect(marketingFailureText('GENERATION_FAILED')).toBe('這次沒有生成圖片，沒有扣次數。按下方按鈕可以重新排隊。');
-    expect(marketingFailureText(null)).toBe('這次沒有生成圖片，沒有扣次數。按下方按鈕可以重新排隊。');
+    expect(marketingFailureText('GENERATOR_UNAVAILABLE')).toBe('AI 生圖服務一天內沒有恢復，這次沒有完成行銷圖與文案，沒有扣次數。按下方按鈕可以重新排隊。');
+    expect(marketingFailureText('GENERATION_FAILED')).toBe('這次沒有完成行銷圖與文案，沒有扣次數。按下方按鈕可以重新排隊。');
+    expect(marketingFailureText(null)).toBe('這次沒有完成行銷圖與文案，沒有扣次數。按下方按鈕可以重新排隊。');
+    // While new generation is paused the button cannot be used, so the text does not point at it.
+    expect(marketingFailureText('GENERATION_FAILED', 'zh', false)).toBe('這次沒有完成行銷圖與文案，沒有扣次數。');
   });
   it('never tells the seller to retry or try later', () => {
     const states: AiQueue[] = [q({}), q({ ahead: 4 }), q({ state: 'WORKING' }), q({ state: 'PAUSED', etaSeconds: null, since: '2026-12-04T11:00:00Z' }),
@@ -63,6 +66,10 @@ describe('AI queue wording', () => {
       .toEqual({ state: 'WAITING', ahead: 2, etaSeconds: 105, since: null });
     expect(parseListingAiState({ mediaId: id, status: 'PENDING', draft: null, queue: { state: 'WAITING' } }, id).queue).toBeNull();
     expect(parseListingAiState({ mediaId: id, status: 'FAILED', draft: null, queue: { state: 'WAITING', ahead: 0, etaSeconds: 1, since: null } }, id).queue).toBeNull();
+    // After three recognitions the button goes away, from a status read or from a restored draft.
+    expect(parseListingAiState({ mediaId: id, status: 'FAILED', draft: null, retryLimitReached: true }, id).retryLimitReached).toBe(true);
+    expect(parseListingAiState({ mediaId: id, status: 'FAILED', draft: null, aiDraftAttempts: 3 }, id).retryLimitReached).toBe(true);
+    expect(parseListingAiState({ mediaId: id, status: 'FAILED', draft: null, aiDraftAttempts: 1 }, id).retryLimitReached).toBe(false);
   });
 });
 
@@ -76,6 +83,11 @@ describe('photo cards and the marketing assistant', () => {
     expect(button).toContain("'重新上傳照片'"); expect(button).toContain("'重新辨識'");
     expect(button).not.toMatch(/重試/);
     expect(composer).toMatch(/LISTING_AI_RETRY_LIMIT/);
+    // A lost reply is checked with a read before anything is said; no "這次沒有送出".
+    expect(composer).toMatch(/confirmAiState\(card\.key, card\.record\.id\)/);
+    expect(composer).toMatch(/confirmAiState\(card\.key, savedId\)/);
+    expect(composer).not.toMatch(/這次沒有送出辨識|這次沒有排進/);
+    expect(composer).toMatch(/aiDraftAttempts: row\.aiDraftAttempts/);
   });
   it('waiting cards and marketing jobs show the queue; a failed job shows its reason', () => {
     expect(composer).toMatch(/aiQueueText\('photo', card\.ai, card\.queue\)/);

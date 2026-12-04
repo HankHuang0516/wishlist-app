@@ -215,6 +215,9 @@ model MarketingJob {
   quotaPeriodStart DateTime?
   quotaPeriodEnd   DateTime?
   failureCode      String?
+  // A deferred job: when the generator pause first started, and the earliest time it may be claimed again.
+  generatorPausedAt DateTime?
+  claimableAfter   DateTime?
   deliveredAt      DateTime?
   createdAt        DateTime           @default(now())
   updatedAt        DateTime           @updatedAt

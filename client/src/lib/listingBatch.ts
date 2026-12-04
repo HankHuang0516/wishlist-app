@@ -61,13 +61,15 @@ export function mergeAiDraft(form: ListingDraftForm, touched: ListingTouched, dr
   };
 }
 
-export type AiState = { status: AiStatus; draft: AiDraft | null; queue?: AiQueue | null };
+export type AiState = { status: AiStatus; draft: AiDraft | null; queue?: AiQueue | null; retryLimitReached?: boolean };
 export function parseAiState(value: unknown, mediaId: string): AiState {
   if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error('AI 回應格式不正確');
   const row = value as Record<string, unknown>;
   if (row.mediaId !== mediaId || !['SKIPPED', 'PENDING', 'PROCESSING', 'COMPLETED', 'FAILED'].includes(String(row.status))) throw new Error('AI 回應格式不正確');
+  // The server refuses a fourth recognition; status reads say so (recovery rows carry the attempt count instead).
   if (row.status !== 'COMPLETED') return { status: row.status as AiStatus, draft: null,
-    queue: row.status === 'PENDING' || row.status === 'PROCESSING' ? parseAiQueue(row.queue) : null };
+    queue: row.status === 'PENDING' || row.status === 'PROCESSING' ? parseAiQueue(row.queue) : null,
+    retryLimitReached: row.retryLimitReached === true || typeof row.aiDraftAttempts === 'number' && row.aiDraftAttempts >= 3 };
   const draft = row.draft as AiDraft | null;
   if (!draft || typeof draft.title !== 'string' || !draft.title.trim() || draft.title.length > 100 ||
       typeof draft.description !== 'string' || !draft.description.trim() || draft.description.length > 1500 ||

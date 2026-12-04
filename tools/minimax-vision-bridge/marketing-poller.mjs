@@ -137,7 +137,7 @@ async function cycle() {
       { success_items: [] };
     if (!Array.isArray(generated.success_items) || generated.success_items.length !== requests.length ||
         generated.success_items.some(item => !item?.node_id))
-      throw new Error(creditShortage(generated.failed_items) ? 'GENERATOR_CREDITS_LOW' : 'FOUR_SCENES_REQUIRED');
+      throw new Error(creditShortage(generated) ? 'GENERATOR_CREDITS_LOW' : 'FOUR_SCENES_REQUIRED');
     const hashes = new Set();
     for (const [index, item] of generated.success_items.entries()) {
       const slot = remainingSlots[index];
@@ -169,7 +169,7 @@ async function cycle() {
     const post = path => call(`/${job.id}/${path}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' }, job.leaseId).catch(() => null);
     const settled = await settleUnfinishedJob(reason, { post, heartbeat });
     paused = settled.wait;
-    process.stderr.write(`Marketing job ${job.id}: ${reason}; ${settled.requeued ? 'deferred' : 'fail callback'} ${settled.status ?? 'unavailable'}\n`);
+    process.stderr.write(`Marketing job ${job.id}: ${reason}; ${settled.outcome} ${settled.status ?? 'unavailable'}\n`);
   } finally {
     await rm(dir, { recursive: true, force: true });
   }

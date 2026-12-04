@@ -95,7 +95,7 @@ async function claimListing(prefix: string) {
     for (let attempt = 0; attempt < 3; attempt++) {
         const media = await prisma.listingMedia.findFirst({ where: { aiDraftStatus: 'PENDING', listingId: null, wishItemId: null,
             ...ownerFilter },
-            orderBy: { createdAt: 'asc' }, select: { id: true, ownerUserId: true, imageUrl: true } });
+            orderBy: [{ createdAt: 'asc' }, { id: 'asc' }], select: { id: true, ownerUserId: true, imageUrl: true } });
         if (!media) break;
         if (!listingAiEnabledFor(media.ownerUserId) || media.imageUrl !== `${prefix}${media.id}/image`) {
             await prisma.listingMedia.updateMany({ where: { id: media.id, aiDraftStatus: 'PENDING' },
@@ -180,6 +180,7 @@ router.get('/next', async (_req, res) => {
 
 router.post('/:jobId/result', async (req, res) => {
     const { userIds } = res.locals.minimax as NonNullable<ReturnType<typeof config>>;
+    noteWorkerPoll('vision');
     const jobId = req.params.jobId;
     if (!/^[0-9a-f-]{36}$/.test(jobId)) return res.status(400).json({ error: 'INVALID_JOB' });
     const failed = req.body?.status === 'FAILED';

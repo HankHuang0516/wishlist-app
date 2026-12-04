@@ -20,15 +20,17 @@ Railway 設定 `MINIMAX_PILOT_USER_ID`（僅測試帳號的數字 ID）及隨機
 
 獨立的 `marketing-poller.mjs` 以同一把既有 callback capability，主動向 Railway 的 `/api/internal/marketing/next` 領取已確認商品。只對 `MARKETING_ASSISTANT_ENABLED=1` 且 `MARKETING_ASSISTANT_PILOT_USER_ID` 指定的測試帳號開放。每張原始照片仍由 Flickr 私密保存；Mac 暫存原圖、Apple Vision 切出的商品像素與背景生成檔，完成或失敗後刪除本機暫存。MiniMax 生成四個**沒有商品的背景**，本機把賣家的原始商品像素合成上去並印上「AI 行銷示意」，避免 image-to-image 改動商品本體；若平面商品或複雜照片無法可靠去背，改把**完整原始照片**置入 AI 背景相框，不捏造商品輪廓。再產出可編輯的繁體中文文案。四張圖全部保存到私密 Flickr 並且賣家確認後，後端才把選用圖附到公開刊登。一次免費調整只重做指定槽位，其他圖保留。
 
-本機常駐工作器使用 `com.hankhuang.wishlist.marketing-poller.plist` 與 `run-marketing-poller.sh`；後者每次啟動都從既有 macOS Keychain 讀取 token，plist 與 Git 不存值。macOS 背景服務可能無權讀取 Desktop 專案，因此 plist 指向權限 0700 的 `~/Library/Application Support/WishlistMarketing/` 獨立副本；安裝時將 `marketing-poller.mjs`、`marketing-compose.mjs`、`lift-subject.swift`、`run-marketing-poller.sh` 複製到該處，並將固定版 `marketing-runtime-package.json` 命名為 `package.json`，在該資料夾安裝 `sharp`。逐一比對副本與 Git 原檔雜湊，確認 `launchctl` 顯示 `running`，後續程式更新須同步該副本。安裝和日誌不得保存 callback token。單次隔離驗收：`railway run ... -- env DATABASE_URL=<隔離測試庫> TEST_DATABASE_URL=<同一隔離測試庫> NODE_ENV=test node mobile/scripts/marketing-four-local-e2e.cjs`。不應以生產資料庫執行這個合成照片測試。
+本機常駐工作器使用 `com.hankhuang.wishlist.marketing-poller.plist` 與 `run-marketing-poller.sh`；後者每次啟動都從既有 macOS Keychain 讀取 token，plist 與 Git 不存值。macOS 背景服務可能無權讀取 Desktop 專案，因此 plist 指向權限 0700 的 `~/Library/Application Support/WishlistMarketing/` 獨立副本；安裝時將 `marketing-poller.mjs`、`marketing-outcome.mjs`、`marketing-compose.mjs`、`work-receipts.mjs`、`lift-subject.swift`、`run-marketing-poller.sh` 複製到該處，並將固定版 `marketing-runtime-package.json` 命名為 `package.json`，在該資料夾安裝 `sharp`。逐一比對副本與 Git 原檔雜湊，確認 `launchctl` 顯示 `running`，後續程式更新須同步該副本。安裝和日誌不得保存 callback token。單次隔離驗收：`railway run ... -- env DATABASE_URL=<隔離測試庫> TEST_DATABASE_URL=<同一隔離測試庫> NODE_ENV=test node mobile/scripts/marketing-four-local-e2e.cjs`。不應以生產資料庫執行這個合成照片測試。
 
-若 Mac 離線或睡眠，Railway 工作會等待；最多重試三次，不應在 App 顯示假完成。公開商轉與付費額度尚未開放，內測限指定帳號。
+若 Mac 離線或睡眠，Railway 工作會等待；最多重試三次，不應在 App 顯示假完成。
+
+**生圖點數不足（2026-12-04）**：MiniMax 在付費點數不足時，會在生成前就拒絕（不扣點）。工作器把這種工作送回 `/defer`：工作回到排隊、不算一次嘗試，伺服器 5 分鐘內不再交出同一件，工作器也等 5 分鐘再取件。從第一次暫停起滿一天仍未恢復，工作改成 FAILED／GENERATOR_UNAVAILABLE，不扣賣家次數。App 和網站顯示「幾點起 AI 生圖暫停」。心跳檔寫入 `quotaProblem`、`quotaSince`、`nextAttemptAt`，監控會標成 `minimax_quota_exhausted`。只有整批都因點數被拒時才暫停；有部分成功或混合其他原因時照舊失敗。公開商轉與付費額度尚未開放，內測限指定帳號。
 
 ### 去背完整性檢查
 
 Apple Vision 成功輸出仍可能漏掉電線、提把或配件。工作器會比較原照片與遮罩，若遮罩外仍有明顯連續細節，或遮罩尺寸／透明度／解碼不符，就沿用完整原照片相框排版；四種背景、私人儲存、一次免費調整及人工確認流程保持。這是保守的拒絕檢查，沒有偵測到邊緣不代表所有物件都已保留，賣家仍須對照原照檢查。低對比、透明或模糊細節仍可能需要人工確認。
 
-執行 `node --test tools/minimax-vision-bridge/marketing-compose.test.mjs`，核對完整遮罩、遺漏黑色／亮色電線、分離配件、無效遮罩、完整照片四角與電線像素及四張不同背景。更新後必須將 `marketing-poller.mjs` 與 `marketing-compose.mjs` 同步至既有 WishlistMarketing 私有安裝副本，核對雜湊並安全切換該工作器；單獨部署 Railway 不會更新 Mac 上的處理程式。
+執行 `node --test tools/minimax-vision-bridge/marketing-compose.test.mjs`，核對完整遮罩、遺漏黑色／亮色電線、分離配件、無效遮罩、完整照片四角與電線像素及四張不同背景。更新後必須將 `marketing-poller.mjs`、`marketing-outcome.mjs`、`marketing-compose.mjs` 與 `work-receipts.mjs` 同步至既有 WishlistMarketing 私有安裝副本，核對雜湊並安全切換該工作器；單獨部署 Railway 不會更新 Mac 上的處理程式。
 
 ## 外部二手來源的私有 AI 補充
 

@@ -59,8 +59,12 @@ describe('shared web marketing entry for drafts and published products', () => {
   it('a failed job says why and that no use was counted, next to the button that queues it again',async()=>{
     install(undefined,true,{...job,status:'FAILED',copy:null,generatedMedia:[],deliveredAt:null,failureCode:'GENERATOR_UNAVAILABLE'} as never);
     render(<MarketingAssistantWeb {...props}/>);await open();
-    expect(await screen.findByText('AI 生圖服務一天內沒有恢復，這次沒有生成圖片，沒有扣次數。按下方按鈕可以重新排隊。')).toBeInTheDocument();
+    expect(await screen.findByText('AI 生圖服務一天內沒有恢復，這次沒有完成行銷圖與文案，沒有扣次數。按下方按鈕可以重新排隊。')).toBeInTheDocument();
     expect(screen.getByRole('button',{name:'重新排隊生成四圖'})).toBeEnabled();
+  });
+  it('generation shows disabled while the batch page is saving another draft',async()=>{
+    install({job:null});render(<MarketingAssistantWeb {...props} pageLocked/>);await open();
+    expect(await screen.findByRole('button',{name:'生成四張行銷圖'})).toBeDisabled();
   });
   it('a waiting job shows its place in line, or since when the image generator is paused',async()=>{
     install(undefined,true,{...job,status:'PENDING',copy:null,generatedMedia:[],deliveredAt:null,queue:{state:'WAITING',ahead:2,etaSeconds:450,since:null}} as never);
@@ -76,6 +80,8 @@ describe('shared web marketing entry for drafts and published products', () => {
   it('does not offer a usable regeneration for failed history when generation is paused',async()=>{
     const fetch=install(undefined,false,{...job,status:'FAILED',copy:null,generatedMedia:[],deliveredAt:null});
     render(<MarketingAssistantWeb {...props}/>);await open();expect(screen.getByRole('button',{name:'重新排隊生成四圖'})).toBeDisabled();
+    // The reason stays, without pointing at a button that cannot be used now.
+    expect(screen.getByText('這次沒有完成行銷圖與文案，沒有扣次數。')).toBeInTheDocument();
     expect(fetch.mock.calls.some(([,init])=>init?.method==='POST')).toBe(false);
   });
   it('fails closed on malformed capability but still reads delivered work and can recheck capability',async()=>{

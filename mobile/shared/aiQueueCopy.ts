@@ -47,13 +47,15 @@ export function aiQueueText(kind: AiQueueKind, status: 'PENDING' | 'PROCESSING',
     if (en) {
       const service = kind === 'photo' ? 'AI photo reading' : 'AI image generation';
       const what = queue.state === 'PAUSED' ? `${service} paused` : `Can't reach ${service}`;
-      return `${what}${time ? ` since ${time} (Taipei)` : ''}; no restart time yet. It continues by itself when the service is back, no need to press again.`;
+      const end = queue.state === 'PAUSED' && kind === 'marketing' ? ' If it is not back within a day, this request stops and no use is counted.' : '';
+      return `${what}${time ? ` since ${time} (Taipei)` : ''}; no restart time yet. It continues by itself when the service is back, no need to press again.${end}`;
     }
     const work = kind === 'photo' ? '辨識' : '生成';
     const what = queue.state === 'PAUSED' ? `AI ${kind === 'photo' ? '辨識' : '生圖'}暫停` : `連不上 AI ${kind === 'photo' ? '辨識' : '生圖'}服務`;
     // Chinese text keeps a space before a Latin word: 「19:28 起 AI 生圖暫停」, 「19:28 起連不上…」.
     const start = time ? `${time} 起${/^[A-Za-z]/.test(what) ? ' ' : ''}` : '';
-    return `${start}${what}，恢復時間還不確定。恢復後會自動接著${work}，不用重新按。`;
+    const end = queue.state === 'PAUSED' && kind === 'marketing' ? '超過一天沒有恢復，這次會停止，不扣次數。' : '';
+    return `${start}${what}，恢復時間還不確定。恢復後會自動接著${work}，不用重新按。${end}`;
   }
   const eta = queue.etaSeconds === null ? '' : `${en ? ', ' : '，'}${etaText(queue.etaSeconds, locale)}`;
   if (queue.state === 'WORKING')
@@ -63,16 +65,16 @@ export function aiQueueText(kind: AiQueueKind, status: 'PENDING' | 'PROCESSING',
   return `${kind === 'photo' ? 'AI 排隊中' : '已排隊'}，${queue.ahead === 0 ? '下一個就輪到你' : `前面還有 ${queue.ahead} 件`}${eta}`;
 }
 
-// Why a marketing job ended without images. A FAILED job is not counted against the month's free uses, and a paid
-// use reserved for it is returned.
-export function marketingFailureText(failureCode: string | null, locale: AiQueueLocale = 'zh') {
+// Why a marketing job ended without images and copy. A FAILED job is not counted against the month's free uses, and a
+// paid use reserved for it is returned. The pointer to the button is only given while the button can be used.
+export function marketingFailureText(failureCode: string | null, locale: AiQueueLocale = 'zh', canQueueAgain = true) {
   if (locale === 'en') {
     const why = failureCode === 'GENERATOR_UNAVAILABLE' ? 'AI image generation did not come back within a day'
-      : failureCode === 'WORKER_TIMEOUT' ? 'AI image generation took too long' : 'The images could not be created';
-    return `${why}, so no images were made this time and no use was counted. Use the button below to queue again.`;
+      : failureCode === 'WORKER_TIMEOUT' ? 'AI image generation took too long' : 'The marketing images and copy were not finished';
+    return `${why}, so nothing was delivered this time and no use was counted.${canQueueAgain ? ' Use the button below to queue again.' : ''}`;
   }
-  const why = failureCode === 'GENERATOR_UNAVAILABLE' ? 'AI 生圖服務一天內沒有恢復，這次沒有生成圖片'
-    : failureCode === 'WORKER_TIMEOUT' ? 'AI 生圖花太久沒有完成，這次沒有生成圖片'
-    : '這次沒有生成圖片';
-  return `${why}，沒有扣次數。按下方按鈕可以重新排隊。`;
+  const why = failureCode === 'GENERATOR_UNAVAILABLE' ? 'AI 生圖服務一天內沒有恢復，這次沒有完成行銷圖與文案'
+    : failureCode === 'WORKER_TIMEOUT' ? 'AI 生圖花太久沒有完成，這次沒有完成行銷圖與文案'
+    : '這次沒有完成行銷圖與文案';
+  return `${why}，沒有扣次數。${canQueueAgain ? '按下方按鈕可以重新排隊。' : ''}`;
 }

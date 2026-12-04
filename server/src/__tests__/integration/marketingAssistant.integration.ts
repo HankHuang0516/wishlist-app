@@ -69,12 +69,15 @@ afterAll(async () => {
 });
 
 describe('marketing four-image workflow / isolated PostgreSQL', () => {
-    it('a generator without credits puts the job back in the queue; sellers see the pause; a day later it fails without a used try', async () => {
+    it('a generator without credits puts the job back in the queue; sellers see the pause; a day after the pause began it fails without a used try', async () => {
         const { listingId, mediaId } = await listingPhoto();
         const created = await post('/jobs', { clientRequestId: randomUUID(), listingId, sourceMediaId: mediaId });
         const read = () => isolatedHttp.get(`/api/marketing/jobs/${created.body.id}`).set('Authorization', `Bearer ${token(owner)}`);
+        const next = () => isolatedHttp.get('/api/internal/marketing/next').set('Authorization', `Bearer ${worker}`);
         expect((await read()).body.queue).toMatchObject({ state: 'WAITING', ahead: 0, since: null });
-        const claimed = await isolatedHttp.get('/api/internal/marketing/next').set('Authorization', `Bearer ${worker}`);
+        // The job had already waited longer than a day before its first pause; the day counts from the pause.
+        await prisma.marketingJob.update({ where: { id: created.body.id }, data: { createdAt: new Date(Date.now() - 30 * 3_600_000) } });
+        const claimed = await next();
         expect(claimed.status).toBe(200);
         expect((await read()).body.queue).toMatchObject({ state: 'WORKING', ahead: 0 });
         const defer = (lease: string, body: object = {}) => isolatedHttp.post(`/api/internal/marketing/${created.body.id}/defer`)
@@ -82,21 +85,39 @@ describe('marketing four-image workflow / isolated PostgreSQL', () => {
         expect((await defer(randomUUID())).status).toBe(409);
         expect((await defer(claimed.body.leaseId, { reason: 'x' })).status).toBe(400);
         expect((await defer(claimed.body.leaseId)).status).toBe(204);
-        expect(await prisma.marketingJob.findUnique({ where: { id: created.body.id }, select: { status: true, attempts: true, failureCode: true, workerLeaseId: true } }))
-            .toEqual({ status: 'PENDING', attempts: 0, failureCode: 'GENERATOR_PAUSED', workerLeaseId: null });
+        const stored = await prisma.marketingJob.findUnique({ where: { id: created.body.id },
+            select: { status: true, attempts: true, failureCode: true, workerLeaseId: true, generatorPausedAt: true, claimableAfter: true } });
+        expect(stored).toMatchObject({ status: 'PENDING', attempts: 0, failureCode: 'GENERATOR_PAUSED', workerLeaseId: null });
+        expect(stored!.claimableAfter!.getTime() - stored!.generatorPausedAt!.getTime()).toBe(5 * 60_000);
         const paused = (await read()).body;
         expect(paused.status).toBe('PENDING');
-        expect(paused.queue).toMatchObject({ state: 'PAUSED', ahead: 0, etaSeconds: null });
-        expect(Number.isFinite(Date.parse(paused.queue.since))).toBe(true);
-        // The old lease cannot fail the job any more.
+        expect(paused.queue).toEqual({ state: 'PAUSED', ahead: 0, etaSeconds: null, since: stored!.generatorPausedAt!.toISOString() });
+        // A restarted worker cannot take it again before the wait is over, and the old lease cannot fail it.
+        expect((await next()).status).toBe(204);
         expect((await isolatedHttp.post(`/api/internal/marketing/${created.body.id}/fail`).set('Authorization', `Bearer ${worker}`)
             .set('x-marketing-lease', claimed.body.leaseId).send({})).status).toBe(409);
-        await prisma.marketingJob.update({ where: { id: created.body.id }, data: { createdAt: new Date(Date.now() - 25 * 3_600_000) } });
-        expect((await isolatedHttp.get('/api/internal/marketing/next').set('Authorization', `Bearer ${worker}`)).status).toBe(204);
-        expect(await prisma.marketingJob.findUnique({ where: { id: created.body.id }, select: { status: true, failureCode: true } }))
-            .toEqual({ status: 'FAILED', failureCode: 'GENERATOR_UNAVAILABLE' });
-        expect((await read()).body).toMatchObject({ status: 'FAILED', failureCode: 'GENERATOR_UNAVAILABLE' });
-        expect((await read()).body.queue).toBeUndefined();
+        expect((await prisma.marketingJob.findUnique({ where: { id: created.body.id } }))!.status).toBe('PENDING');
+        // After the wait the worker tries again and is refused again: the pause keeps its first start.
+        await prisma.marketingJob.update({ where: { id: created.body.id }, data: { claimableAfter: new Date(Date.now() - 1000) } });
+        const again = await next();
+        expect(again.status).toBe(200);
+        expect((await defer(again.body.leaseId)).status).toBe(204);
+        expect((await prisma.marketingJob.findUnique({ where: { id: created.body.id } }))!.generatorPausedAt).toEqual(stored!.generatorPausedAt);
+        // A day after the pause began, a seller's read ends it even with no worker asking for work.
+        await prisma.marketingJob.update({ where: { id: created.body.id }, data: { generatorPausedAt: new Date(Date.now() - 25 * 3_600_000) } });
+        const ended = (await read()).body;
+        expect(ended).toMatchObject({ status: 'FAILED', failureCode: 'GENERATOR_UNAVAILABLE' });
+        expect(ended.queue).toBeUndefined();
+    });
+    it('a lease recovered after a crash forgets an earlier pause', async () => {
+        const { listingId, mediaId } = await listingPhoto();
+        const created = await post('/jobs', { clientRequestId: randomUUID(), listingId, sourceMediaId: mediaId });
+        await prisma.marketingJob.update({ where: { id: created.body.id }, data: { status: 'PROCESSING', workerLeaseId: randomUUID(), attempts: 1,
+            failureCode: 'GENERATOR_PAUSED', generatorPausedAt: new Date(Date.now() - 30 * 3_600_000), updatedAt: new Date(Date.now() - 20 * 60_000) } });
+        const claimed = await isolatedHttp.get('/api/internal/marketing/next').set('Authorization', `Bearer ${worker}`);
+        expect(claimed.body.id).toBe(created.body.id);
+        expect(await prisma.marketingJob.findUnique({ where: { id: created.body.id }, select: { status: true, failureCode: true, generatorPausedAt: true } }))
+            .toEqual({ status: 'PROCESSING', failureCode: null, generatorPausedAt: null });
     });
     it('a waiting job counts the older waiting jobs ahead of it', async () => {
         const first = await listingPhoto(), second = await listingPhoto();
@@ -105,6 +126,13 @@ describe('marketing four-image workflow / isolated PostgreSQL', () => {
         await prisma.marketingJob.update({ where: { id: a.body.id }, data: { createdAt: new Date(Date.now() - 60_000) } });
         const view = await isolatedHttp.get(`/api/marketing/jobs/${b.body.id}`).set('Authorization', `Bearer ${token(owner)}`);
         expect(view.body.queue).toMatchObject({ state: 'WAITING', ahead: 1 });
+        // Two jobs created at the same moment are ordered by id, as the worker claims them.
+        const same = new Date(Date.now() - 30_000);
+        await prisma.marketingJob.updateMany({ where: { id: { in: [a.body.id, b.body.id] } }, data: { createdAt: same } });
+        const views = await Promise.all([a, b].map(job => isolatedHttp.get(`/api/marketing/jobs/${job.body.id}`).set('Authorization', `Bearer ${token(owner)}`)));
+        expect(views.map(v => v.body.queue.ahead).sort()).toEqual([0, 1]);
+        const lowerId = [a.body.id, b.body.id].sort()[0];
+        expect(views.find(v => v.body.id === lowerId)!.body.queue.ahead).toBe(0);
     });
     it('requires ownership and worker capability, queues idempotently, never publishes before approval', async () => {
         const { listingId, mediaId } = await listingPhoto();

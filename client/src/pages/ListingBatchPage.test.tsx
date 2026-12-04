@@ -42,6 +42,7 @@ describe('web private batch listing flow', () => {
   let releaseUploadAck: (() => void) | undefined;
   let showUploadedPrivatePhoto = false;
   let showPendingPrivatePhoto = false;
+  let failedPhotoAttempts: number | null = null;
   let holdSellerSave = false;
   let loseSellerSave = false;
   let releaseSellerSave: (() => void) | undefined;
@@ -69,6 +70,7 @@ describe('web private batch listing flow', () => {
     releaseUploadAck = undefined;
     showUploadedPrivatePhoto = false;
     showPendingPrivatePhoto = false;
+    failedPhotoAttempts = null;
     holdSellerSave = false;
     loseSellerSave = false;
     releaseSellerSave = undefined;
@@ -103,7 +105,8 @@ describe('web private batch listing flow', () => {
             nextCursor: start + 30 < rows.length ? items[items.length - 1].id : null }) };
         }
         unusedReads++;
-        const items = showPendingPrivatePhoto ? [{ id: mediaId, clientUploadId: currentUploadId,
+        const items = failedPhotoAttempts !== null ? [{ id: mediaId, clientUploadId: currentUploadId, aiDraftStatus: 'FAILED', aiDraft: null,
+          aiDraftAttempts: failedPhotoAttempts, sellerDraft: null, sellerDraftVersion: 0 }] : showPendingPrivatePhoto ? [{ id: mediaId, clientUploadId: currentUploadId,
           aiDraftStatus: 'PENDING', aiDraft: null, sellerDraftVersion: 0,
           sellerDraft: { clientListingId: '33333333-3333-4333-8333-333333333333', touched: {},
             form: { title: '賣家確認的檯燈', description: '賣家已檢查外觀。', brand: '', category: 'home', condition: 'USED', price: '350' } } }] :
@@ -255,6 +258,17 @@ describe('web private batch listing flow', () => {
     expect(review).not.toBeChecked();
     expect(screen.getByLabelText(/自訂失效日期/,{selector:"input"})).toHaveValue('');
     expect(calls.some(call => call.path.endsWith('/listings'))).toBe(false);
+  });
+
+  it('offers 重新辨識 for a failed photo only while the server still allows another recognition', async () => {
+    failedPhotoAttempts = 3;
+    const first = render(<MemoryRouter><AuthContext.Provider value={auth}><ListingBatchPage /></AuthContext.Provider></MemoryRouter>);
+    await screen.findByText('AI 沒有完成，可以重新辨識或自己填寫');
+    expect(screen.queryByRole('button', { name: /重新辨識/ })).not.toBeInTheDocument();
+    first.unmount();
+    failedPhotoAttempts = 1;
+    render(<MemoryRouter><AuthContext.Provider value={auth}><ListingBatchPage /></AuthContext.Provider></MemoryRouter>);
+    expect(await screen.findByRole('button', { name: /重新辨識/ })).toBeInTheDocument();
   });
 
   it('keeps review on identical polls but resets it on a new AI suggestion', async () => {

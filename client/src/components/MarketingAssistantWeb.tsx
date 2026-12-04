@@ -8,9 +8,11 @@ import { pendingRequestKey, privatePendingStore } from '../lib/webPendingStore';
 import { abandonMarketingQueue, marketingQueueJournal, parseMarketingQueueJournal, parseMarketingJob, readMarketingQueue, sendMarketingQueue, type MarketingJob, type MarketingQueueBody, type MarketingQueueResult } from '../lib/marketingQueueWeb';
 import { abandonMarketingApproval,marketingApprovalJournal,parseMarketingApprovalJournal,readMarketingApproval,sendMarketingApproval,type MarketingApprovalBody,type MarketingApprovalResult } from '../lib/marketingApprovalWeb';
 
-type Props={token:string;userId:number;sourceMediaId:string;listingId?:string;getExpectedVersion:()=>number;beforeStart:()=>Promise<boolean>;beforeApprove:()=>Promise<(()=>void)|null>;onApproved:()=>Promise<void>};
+type Props={token:string;userId:number;sourceMediaId:string;listingId?:string;getExpectedVersion:()=>number;beforeStart:()=>Promise<boolean>;beforeApprove:()=>Promise<(()=>void)|null>;onApproved:()=>Promise<void>;
+  // The batch page saves one draft at a time; while it does, starting generation would be refused, so it shows disabled.
+  pageLocked?:boolean};
 export default function MarketingAssistantWeb(props:Props){return <MarketingAssistantSession key={`${props.userId}:${props.token}:${props.sourceMediaId}:${props.listingId??''}`} {...props} />;}
-function MarketingAssistantSession({ token, userId, sourceMediaId, listingId, getExpectedVersion, beforeStart, beforeApprove, onApproved }:Props) {
+function MarketingAssistantSession({ token, userId, sourceMediaId, listingId, getExpectedVersion, beforeStart, beforeApprove, onApproved, pageLocked=false }:Props) {
   const [enabled, setEnabled] = useState(false), [job, setJob] = useState<MarketingJob | null>(null);
   const [generationAccess,setGenerationAccess]=useState<'unknown'|'available'|'paused'>('unknown');
   const [copy, setCopy] = useState(''), [selected, setSelected] = useState<string[]>([]);
@@ -86,7 +88,7 @@ function MarketingAssistantSession({ token, userId, sourceMediaId, listingId, ge
   const remaining = Math.max(0, deadline - now);
   const mayAdjust = !!job && !job.parentJobId && ['REVIEW', 'COMPLETED'].includes(job.status) && remaining > 0;
   const selectionLocked = busy || refreshNeeded || !!queuePending || !queueReady || job?.status === 'COMPLETED';
-  const generationLocked = generationAccess!=='available'||busy||refreshNeeded||!!queuePending||!queueReady;
+  const generationLocked = generationAccess!=='available'||busy||refreshNeeded||!!queuePending||!queueReady||pageLocked;
   async function settleQueue(result:MarketingQueueResult,raw:string,isActive:()=>boolean){
     if(!isActive())return;queueConfirmed.current=result;
     if(result.job){const value=await api<unknown>(token,`/marketing/jobs/${result.job.id}`);if(!isActive())return;const restored=parseMarketingJob(value,sourceMediaId,listingId??null,result.job.id);
@@ -221,7 +223,7 @@ function MarketingAssistantSession({ token, userId, sourceMediaId, listingId, ge
       </>}
     </div>}
     {!job || job.status === 'FAILED' ? <>
-      {job?.status === 'FAILED' && <p role="alert" className="mt-3 text-orange-900">{marketingFailureText(job.failureCode, marketingLocale())}</p>}
+      {job?.status === 'FAILED' && <p role="alert" className="mt-3 text-orange-900">{marketingFailureText(job.failureCode, marketingLocale(), generationAccess==='available')}</p>}
       <button type="button" disabled={generationLocked} onClick={() => void start()}
       className="mt-3 min-h-11 rounded-xl bg-orange-600 px-4 font-semibold text-white">{job ? mt("重新排隊生成四圖") : mt("生成四張行銷圖")}</button></>
       : job.status === 'PENDING' || job.status === 'PROCESSING' ? <p role="status" className="mt-3 text-orange-900">

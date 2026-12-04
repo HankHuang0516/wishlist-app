@@ -130,7 +130,9 @@ export function MarketingAssistant({ api, apiUrl, token, sourceMediaId, listingI
       {job?.status === 'FAILED' && <Text accessibilityRole="alert" style={s.small}>{marketingFailureText(job.failureCode)}</Text>}
       <Pressable accessibilityRole="button" disabled={loading} style={s.button} onPress={() => void begin()}>
       <Text style={s.buttonText}>{job?.status === 'FAILED' ? '重新排隊生成四圖' : '生成四張行銷圖'}</Text></Pressable></>
-      : job.status === 'PENDING' || job.status === 'PROCESSING' ? <View><ActivityIndicator />
+      : job.status === 'PENDING' || job.status === 'PROCESSING' ? <View>
+        {/* A paused or unreachable service is not working on it, so no spinner. */}
+        {!['PAUSED', 'OFFLINE'].includes(parseAiQueue(job.queue)?.state ?? '') && <ActivityIndicator />}
         <Text accessibilityLiveRegion="polite" style={s.small}>{aiQueueText('marketing', job.status, parseAiQueue(job.queue))}</Text></View>
         : <>
           <Text style={s.stepTitle}>1 · 挑選要公開的 AI 照片</Text>

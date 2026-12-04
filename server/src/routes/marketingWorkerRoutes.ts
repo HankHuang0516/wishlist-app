@@ -10,10 +10,22 @@ import { ListingFlickrStorage, FlickrOrphanedUpload } from '../lib/listingFlickr
 import { isMinimaxWorker } from '../lib/minimaxWorkerAuth';
 import { marketingDeliveryComplete } from '../lib/marketingAssistantRules';
 import { forbiddenListingField, privateContactField } from '../lib/listingPolicy';
+import { noteLanePaused, noteWorkDuration, noteWorkerPoll } from '../lib/aiQueueStatus';
 
 const router = Router();
 const flickr = new ListingFlickrStorage();
 const LEASE_MS = 15 * 60_000;
+// A deferred job (the image generator has no capacity, e.g. MiniMax credits
+// ran out) waits in the queue instead of failing; the worker retries every
+// 5 minutes. Sellers see the pause; a job still waiting after a day fails
+// without using the seller's quota (FAILED jobs are not counted).
+const PAUSE_SHOWN_MS = 6 * 60_000;
+const PAUSED_GIVE_UP_MS = 24 * 3_600_000;
+const claimedAt = new Map<string, number>();
+function rememberClaim(leaseId: string) {
+    if (claimedAt.size >= 64) claimedAt.delete(claimedAt.keys().next().value as string);
+    claimedAt.set(leaseId, Date.now());
+}
 const receive = multer({ storage: multer.memoryStorage(), limits: { fileSize: MAX_PHOTO_BYTES, files: 1,
     fields: 0, parts: 1 }, fileFilter: (_req, file, callback) =>
     ['image/jpeg', 'image/png', 'image/webp'].includes(file.mimetype) ? callback(null, true) : callback(new PhotoInputError()) }).single('image');
@@ -38,8 +50,12 @@ router.use((req, res, next) => {
 });
 
 router.get('/next', async (_req, res) => {
+    noteWorkerPoll('marketing');
     try {
         const stale = new Date(Date.now() - LEASE_MS);
+        await prisma.marketingJob.updateMany({ where: { status: 'PENDING', failureCode: 'GENERATOR_PAUSED',
+            createdAt: { lt: new Date(Date.now() - PAUSED_GIVE_UP_MS) } },
+            data: { status: 'FAILED', workerLeaseId: null, failureCode: 'GENERATOR_UNAVAILABLE' } });
         await prisma.marketingJob.updateMany({ where: { status: 'PROCESSING', updatedAt: { lt: stale }, attempts: { lt: 3 } },
             data: { status: 'PENDING', workerLeaseId: null } });
         await prisma.marketingJob.updateMany({ where: { status: 'PROCESSING', updatedAt: { lt: stale }, attempts: { gte: 3 } },
@@ -57,6 +73,7 @@ router.get('/next', async (_req, res) => {
             const leaseId = randomUUID();
             const claimed = await prisma.marketingJob.updateMany({ where: { id: pending.id, status: 'PENDING', attempts: { lt: 3 } },
                 data: { status: 'PROCESSING', workerLeaseId: leaseId, attempts: { increment: 1 } } });
+            if (claimed.count) { rememberClaim(leaseId); noteLanePaused('marketing', 0); }
             if (claimed.count) return res.json({ id: pending.id, leaseId,
                 sourceImageUrl: `${getApiUrl().trim().replace(/\/$/, '')}/listing-media/${pending.sourceMediaId}/image`,
                 snapshot: pending.snapshot, revisionPrompt: pending.revisionPrompt,
@@ -153,6 +170,23 @@ router.post('/:id/complete', async (req, res) => {
             return res.status(422).json({ error: 'INVALID_MARKETING_COPY' });
         const changed = await prisma.marketingJob.updateMany({ where: { id, workerLeaseId: leaseId, status: 'PROCESSING' },
             data: { status: 'REVIEW', workerLeaseId: null, copy: copy.trim(), deliveredAt: new Date(), failureCode: null } });
+        const started = claimedAt.get(leaseId);
+        if (changed.count && started) noteWorkDuration('marketing', Date.now() - started);
+        claimedAt.delete(leaseId);
+        return changed.count ? res.status(204).send() : res.status(409).json({ error: 'LEASE_EXPIRED' });
+    } catch { return res.status(503).json({ error: 'MARKETING_QUEUE_UNAVAILABLE' }); }
+});
+
+router.post('/:id/defer', async (req, res) => {
+    const { id } = req.params, leaseId = req.headers['x-marketing-lease'];
+    if (!isListingId(id) || !isListingId(leaseId) || req.body && Object.keys(req.body).length)
+        return res.status(400).json({ error: 'INVALID_JOB' });
+    try {
+        // The claim's attempt is returned: waiting for capacity is not a failed try.
+        const changed = await prisma.marketingJob.updateMany({ where: { id, workerLeaseId: leaseId, status: 'PROCESSING', attempts: { gte: 1 } },
+            data: { status: 'PENDING', workerLeaseId: null, failureCode: 'GENERATOR_PAUSED', attempts: { decrement: 1 } } });
+        claimedAt.delete(leaseId);
+        if (changed.count) noteLanePaused('marketing', Date.now() + PAUSE_SHOWN_MS);
         return changed.count ? res.status(204).send() : res.status(409).json({ error: 'LEASE_EXPIRED' });
     } catch { return res.status(503).json({ error: 'MARKETING_QUEUE_UNAVAILABLE' }); }
 });
@@ -164,6 +198,7 @@ router.post('/:id/fail', async (req, res) => {
     try {
         const changed = await prisma.marketingJob.updateMany({ where: { id, workerLeaseId: leaseId, status: 'PROCESSING' },
             data: { status: 'FAILED', workerLeaseId: null, failureCode: 'GENERATION_FAILED' } });
+        claimedAt.delete(leaseId);
         if (changed.count) await clearFailedAssets(id);
         return changed.count ? res.status(204).send() : res.status(409).json({ error: 'LEASE_EXPIRED' });
     } catch { return res.status(503).json({ error: 'MARKETING_QUEUE_UNAVAILABLE' }); }

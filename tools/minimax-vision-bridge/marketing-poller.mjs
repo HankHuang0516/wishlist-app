@@ -24,6 +24,11 @@ const qaLoopback = process.env.NODE_ENV === 'test' && /^http:\/\/127\.0\.0\.1:\d
 if (!token || token.length < 32 || !(/^https:\/\/[a-z0-9.-]+\/api$/i.test(apiBase) || qaLoopback))
   throw new Error('WORKER_CONFIG_INVALID');
 const auth = { Authorization: `Bearer ${token}` };
+// MiniMax refuses image generation up front when purchased credits are short
+// (nothing is charged). The job goes back to the queue and the worker waits.
+const CREDIT_PAUSE_MS = 5 * 60_000;
+const creditShortage = items => Array.isArray(items) && items.some(item =>
+  /credit/i.test(String(item?.error_msg ?? '')) && /(at least|top up|insufficient|not enough)/i.test(String(item?.error_msg ?? '')));
 const scenes = [
   'warm natural wood tabletop and cream wall, bright clean catalog lighting',
   'calm sage-green studio wall and pale oak tabletop, soft daylight from the left',
@@ -104,7 +109,7 @@ async function cycle() {
   if (originalUrl.origin !== expected.origin || !/^\/api\/listing-media\/[0-9a-f-]{36}\/image$/.test(originalUrl.pathname))
     throw new Error('SOURCE_URL_INVALID');
   const dir = await mkdtemp(join(tmpdir(), 'wishlist-marketing-'));
-  let completed = false;
+  let completed = false, paused = false;
   try {
     const original = await bounded(originalUrl, auth);
     const sourcePath = join(dir, `source.${original.extension}`);
@@ -134,7 +139,8 @@ async function cycle() {
       '--args', JSON.stringify({ requests })], { timeout: 360_000, maxBuffer: 2_000_000 })).stdout, 'GENERATE') :
       { success_items: [] };
     if (!Array.isArray(generated.success_items) || generated.success_items.length !== requests.length ||
-        generated.success_items.some(item => !item?.node_id)) throw new Error('FOUR_SCENES_REQUIRED');
+        generated.success_items.some(item => !item?.node_id))
+      throw new Error(creditShortage(generated.failed_items) ? 'GENERATOR_CREDITS_LOW' : 'FOUR_SCENES_REQUIRED');
     const hashes = new Set();
     for (const [index, item] of generated.success_items.entries()) {
       const slot = remainingSlots[index];
@@ -161,24 +167,30 @@ async function cycle() {
     await heartbeat.succeeded();
     process.stdout.write(`Marketing job ${job.id}: REVIEW, four distinct private images\n`);
   } catch (error) {
-    const failure = await call(`/${job.id}/fail`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' }, job.leaseId).catch(() => null);
     const reason = error instanceof Error && /^[A-Z][A-Z0-9_]{2,64}$/.test(error.message)
       ? error.message : 'WORKER_UNKNOWN';
-    process.stderr.write(`Marketing job ${job.id}: ${reason}; fail callback ${failure?.status ?? 'unavailable'}\n`);
+    const post = path => call(`/${job.id}/${path}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' }, job.leaseId).catch(() => null);
+    // A server without the defer route answers 404; the job then fails as before.
+    const deferred = reason === 'GENERATOR_CREDITS_LOW' ? await post('defer') : null;
+    paused = deferred?.status === 204;
+    const failure = paused ? deferred : await post('fail');
+    process.stderr.write(`Marketing job ${job.id}: ${reason}; ${paused ? 'deferred' : 'fail callback'} ${failure?.status ?? 'unavailable'}\n`);
+    if (reason === 'GENERATOR_CREDITS_LOW') await heartbeat.paused(reason, Date.now() + CREDIT_PAUSE_MS);
     // "image http" makes the monitor name a photo download failure media_download_failed.
-    await heartbeat.failed(reason === 'IMAGE_FETCH_FAILED' ? `image http ${reason}` : reason);
+    else await heartbeat.failed(reason === 'IMAGE_FETCH_FAILED' ? `image http ${reason}` : reason);
   } finally {
     await rm(dir, { recursive: true, force: true });
   }
-  return completed;
+  return paused ? 'PAUSED' : completed;
 }
 
 await receipts.start();
 do {
   try {
     const worked = await cycle();
-    if (once) { if (!worked) process.exitCode = 1; break; }
-    if (!worked) await new Promise(resolve => setTimeout(resolve, 3000));
+    if (once) { if (worked !== true) process.exitCode = 1; break; }
+    if (worked === 'PAUSED') await new Promise(resolve => setTimeout(resolve, CREDIT_PAUSE_MS));
+    else if (!worked) await new Promise(resolve => setTimeout(resolve, 3000));
   } catch (error) {
     process.stderr.write(`Marketing worker unavailable: ${error.message}\n`);
     await heartbeat.failed(`cycle error: ${String(error.message).replace(/[^A-Z0-9_]/g, '').slice(0, 40) || 'UNKNOWN'}`);

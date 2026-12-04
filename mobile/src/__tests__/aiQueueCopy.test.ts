@@ -1,0 +1,86 @@
+import { readFileSync } from 'node:fs';
+import { describe, expect, it } from 'vitest';
+import { aiQueueText, etaText, marketingFailureText, parseAiQueue, taipeiTime, type AiQueue } from '../aiQueueCopy';
+import { parseListingAiState } from '../listingAiDraft';
+
+// 2026-12-04 (Hank): the AI queue only said "AI 排隊中"; a marketing job whose image generator ran out of MiniMax
+// credits ended with no images and no reason; 「重試 AI」 stayed on finished photos and did nothing when pressed.
+const now = Date.parse('2026-12-04T11:40:00Z'); // 19:40 in Taipei
+const q = (value: Partial<AiQueue>): AiQueue => ({ state: 'WAITING', ahead: 0, etaSeconds: 35, since: null, ...value });
+
+describe('AI queue wording', () => {
+  it('names the place in line and a rough wait', () => {
+    expect(aiQueueText('photo', 'PENDING', q({ ahead: 2, etaSeconds: 105 }), now)).toBe('AI 排隊中，前面還有 2 件，預計約 2 分鐘完成');
+    expect(aiQueueText('photo', 'PENDING', q({}), now)).toBe('AI 排隊中，下一個就輪到你，預計不到 1 分鐘完成');
+    expect(aiQueueText('photo', 'PROCESSING', q({ state: 'WORKING', etaSeconds: 20 }), now)).toBe('AI 辨識中，預計不到 1 分鐘完成');
+    expect(aiQueueText('marketing', 'PENDING', q({ ahead: 1, etaSeconds: 300 }), now)).toBe('已排隊，前面還有 1 件，預計約 5 分鐘完成');
+    expect(aiQueueText('marketing', 'PROCESSING', q({ state: 'WORKING', etaSeconds: 90 }), now)).toBe('正在生成四張圖片與文案，預計約 2 分鐘完成');
+  });
+  it('a pause or outage says since when, that the end is unknown, and that it continues by itself', () => {
+    const paused = aiQueueText('marketing', 'PENDING', q({ state: 'PAUSED', etaSeconds: null, since: '2026-12-04T11:28:43Z' }), now);
+    expect(paused).toBe('19:28 起 AI 生圖暫停，恢復時間還不確定。恢復後會自動接著生成，不用重新按。');
+    const offline = aiQueueText('photo', 'PENDING', q({ state: 'OFFLINE', etaSeconds: null, since: '2026-12-03T15:05:00Z' }), now);
+    expect(offline).toBe('12/3 23:05 起連不上 AI 辨識服務，恢復時間還不確定。恢復後會自動接著辨識，不用重新按。');
+  });
+  it('an older server without a queue keeps the plain status', () => {
+    expect(aiQueueText('photo', 'PENDING', null, now)).toBe('AI 排隊中');
+    expect(aiQueueText('marketing', 'PENDING', null, now)).toBe('已排隊，完成後畫面會自動更新');
+  });
+  it('English for the web page', () => {
+    expect(aiQueueText('marketing', 'PENDING', q({ ahead: 3, etaSeconds: 600 }), now, 'en')).toBe('Queued, 3 ahead, done in about 10 minutes');
+    expect(aiQueueText('marketing', 'PENDING', q({ state: 'PAUSED', etaSeconds: null, since: '2026-12-04T11:28:43Z' }), now, 'en'))
+      .toBe('AI image generation paused since 19:28 (Taipei); no restart time yet. It continues by itself when the service is back, no need to press again.');
+    expect(marketingFailureText('GENERATOR_UNAVAILABLE', 'en')).toMatch(/no use was counted/);
+  });
+  it('a failed marketing job says why and that no use was counted', () => {
+    expect(marketingFailureText('GENERATOR_UNAVAILABLE')).toBe('AI 生圖服務一天內沒有恢復，這次沒有生成圖片，沒有扣次數。按下方按鈕可以重新排隊。');
+    expect(marketingFailureText('GENERATION_FAILED')).toBe('這次沒有生成圖片，沒有扣次數。按下方按鈕可以重新排隊。');
+    expect(marketingFailureText(null)).toBe('這次沒有生成圖片，沒有扣次數。按下方按鈕可以重新排隊。');
+  });
+  it('never tells the seller to retry or try later', () => {
+    const states: AiQueue[] = [q({}), q({ ahead: 4 }), q({ state: 'WORKING' }), q({ state: 'PAUSED', etaSeconds: null, since: '2026-12-04T11:00:00Z' }),
+      q({ state: 'OFFLINE', etaSeconds: null, since: '2026-12-04T11:00:00Z' })];
+    const texts = [...states.flatMap(state => (['photo', 'marketing'] as const).flatMap(kind =>
+      (['PENDING', 'PROCESSING'] as const).map(status => aiQueueText(kind, status, state, now)))),
+      ...['GENERATION_FAILED', 'GENERATOR_UNAVAILABLE', 'WORKER_TIMEOUT', null].map(code => marketingFailureText(code))];
+    for (const text of texts) expect(text).not.toMatch(/重試|稍後再試|再試一次/);
+  });
+  it('times are Taipei time; under a minute is not rounded up to a minute', () => {
+    expect(taipeiTime('2026-12-04T16:30:00Z', now)).toBe('12/5 00:30');
+    expect(etaText(59)).toBe('預計不到 1 分鐘完成');
+    expect(etaText(61)).toBe('預計約 2 分鐘完成');
+  });
+  it('a malformed queue is ignored instead of breaking the status read', () => {
+    expect(parseAiQueue({ state: 'WAITING', ahead: -1, etaSeconds: 3, since: null })).toBeNull();
+    expect(parseAiQueue({ state: 'SOMETHING', ahead: 0, etaSeconds: 3, since: null })).toBeNull();
+    expect(parseAiQueue({ state: 'PAUSED', ahead: 0, etaSeconds: null, since: 'yesterday' })).toBeNull();
+    expect(parseAiQueue('x')).toBeNull();
+    expect(parseAiQueue({ state: 'PAUSED', ahead: 0, etaSeconds: null, since: '2026-12-04T11:00:00.000Z' })).toMatchObject({ state: 'PAUSED' });
+  });
+  it('photo AI states carry the queue only while waiting', () => {
+    const id = '41fe5714-b31f-475d-b040-01e2a5c2e1cb';
+    expect(parseListingAiState({ mediaId: id, status: 'PENDING', draft: null, queue: { state: 'WAITING', ahead: 2, etaSeconds: 105, since: null } }, id).queue)
+      .toEqual({ state: 'WAITING', ahead: 2, etaSeconds: 105, since: null });
+    expect(parseListingAiState({ mediaId: id, status: 'PENDING', draft: null, queue: { state: 'WAITING' } }, id).queue).toBeNull();
+    expect(parseListingAiState({ mediaId: id, status: 'FAILED', draft: null, queue: { state: 'WAITING', ahead: 0, etaSeconds: 1, since: null } }, id).queue).toBeNull();
+  });
+});
+
+describe('photo cards and the marketing assistant', () => {
+  const read = (file: string) => readFileSync(new URL(`../${file}`, import.meta.url), 'utf8');
+  const composer = read('ListingBatchComposer.tsx'), marketing = read('MarketingAssistant.tsx');
+  it('the recognize button appears only where pressing it does something, and is named by what it does', () => {
+    const button = composer.slice(composer.indexOf('{!card.published && (!card.record ||'), composer.indexOf("'開始 AI 辨識'") + 20);
+    expect(button).toMatch(/card\.ai === 'FAILED' \|\| card\.ai === 'SKIPPED'/);
+    expect(button).toMatch(/!card\.aiRetryLimit/);
+    expect(button).toContain("'重新上傳照片'"); expect(button).toContain("'重新辨識'");
+    expect(button).not.toMatch(/重試/);
+    expect(composer).toMatch(/LISTING_AI_RETRY_LIMIT/);
+  });
+  it('waiting cards and marketing jobs show the queue; a failed job shows its reason', () => {
+    expect(composer).toMatch(/aiQueueText\('photo', card\.ai, card\.queue\)/);
+    expect(marketing).toMatch(/aiQueueText\('marketing', job\.status, parseAiQueue\(job\.queue\)\)/);
+    expect(marketing).toMatch(/marketingFailureText\(job\.failureCode\)/);
+    expect(marketing).not.toMatch(/重試|稍後再試/);
+  });
+});

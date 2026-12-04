@@ -2,7 +2,8 @@ import { useEffect, useRef, useState } from 'react';
 import { api, ApiFailure } from '../lib/marketplaceApi';
 import PrivatePhoto from './PrivateMarketplacePhoto';
 import { API_URL } from '../config';
-import { marketingText as mt, marketingMessage } from '../lib/marketingCopy';
+import { marketingText as mt, marketingMessage, marketingLocale } from '../lib/marketingCopy';
+import { aiQueueText, marketingFailureText } from '../../../mobile/shared/aiQueueCopy';
 import { pendingRequestKey, privatePendingStore } from '../lib/webPendingStore';
 import { abandonMarketingQueue, marketingQueueJournal, parseMarketingQueueJournal, parseMarketingJob, readMarketingQueue, sendMarketingQueue, type MarketingJob, type MarketingQueueBody, type MarketingQueueResult } from '../lib/marketingQueueWeb';
 import { abandonMarketingApproval,marketingApprovalJournal,parseMarketingApprovalJournal,readMarketingApproval,sendMarketingApproval,type MarketingApprovalBody,type MarketingApprovalResult } from '../lib/marketingApprovalWeb';
@@ -219,10 +220,12 @@ function MarketingAssistantSession({ token, userId, sourceMediaId, listingId, ge
         {!cancelConfirm?<button type="button" disabled={busy} onClick={()=>setCancelConfirm(true)}>{mt("取消未建立的原排隊")}</button>:<><p>{mt("若工作已建立，只回讀原結果；不會撤銷已建立工作或刪除照片。")}</p><button type="button" disabled={busy} onClick={()=>void recoverQueue('cancel')}>{mt("確認取消未建立工作")}</button><button type="button" disabled={busy} onClick={()=>setCancelConfirm(false)}>{mt("返回查核")}</button></>}
       </>}
     </div>}
-    {!job || job.status === 'FAILED' ? <button type="button" disabled={generationLocked} onClick={() => void start()}
-      className="mt-3 min-h-11 rounded-xl bg-orange-600 px-4 font-semibold text-white">{job ? mt("重新排隊生成四圖") : mt("生成四張行銷圖")}</button>
-      : ['PENDING', 'PROCESSING'].includes(job.status) ? <p role="status" className="mt-3 text-orange-900">
-        {job.status === 'PENDING' ? mt("已排隊，稍後自動更新") : mt("正在生成四張圖片與文案")}</p>
+    {!job || job.status === 'FAILED' ? <>
+      {job?.status === 'FAILED' && <p role="alert" className="mt-3 text-orange-900">{marketingFailureText(job.failureCode, marketingLocale())}</p>}
+      <button type="button" disabled={generationLocked} onClick={() => void start()}
+      className="mt-3 min-h-11 rounded-xl bg-orange-600 px-4 font-semibold text-white">{job ? mt("重新排隊生成四圖") : mt("生成四張行銷圖")}</button></>
+      : job.status === 'PENDING' || job.status === 'PROCESSING' ? <p role="status" className="mt-3 text-orange-900">
+        {aiQueueText('marketing', job.status, job.queue, Date.now(), marketingLocale())}</p>
         : <>
           <div className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-4">{job.generatedMedia.map(media => <button key={media.id}
             type="button" role="checkbox" aria-label={mt('選用圖 {slot} · {selected} · AI 示意',{slot:media.marketingSlot,selected:mt(selected.includes(media.id)?'已選用':'未選用')})} disabled={selectionLocked} aria-checked={selected.includes(media.id)} onClick={() => toggle(media.id)} className="rounded-xl border bg-white p-2 text-left">

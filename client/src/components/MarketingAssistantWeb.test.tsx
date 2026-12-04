@@ -56,6 +56,23 @@ describe('shared web marketing entry for drafts and published products', () => {
     expect(screen.getByRole('textbox',{name:'編輯行銷文案'})).toBeDisabled();expect(screen.getByRole('button',{name:'免費調整一次'})).toBeDisabled();
     expect(screen.queryByRole('button',{name:'確認照片與文案'})).not.toBeInTheDocument();expect(fetch.mock.calls.some(([,init])=>init?.method==='POST')).toBe(false);
   });
+  it('a failed job says why and that no use was counted, next to the button that queues it again',async()=>{
+    install(undefined,true,{...job,status:'FAILED',copy:null,generatedMedia:[],deliveredAt:null,failureCode:'GENERATOR_UNAVAILABLE'} as never);
+    render(<MarketingAssistantWeb {...props}/>);await open();
+    expect(await screen.findByText('AI 生圖服務一天內沒有恢復，這次沒有生成圖片，沒有扣次數。按下方按鈕可以重新排隊。')).toBeInTheDocument();
+    expect(screen.getByRole('button',{name:'重新排隊生成四圖'})).toBeEnabled();
+  });
+  it('a waiting job shows its place in line, or since when the image generator is paused',async()=>{
+    install(undefined,true,{...job,status:'PENDING',copy:null,generatedMedia:[],deliveredAt:null,queue:{state:'WAITING',ahead:2,etaSeconds:450,since:null}} as never);
+    const view=render(<MarketingAssistantWeb {...props}/>);await open();
+    expect(await screen.findByText('已排隊，前面還有 2 件，預計約 8 分鐘完成')).toBeInTheDocument();
+    view.unmount();
+    vi.useFakeTimers({toFake:['Date']});vi.setSystemTime(new Date('2026-12-04T11:40:00Z'));
+    install(undefined,true,{...job,status:'PENDING',copy:null,generatedMedia:[],deliveredAt:null,queue:{state:'PAUSED',ahead:0,etaSeconds:null,since:'2026-12-04T11:28:43.000Z'}} as never);
+    localStorage.setItem('user-locale','en');
+    render(<MarketingAssistantWeb {...props}/>);fireEvent.click(await screen.findByRole('button',{name:/marketing assistant/i}));
+    expect(await screen.findByText(/AI image generation paused since 19:28 \(Taipei\); no restart time yet/)).toBeInTheDocument();
+  });
   it('does not offer a usable regeneration for failed history when generation is paused',async()=>{
     const fetch=install(undefined,false,{...job,status:'FAILED',copy:null,generatedMedia:[],deliveredAt:null});
     render(<MarketingAssistantWeb {...props}/>);await open();expect(screen.getByRole('button',{name:'重新排隊生成四圖'})).toBeDisabled();

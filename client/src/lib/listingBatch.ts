@@ -1,3 +1,4 @@
+import { parseAiQueue, type AiQueue } from '../../../mobile/shared/aiQueueCopy';
 export const listingCategories = [
   ['electronics', '電子產品'], ['home', '居家生活'], ['fashion', '服飾配件'],
   ['sports', '運動戶外'], ['books', '書籍'], ['toys', '玩具'], ['other', '其他'],
@@ -60,11 +61,13 @@ export function mergeAiDraft(form: ListingDraftForm, touched: ListingTouched, dr
   };
 }
 
-export function parseAiState(value: unknown, mediaId: string): { status: AiStatus; draft: AiDraft | null } {
+export type AiState = { status: AiStatus; draft: AiDraft | null; queue?: AiQueue | null };
+export function parseAiState(value: unknown, mediaId: string): AiState {
   if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error('AI 回應格式不正確');
   const row = value as Record<string, unknown>;
   if (row.mediaId !== mediaId || !['SKIPPED', 'PENDING', 'PROCESSING', 'COMPLETED', 'FAILED'].includes(String(row.status))) throw new Error('AI 回應格式不正確');
-  if (row.status !== 'COMPLETED') return { status: row.status as AiStatus, draft: null };
+  if (row.status !== 'COMPLETED') return { status: row.status as AiStatus, draft: null,
+    queue: row.status === 'PENDING' || row.status === 'PROCESSING' ? parseAiQueue(row.queue) : null };
   const draft = row.draft as AiDraft | null;
   if (!draft || typeof draft.title !== 'string' || !draft.title.trim() || draft.title.length > 100 ||
       typeof draft.description !== 'string' || !draft.description.trim() || draft.description.length > 1500 ||

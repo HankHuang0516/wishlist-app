@@ -107,6 +107,9 @@ jobs:
     - name: Test anonymous worker receipts without account access
       run: node --test ../tools/minimax-vision-bridge/work-receipts.test.mjs
 
+    - name: Test marketing worker pauses on MiniMax credit shortage without failing jobs
+      run: node --test ../tools/minimax-vision-bridge/marketing-outcome.test.mjs
+
     - name: Test authorized private feed bridge without partner access
       run: node --test ../tools/authorized-feed-bridge/poller.test.mjs
 

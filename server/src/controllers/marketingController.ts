@@ -174,7 +174,7 @@ async function withMarketingQueue<T extends {status:string;failureCode:string|nu
     if(job.status!=='PENDING'&&job.status!=='PROCESSING')return job;
     try{
         const ahead=job.status==='PENDING'?await prisma.marketingJob.count({where:{status:'PENDING',attempts:{lt:3},createdAt:{lt:job.createdAt}}}):0;
-        return {...job,queue:aiQueueStatus('marketing',{status:job.status,ahead,startedAt:job.updatedAt,paused:job.failureCode==='GENERATOR_PAUSED'})};
+        return {...job,queue:aiQueueStatus('marketing',{status:job.status,ahead,startedAt:job.updatedAt,pausedAt:job.failureCode==='GENERATOR_PAUSED'?job.updatedAt:null})};
     }catch{return job;}
 }
 export async function getMarketingJob(req:AuthRequest,res:Response){

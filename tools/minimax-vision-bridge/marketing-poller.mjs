@@ -8,6 +8,7 @@ import { join } from 'node:path';
 import { createHash } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { workReceipts, workerHeartbeat } from './work-receipts.mjs';
+import { CREDIT_PAUSE_MS, creditShortage, settleUnfinishedJob } from './marketing-outcome.mjs';
 import { composeFramedMarketingImage, composeMarketingImage, cutoutMayOmitPhotoDetails } from './marketing-compose.mjs';
 
 const exec = promisify(execFile);
@@ -24,11 +25,7 @@ const qaLoopback = process.env.NODE_ENV === 'test' && /^http:\/\/127\.0\.0\.1:\d
 if (!token || token.length < 32 || !(/^https:\/\/[a-z0-9.-]+\/api$/i.test(apiBase) || qaLoopback))
   throw new Error('WORKER_CONFIG_INVALID');
 const auth = { Authorization: `Bearer ${token}` };
-// MiniMax refuses image generation up front when purchased credits are short
-// (nothing is charged). The job goes back to the queue and the worker waits.
-const CREDIT_PAUSE_MS = 5 * 60_000;
-const creditShortage = items => Array.isArray(items) && items.some(item =>
-  /credit/i.test(String(item?.error_msg ?? '')) && /(at least|top up|insufficient|not enough)/i.test(String(item?.error_msg ?? '')));
+
 const scenes = [
   'warm natural wood tabletop and cream wall, bright clean catalog lighting',
   'calm sage-green studio wall and pale oak tabletop, soft daylight from the left',
@@ -170,14 +167,9 @@ async function cycle() {
     const reason = error instanceof Error && /^[A-Z][A-Z0-9_]{2,64}$/.test(error.message)
       ? error.message : 'WORKER_UNKNOWN';
     const post = path => call(`/${job.id}/${path}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' }, job.leaseId).catch(() => null);
-    // A server without the defer route answers 404; the job then fails as before.
-    const deferred = reason === 'GENERATOR_CREDITS_LOW' ? await post('defer') : null;
-    paused = deferred?.status === 204;
-    const failure = paused ? deferred : await post('fail');
-    process.stderr.write(`Marketing job ${job.id}: ${reason}; ${paused ? 'deferred' : 'fail callback'} ${failure?.status ?? 'unavailable'}\n`);
-    if (reason === 'GENERATOR_CREDITS_LOW') await heartbeat.paused(reason, Date.now() + CREDIT_PAUSE_MS);
-    // "image http" makes the monitor name a photo download failure media_download_failed.
-    else await heartbeat.failed(reason === 'IMAGE_FETCH_FAILED' ? `image http ${reason}` : reason);
+    const settled = await settleUnfinishedJob(reason, { post, heartbeat });
+    paused = settled.wait;
+    process.stderr.write(`Marketing job ${job.id}: ${reason}; ${settled.requeued ? 'deferred' : 'fail callback'} ${settled.status ?? 'unavailable'}\n`);
   } finally {
     await rm(dir, { recursive: true, force: true });
   }

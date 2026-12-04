@@ -1,4 +1,5 @@
 import { CATEGORIES, uuid, type ListingForm } from './listingForm';
+import { parseAiQueue, type AiQueue } from './aiQueueCopy';
 
 export class ListingAiDraftError extends Error {}
 export type ListingAiDraft = {
@@ -6,7 +7,8 @@ export type ListingAiDraft = {
   estimatedPriceLowTwd: number | null; estimatedPriceHighTwd: number | null; priceBasis: string | null;
   evidence: string[]; uncertainties: string[]; confidence: number; source: 'MINIMAX_CODE_VISION';
 };
-export type ListingAiState = { mediaId: string; status: 'SKIPPED' | 'PENDING' | 'PROCESSING' | 'COMPLETED' | 'FAILED'; draft: ListingAiDraft | null };
+export type ListingAiState = { mediaId: string; status: 'SKIPPED' | 'PENDING' | 'PROCESSING' | 'COMPLETED' | 'FAILED'; draft: ListingAiDraft | null;
+  queue?: AiQueue | null };
 const object = (value: unknown): Record<string, unknown> => {
   if (!value || typeof value !== 'object' || Array.isArray(value)) throw new ListingAiDraftError('AI 草稿回應不正確');
   return value as Record<string, unknown>;
@@ -18,7 +20,8 @@ export function parseListingAiState(value: unknown, mediaId: string): ListingAiS
   if (!uuid(mediaId) || row.mediaId !== mediaId || !['SKIPPED', 'PENDING', 'PROCESSING', 'COMPLETED', 'FAILED'].includes(row.status as string)) throw new ListingAiDraftError('AI 草稿回應不正確');
   if (row.status !== 'COMPLETED') {
     if (row.draft !== null) throw new ListingAiDraftError('AI 草稿狀態不正確');
-    return { mediaId, status: row.status as ListingAiState['status'], draft: null };
+    const waiting = row.status === 'PENDING' || row.status === 'PROCESSING';
+    return { mediaId, status: row.status as ListingAiState['status'], draft: null, queue: waiting ? parseAiQueue(row.queue) : null };
   }
   const draft = object(row.draft);
   const low = draft.estimatedPriceLowTwd, high = draft.estimatedPriceHighTwd;
@@ -56,7 +59,7 @@ export function mergeListingAiSuggestions(form: ListingForm, draft: ListingAiDra
 // Any new AI response can change what the seller is reviewing. A previous
 // confirmation must not authorize publication after a retry or failed retry.
 export function reviewStateAfterAi(card: { form: ListingForm; touched: ListingAiTouched }, state: ListingAiState) {
-  return { ai: state.status, draft: state.draft,
+  return { ai: state.status, draft: state.draft, queue: state.queue ?? null,
     form: state.draft ? mergeListingAiSuggestions(card.form, state.draft, card.touched) : card.form,
     confirmed: false };
 }

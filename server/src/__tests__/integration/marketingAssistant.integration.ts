@@ -7,6 +7,7 @@ import marketingRoutes from '../../routes/marketingRoutes';
 import marketingWorkerRoutes from '../../routes/marketingWorkerRoutes';
 import listingRoutes from '../../routes/listingRoutes';
 import { getApiUrl } from '../../config/constants';
+import { resetAiQueueSignals } from '../../lib/aiQueueStatus';
 
 require('../../../../scripts/assert-test-database.cjs').assertTestDatabase(process.env.TEST_DATABASE_URL);
 if (process.env.DATABASE_URL !== process.env.TEST_DATABASE_URL) throw new Error('Isolated test DB required');
@@ -53,6 +54,7 @@ beforeAll(async () => {
     [owner, outsider] = users.map(user => user.id);
 });
 beforeEach(async () => {
+    resetAiQueueSignals();
     await prisma.marketingJob.deleteMany({ where: { ownerUserId: owner } });
     await prisma.listingMedia.deleteMany({ where: { ownerUserId: owner } });
     await prisma.listing.deleteMany({ where: { ownerUserId: owner } });
@@ -67,6 +69,43 @@ afterAll(async () => {
 });
 
 describe('marketing four-image workflow / isolated PostgreSQL', () => {
+    it('a generator without credits puts the job back in the queue; sellers see the pause; a day later it fails without a used try', async () => {
+        const { listingId, mediaId } = await listingPhoto();
+        const created = await post('/jobs', { clientRequestId: randomUUID(), listingId, sourceMediaId: mediaId });
+        const read = () => isolatedHttp.get(`/api/marketing/jobs/${created.body.id}`).set('Authorization', `Bearer ${token(owner)}`);
+        expect((await read()).body.queue).toMatchObject({ state: 'WAITING', ahead: 0, since: null });
+        const claimed = await isolatedHttp.get('/api/internal/marketing/next').set('Authorization', `Bearer ${worker}`);
+        expect(claimed.status).toBe(200);
+        expect((await read()).body.queue).toMatchObject({ state: 'WORKING', ahead: 0 });
+        const defer = (lease: string, body: object = {}) => isolatedHttp.post(`/api/internal/marketing/${created.body.id}/defer`)
+            .set('Authorization', `Bearer ${worker}`).set('x-marketing-lease', lease).send(body);
+        expect((await defer(randomUUID())).status).toBe(409);
+        expect((await defer(claimed.body.leaseId, { reason: 'x' })).status).toBe(400);
+        expect((await defer(claimed.body.leaseId)).status).toBe(204);
+        expect(await prisma.marketingJob.findUnique({ where: { id: created.body.id }, select: { status: true, attempts: true, failureCode: true, workerLeaseId: true } }))
+            .toEqual({ status: 'PENDING', attempts: 0, failureCode: 'GENERATOR_PAUSED', workerLeaseId: null });
+        const paused = (await read()).body;
+        expect(paused.status).toBe('PENDING');
+        expect(paused.queue).toMatchObject({ state: 'PAUSED', ahead: 0, etaSeconds: null });
+        expect(Number.isFinite(Date.parse(paused.queue.since))).toBe(true);
+        // The old lease cannot fail the job any more.
+        expect((await isolatedHttp.post(`/api/internal/marketing/${created.body.id}/fail`).set('Authorization', `Bearer ${worker}`)
+            .set('x-marketing-lease', claimed.body.leaseId).send({})).status).toBe(409);
+        await prisma.marketingJob.update({ where: { id: created.body.id }, data: { createdAt: new Date(Date.now() - 25 * 3_600_000) } });
+        expect((await isolatedHttp.get('/api/internal/marketing/next').set('Authorization', `Bearer ${worker}`)).status).toBe(204);
+        expect(await prisma.marketingJob.findUnique({ where: { id: created.body.id }, select: { status: true, failureCode: true } }))
+            .toEqual({ status: 'FAILED', failureCode: 'GENERATOR_UNAVAILABLE' });
+        expect((await read()).body).toMatchObject({ status: 'FAILED', failureCode: 'GENERATOR_UNAVAILABLE' });
+        expect((await read()).body.queue).toBeUndefined();
+    });
+    it('a waiting job counts the older waiting jobs ahead of it', async () => {
+        const first = await listingPhoto(), second = await listingPhoto();
+        const a = await post('/jobs', { clientRequestId: randomUUID(), listingId: first.listingId, sourceMediaId: first.mediaId });
+        const b = await post('/jobs', { clientRequestId: randomUUID(), listingId: second.listingId, sourceMediaId: second.mediaId });
+        await prisma.marketingJob.update({ where: { id: a.body.id }, data: { createdAt: new Date(Date.now() - 60_000) } });
+        const view = await isolatedHttp.get(`/api/marketing/jobs/${b.body.id}`).set('Authorization', `Bearer ${token(owner)}`);
+        expect(view.body.queue).toMatchObject({ state: 'WAITING', ahead: 1 });
+    });
     it('requires ownership and worker capability, queues idempotently, never publishes before approval', async () => {
         const { listingId, mediaId } = await listingPhoto();
         const body = { clientRequestId: randomUUID(), listingId, sourceMediaId: mediaId };

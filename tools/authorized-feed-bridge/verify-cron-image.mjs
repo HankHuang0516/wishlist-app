@@ -18,7 +18,9 @@ try {
     '-c', 'id -u; find /app -type f | sort']);
   assert.equal(inventory.status, 0, 'Cron image inventory check failed');
   assert.deepEqual(inventory.stdout.trim().split('\n'), [
-    '1000', '/app/tools/authorized-feed-bridge/poller.mjs', '/app/tools/minimax-vision-bridge/server.mjs',
+    // server.mjs imports ai-quota.mjs (dependency-free, Node built-ins only), so both are copied.
+    '1000', '/app/tools/authorized-feed-bridge/poller.mjs', '/app/tools/minimax-vision-bridge/ai-quota.mjs',
+    '/app/tools/minimax-vision-bridge/server.mjs',
   ]);
 
   const disabled = docker(['run', '--rm', '--network', 'none',

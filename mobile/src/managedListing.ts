@@ -6,8 +6,11 @@ export type ManagedStatus = 'DRAFT' | 'PENDING_CONFIRMATION' | 'ACTIVE' | 'RESER
 export type ManagedListing = {
   id: string; ownerUserId: number; version: number; title: string; description: string | null;
   status: ManagedStatus; condition: 'NEW' | 'USED'; category: string | null; price: number | null;
-  createdAt: string; publishedAt: string | null; expiresAt: string | null; location: { county: string; district: string } | null;
+  createdAt: string; publishedAt: string | null; expiresAt: string | null;
+  location: { county: string; district: string; latitude: number | null; longitude: number | null } | null;
   mapVisibleUntil?: string | null;
+  /** The seller chose "show until this listing ends" (the server's own record, not a guess from dates). */
+  mapUntilListingEnd: boolean;
   media: { id: string; thumbnailUrl: string; capturePurpose: string }[];
 };
 export type ManagementTab = '在售' | '已保留' | '已售出' | '已失效' | '草稿' | '已移除';
@@ -49,8 +52,10 @@ export function parseManagedListing(value: unknown, userId: number, apiUrl: stri
     description: row.description as string | null, status: row.status as ManagedStatus,
     condition: row.condition as ManagedListing['condition'], category: row.category as string | null, price,
     createdAt: row.createdAt as string, publishedAt: row.publishedAt as string | null, expiresAt: row.expiresAt as string | null,
-    mapVisibleUntil: row.mapVisibleUntil as string | null | undefined ?? null,
-    location: location ? { county: location.county as string, district: location.district as string } : null, media };
+    mapVisibleUntil: row.mapVisibleUntil as string | null | undefined ?? null, mapUntilListingEnd: row.mapUntilListingEnd === true,
+    location: location ? { county: location.county as string, district: location.district as string,
+      latitude: typeof location.publicLatitude === 'number' && Number.isFinite(location.publicLatitude) ? location.publicLatitude : null,
+      longitude: typeof location.publicLongitude === 'number' && Number.isFinite(location.publicLongitude) ? location.publicLongitude : null } : null, media };
 }
 
 export function parseManagedListingPage(value: unknown, userId: number, apiUrl: string, local = false) {
@@ -88,4 +93,18 @@ export function listingEditBody(item: ManagedListing, title: string, description
     throw new ManagedListingError('請確認名稱、3000 字內說明及有效售價；在售商品不可清空說明或價格。');
   return { expectedVersion: item.version, title: name, ...(details ? { description: details } : {}),
     ...(amount ? { price: Number(amount) } : {}) };
+}
+
+type MapState = Pick<ManagedListing, 'mapVisibleUntil' | 'mapUntilListingEnd' | 'expiresAt' | 'status'>;
+/** On the map right now: only a listing that is still for sale can be. */
+export function mapShown(item: MapState, now = Date.now()) {
+  return ['ACTIVE', 'RESERVED'].includes(item.status) && !!item.expiresAt && Date.parse(item.expiresAt) > now &&
+    !!item.mapVisibleUntil && Date.parse(item.mapVisibleUntil) > now;
+}
+export function mapShownUntilEnd(item: MapState, now = Date.now()) { return mapShown(item, now) && item.mapUntilListingEnd; }
+export function mapStatusText(item: MapState, now = Date.now()) {
+  if (!mapShown(item, now)) return '目前不在地圖顯示';
+  const until = new Date(item.mapVisibleUntil!);
+  return mapShownUntilEnd(item, now) ? `地圖顯示到刊登結束（${until.getMonth() + 1}/${until.getDate()}）`
+    : `地圖顯示至 ${until.toLocaleTimeString('zh-TW', { hour: '2-digit', minute: '2-digit' })}`;
 }

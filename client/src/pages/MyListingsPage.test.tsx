@@ -7,6 +7,10 @@ import { marketplaceOrigin } from '../lib/managedListingWeb';
 import { webcrypto } from 'node:crypto';
 import { StrictMode } from 'react';
 import { privatePendingStore, sha256 } from '../lib/webPendingStore';
+vi.mock('maplibre-gl/dist/maplibre-gl-worker.mjs?worker&url', () => ({ default: '/synthetic-map-worker.js' }));
+vi.mock('maplibre-gl', () => ({ setWorkerUrl: vi.fn(),
+  Map: class { on = vi.fn(); easeTo = vi.fn(); remove = vi.fn(); getSource = vi.fn(); },
+  Marker: class { setLngLat() { return this; } addTo() { return this; } on() { return this; } setDraggable() { return this; } remove() {} getLngLat() { return { lng: 121.53, lat: 25.05 }; } } }));
 const journals = vi.hoisted(() => new Map<string,string>());
 vi.mock('../lib/webPendingStore',async original=>({...await original<object>(),privatePendingStore:{
   get:vi.fn(async(key:string)=>journals.get(key)??null),
@@ -198,7 +202,7 @@ describe('native-equivalent owner management', () => {
     expect(date).toHaveValue('2101-01-15');
     fireEvent.click(screen.getByRole('button', { name: '確認延長' }));
     const dialog=screen.getByRole('dialog',{name:'確認延長'});
-    expect(within(dialog).getByText('確認延長至 2101-01-15？延長刊登不會自動更新地圖顯示。')).toBeInTheDocument();
+    expect(within(dialog).getByText('確認延長至 2101-01-15？')).toBeInTheDocument();
     expect(fetch.mock.calls.filter(([, init]) => init?.method === 'POST')).toHaveLength(0);
     fireEvent.click(within(dialog).getByRole('button',{name:'確認這次延長'}));
     await screen.findByText('原商品操作已確認完成；不會再次套用。');
@@ -243,7 +247,7 @@ describe('native-equivalent owner management', () => {
     fireEvent.change(screen.getByLabelText('New expiry date (Taiwan time)'),{target:{value:'2100-12-15'}});
     fireEvent.click(screen.getByRole('button',{name:'Confirm extension',exact:true}));
     const dialog=screen.getByRole('dialog',{name:'Confirm extension',exact:true});
-    expect(within(dialog).getByText('Extend expiry to 2100-12-15? Extending a listing does not renew map display.')).toBeInTheDocument();
+    expect(within(dialog).getByText('Extend expiry to 2100-12-15?')).toBeInTheDocument();
     const confirm=within(dialog).getByRole('button',{name:'Confirm this extension',exact:true});
     fireEvent.click(confirm);fireEvent.click(confirm);
     await waitFor(()=>expect(fetcher.mock.calls.filter(([,init])=>init?.method==='POST')).toHaveLength(1));
@@ -547,7 +551,7 @@ describe('complete owner paging and English recovery', () => {
     fireEvent.click(screen.getByRole('button',{name:'Open calendar for New expiry date (Taiwan time)'}));expect(screen.getByRole('heading',{name:'October 2100'})).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button',{name:'Select 2100-10-31'}));fireEvent.click(screen.getByRole('button',{name:'Confirm extension'}));
     const dialog=screen.getByRole('dialog',{name:'Confirm extension'});
-    expect(within(dialog).getByText('Extend expiry to 2100-10-31? Extending a listing does not renew map display.')).toBeInTheDocument();
+    expect(within(dialog).getByText('Extend expiry to 2100-10-31?')).toBeInTheDocument();
     expect(fetch.mock.calls.filter(([,init])=>init?.method==='POST')).toHaveLength(0);
     fireEvent.click(within(dialog).getByRole('button',{name:'Confirm this extension'}));
     await screen.findByText('Version: 2');expect(window.confirm).not.toHaveBeenCalled();
@@ -562,34 +566,85 @@ describe('complete owner paging and English recovery', () => {
   });
 });
 
-it('checks in only after explicit permission, stops manually, and never renews on reload',async()=>{
- let current={...row,mapVisibleUntil:null as string|null};const receipts=new Map<string,unknown>();
+it('shows on the map until the listing ends only after explicit permission, stops manually, and never renews on reload',async()=>{
+ let current={...row,mapVisibleUntil:null as string|null,mapUntilListingEnd:false};const receipts=new Map<string,unknown>();
  const fetcher=vi.fn(async(url:string,init?:RequestInit)=>{
-  if(init?.method==='POST') {const body=JSON.parse(String(init.body));expect(body.expectedVersion).toBe(current.version);expect(body.kind).toBe('MAP');expect(body.changes.consentToMap).toBe(body.changes.display);current={...current,version:current.version+1,mapVisibleUntil:body.changes.display?new Date(Date.now()+3600000).toISOString():null};const p=await (await proof(url,init)).json();p.receipt.createdAt=new Date().toISOString();p.receipt.mapVisibleUntil=current.mapVisibleUntil;receipts.set(url,p);return ok(p);}
+  if(init?.method==='POST') {const body=JSON.parse(String(init.body));expect(body.expectedVersion).toBe(current.version);expect(body.kind).toBe('MAP');expect(body.changes.consentToMap).toBe(body.changes.display);expect(body.changes.untilListingEnd).toBe(body.changes.display?true:undefined);current={...current,version:current.version+1,mapVisibleUntil:body.changes.display?new Date(current.expiresAt).toISOString():null,mapUntilListingEnd:body.changes.untilListingEnd===true};const p=await (await proof(url,init)).json();p.receipt.createdAt=new Date().toISOString();p.receipt.mapVisibleUntil=current.mapVisibleUntil;receipts.set(url,p);return ok(p);}
   if(url.includes('/management-operations/'))return ok(receipts.get(url));
   if(url.endsWith('/listings/'+id))return ok(current);
   return ok({items:[current],nextCursor:null});
  });vi.stubGlobal('fetch',fetcher);render(view());await ready();
  expect(fetcher.mock.calls.every(([,init])=>!init?.method||init.method==='GET')).toBe(true);
- fireEvent.click(screen.getByRole('button',{name:'手動顯示地圖一小時'}));const dialog=screen.getByRole('dialog',{name:'確認商品地圖顯示'});expect(dialog).toHaveTextContent('不顯示使用者即時位置');fireEvent.click(within(dialog).getByRole('button',{name:'取消'}));
+ expect(screen.getByText('目前不在地圖顯示')).toBeInTheDocument();expect(screen.queryByRole('button',{name:'停止地圖顯示'})).toBeNull();
+ fireEvent.click(screen.getByRole('button',{name:'在地圖顯示'}));const dialog=screen.getByRole('dialog',{name:'確認商品地圖顯示'});expect(dialog).toHaveTextContent('不是你的即時定位');expect(dialog).toHaveTextContent('會顯示到這次刊登結束（賣出、下架或到期），延長刊登會一起延長，隨時可以停止。');expect(dialog).not.toHaveTextContent('停止後');fireEvent.click(within(dialog).getByRole('button',{name:'取消'}));
  expect(fetcher.mock.calls.filter(([,init])=>init?.method==='POST')).toHaveLength(0);
- fireEvent.click(screen.getByRole('button',{name:'手動顯示地圖一小時'}));fireEvent.click(screen.getByRole('button',{name:'確認這次顯示一小時'}));await screen.findByText('原商品操作已確認完成；不會再次套用。');await screen.findByText('版本：2');
+ fireEvent.click(screen.getByRole('button',{name:'在地圖顯示'}));fireEvent.click(screen.getByRole('button',{name:'確認在地圖顯示'}));await screen.findByText('原商品操作已確認完成；不會再次套用。');await screen.findByText('版本：2');
  const deadline=current.mapVisibleUntil;fireEvent.click(screen.getByRole('button',{name:'已讀結果，清理本機紀錄'}));await ready();fireEvent.click(screen.getByRole('button',{name:'重新載入',exact:true}));await ready();expect(current.mapVisibleUntil).toBe(deadline);expect(fetcher.mock.calls.filter(([,init])=>init?.method==='POST')).toHaveLength(1);
+ expect(screen.getByText('地圖顯示到刊登結束（10/30）')).toBeInTheDocument();expect(screen.queryByRole('button',{name:'在地圖顯示'})).toBeNull();
  fireEvent.click(screen.getByRole('button',{name:'停止地圖顯示',exact:true}));fireEvent.click(screen.getByRole('button',{name:'確認停止地圖顯示'}));await screen.findByText('原操作已停止地圖顯示。');expect(current.mapVisibleUntil).toBeNull();expect(fetcher.mock.calls.filter(([,init])=>init?.method==='POST')).toHaveLength(2);
  expect(fetcher.mock.calls.filter(([,init])=>init?.method==='PUT')).toHaveLength(0);
 });
 it('retains an unconfirmed map action and reloads only by GET without replay',async()=>{
  let current={...row,mapVisibleUntil:null as string|null};let receipt:unknown;
  const fetcher=vi.fn(async(url:string,init?:RequestInit)=>{
-  if(init?.method==='POST'){current={...current,version:2,mapVisibleUntil:new Date(Date.now()+3600000).toISOString()};const p=await (await proof(url,init)).json();p.receipt.createdAt=new Date().toISOString();p.receipt.mapVisibleUntil=current.mapVisibleUntil;receipt=p;throw Error('ACK lost');}
+  if(init?.method==='POST'){current={...current,version:2,mapVisibleUntil:new Date(current.expiresAt).toISOString(),mapUntilListingEnd:true} as typeof current;const p=await (await proof(url,init)).json();p.receipt.createdAt=new Date().toISOString();p.receipt.mapVisibleUntil=current.mapVisibleUntil;receipt=p;throw Error('ACK lost');}
   if(url.includes('/management-operations/'))return ok(receipt);
   if(url.endsWith('/listings/'+id))return ok(current);
   return ok({items:[current],nextCursor:null});
- });vi.stubGlobal('fetch',fetcher);const first=render(view());await ready();fireEvent.click(screen.getByRole('button',{name:'手動顯示地圖一小時'}));fireEvent.click(screen.getByRole('button',{name:'確認這次顯示一小時'}));await screen.findByText('有原商品操作待查核；重開只讀取回執，不會自動重送。');
+ });vi.stubGlobal('fetch',fetcher);const first=render(view());await ready();fireEvent.click(screen.getByRole('button',{name:'在地圖顯示'}));fireEvent.click(screen.getByRole('button',{name:'確認在地圖顯示'}));await screen.findByText('有原商品操作待查核；重開只讀取回執，不會自動重送。');
  const originalDeadline=current.mapVisibleUntil;current={...current,version:3,mapVisibleUntil:null};first.unmount();render(view());await screen.findByText('版本：3 · 原操作完成後又有更新');await screen.findByText(/原操作顯示期限：/);expect(JSON.stringify(receipt)).toContain(originalDeadline);expect(screen.getByRole('region',{name:'原商品操作與最新資料比較'})).toHaveTextContent('目前不在地圖顯示');expect(fetcher.mock.calls.filter(([,init])=>init?.method==='POST')).toHaveLength(1);
 });
 it('uses English keyboard-accessible map confirmation without submitting on Escape',async()=>{
- localStorage.setItem('user-locale','en');const fetcher=vi.fn(async()=>ok({items:[{...row,mapVisibleUntil:null}],nextCursor:null}));vi.stubGlobal('fetch',fetcher);render(view());await openActions();await waitFor(()=>expect(screen.getByRole('button',{name:'Check in on the map for one hour'})).toBeEnabled());fireEvent.click(screen.getByRole('button',{name:'Check in on the map for one hour'}));const dialog=screen.getByRole('dialog',{name:'Confirm product map display'});expect(dialog).toHaveFocus();expect(dialog).toHaveTextContent('never renews automatically');fireEvent.keyDown(dialog,{key:'Escape'});expect(screen.queryByRole('dialog')).not.toBeInTheDocument();expect(fetcher.mock.calls.every(([,init])=>!init?.method||init.method==='GET')).toBe(true);
+ localStorage.setItem('user-locale','en');const fetcher=vi.fn(async()=>ok({items:[{...row,mapVisibleUntil:null}],nextCursor:null}));vi.stubGlobal('fetch',fetcher);render(view());await openActions();await waitFor(()=>expect(screen.getByRole('button',{name:'Show on map'})).toBeEnabled());fireEvent.click(screen.getByRole('button',{name:'Show on map'}));const dialog=screen.getByRole('dialog',{name:'Confirm product map display'});expect(dialog).toHaveFocus();expect(dialog).toHaveTextContent('not your live location');expect(dialog).toHaveTextContent('until this listing ends');fireEvent.keyDown(dialog,{key:'Escape'});expect(screen.queryByRole('dialog')).not.toBeInTheDocument();expect(fetcher.mock.calls.every(([,init])=>!init?.method||init.method==='GET')).toBe(true);
+});
+
+it.each([false,true])('edits the listing location and sends mapDisplay:%s only for an explicit tick on the final place',async show=>{
+ const end=new Date(row.expiresAt).toISOString();
+ let current={...row,mapVisibleUntil:end as string|null,mapUntilListingEnd:true,location:{county:'臺北市',district:'中山區',publicLatitude:25.05,publicLongitude:121.53,precisionMeters:2200}};let posted:any;
+ const fetcher=vi.fn(async(url:string,init?:RequestInit)=>{
+  if(url.endsWith('/places/search'))return ok({results:[{label:'大安森林公園，大安區，臺北市',county:'臺北市',district:'大安區',latitude:25.0296,longitude:121.5358}]});
+  if(init?.method==='POST'){posted=JSON.parse(String(init.body));const c=posted.changes;current={...current,version:2,location:{county:c.location.county,district:c.location.district,publicLatitude:c.location.latitude,publicLongitude:c.location.longitude,precisionMeters:2200},mapVisibleUntil:c.mapDisplay?end:null,mapUntilListingEnd:c.mapDisplay};return proof(url,init);}
+  return url.endsWith(`/listings/${id}`)?ok(current):ok({items:[current],nextCursor:null});
+ });vi.stubGlobal('fetch',fetcher);render(view());await ready();
+ expect(screen.getByText('地圖顯示到刊登結束（10/30）')).toBeInTheDocument();
+ await openEditor();
+ expect(screen.getByRole('region',{name:'商品地點'})).toBeInTheDocument();
+ expect(screen.getByLabelText('縣市')).toHaveValue('臺北市');expect(screen.getByLabelText('行政區')).toHaveValue('中山區');expect(screen.getByText('商品位置：臺北市中山區附近')).toBeInTheDocument();
+ expect(screen.queryByLabelText(/在地圖顯示新的大約位置/)).toBeNull();
+ const pick=async()=>{fireEvent.change(screen.getByLabelText('輸入路名或地標（不用填門牌）'),{target:{value:'大安森林公園'}});fireEvent.click(screen.getByRole('button',{name:'搜尋'}));fireEvent.click(await screen.findByRole('button',{name:/大安森林公園，大安區/}));};
+ await pick();
+ // Never copied from the current display: the listing is on the map, yet the box starts unticked.
+ const keep=screen.getByLabelText('在地圖顯示新的大約位置（到這次刊登結束）');expect(keep).not.toBeChecked();
+ if(show){fireEvent.click(keep);expect(keep).toBeChecked();await pick();expect(screen.getByLabelText('在地圖顯示新的大約位置（到這次刊登結束）')).not.toBeChecked();fireEvent.click(screen.getByLabelText('在地圖顯示新的大約位置（到這次刊登結束）'));}
+ fireEvent.click(screen.getByRole('button',{name:'儲存修改'}));
+ await screen.findByText('原商品操作已確認完成；不會再次套用。');
+ expect(JSON.stringify(posted.changes)).toBe(JSON.stringify({title:row.title,description:row.description,price:250,location:{county:'臺北市',district:'大安區',latitude:25.03,longitude:121.53},mapDisplay:show}));
+ const region=screen.getByRole('region',{name:'原商品操作與最新資料比較'});
+ expect(region).toHaveTextContent(show?'商品地點：臺北市大安區 · 在地圖顯示新的大約位置':'商品地點：臺北市大安區 · 不在地圖顯示');expect(region).toHaveTextContent(show?'地圖顯示到刊登結束（10/30）':'目前不在地圖顯示');
+ expect(screen.queryByText(/無法安全核對/)).toBeNull();
+});
+it('uses the server flag for display until the listing ends, not a date match, and says an extension carries it',async()=>{
+ const end=new Date(row.expiresAt).toISOString(),third='44444444-4444-4444-8444-444444444444';
+ vi.stubGlobal('fetch',vi.fn(async()=>ok({items:[{...row,mapVisibleUntil:end,mapUntilListingEnd:true},{...row,id:second,title:'舊版一小時顯示',mapVisibleUntil:'2100-10-01T05:30:00.000Z',mapUntilListingEnd:false},
+   {...row,id:third,title:'快到期的舊版顯示',mapVisibleUntil:end,mapUntilListingEnd:false}],nextCursor:null})));
+ render(view());await screen.findAllByRole('article');
+ for(const menu of document.querySelectorAll<HTMLDetailsElement>('details[data-listing-actions]'))fireEvent.click(menu.querySelector('summary')!);
+ expect(screen.getAllByText('地圖顯示到刊登結束（10/30）')).toHaveLength(1);expect(screen.getByText('地圖顯示至 13:30')).toBeInTheDocument();expect(screen.getByText('地圖顯示至 23:59')).toBeInTheDocument();
+ // A legacy short display can be switched to until-the-end or stopped; the until-the-end one can only be stopped.
+ expect(screen.getAllByRole('button',{name:'在地圖顯示'})).toHaveLength(2);expect(screen.getAllByRole('button',{name:'停止地圖顯示'})).toHaveLength(3);
+ await waitFor(()=>expect(screen.getAllByRole('button',{name:'延長期限',exact:true})[0]).toBeEnabled());
+ fireEvent.click(screen.getAllByRole('button',{name:'延長期限',exact:true})[0]);fireEvent.click(screen.getByRole('button',{name:'確認延長'}));
+ expect(screen.getByRole('dialog',{name:'確認延長'})).toHaveTextContent('地圖顯示會一起延長到新的日期。');
+});
+it('sends only text changes when the place is unchanged',async()=>{
+ const current={...row,location:{county:'臺北市',district:'中山區',publicLatitude:25.05,publicLongitude:121.53,precisionMeters:2200}};let posted:any;
+ const fetcher=vi.fn(async(url:string,init?:RequestInit)=>{
+  if(init?.method==='POST'){posted=JSON.parse(String(init.body));return proof(url,init);}
+  return url.endsWith(`/listings/${id}`)?ok({...current,version:2,title:'新的名稱'}):ok({items:[current],nextCursor:null});
+ });vi.stubGlobal('fetch',fetcher);render(view());await ready();await openEditor();
+ fireEvent.change(screen.getByLabelText('商品名稱'),{target:{value:'新的名稱'}});fireEvent.click(screen.getByRole('button',{name:'儲存修改'}));
+ await screen.findByText('原商品操作已確認完成；不會再次套用。');
+ expect(posted.changes).toEqual({title:'新的名稱',description:row.description,price:250});
 });
 
 describe('conflicting edit draft handoff', () => {

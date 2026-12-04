@@ -291,6 +291,8 @@ model Listing {
   expiryMode      ListingExpiryMode       @default(DEFAULT_30_DAYS)
   lastVerifiedAt  DateTime?
   mapVisibleUntil DateTime?
+  // true: the seller chose "show until this listing ends"; extensions keep it.
+  mapUntilListingEnd Boolean @default(false)
   version         Int                     @default(1)
   createdAt       DateTime                @default(now())
   updatedAt       DateTime                @updatedAt

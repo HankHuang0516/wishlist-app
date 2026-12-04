@@ -43,6 +43,9 @@ describe('native listing form contracts', () => {
     expect(firstListingPublishIssue({ ...full, meetup: false, shipping: false }, [id], now)?.field).toBe('delivery');
     expect(firstListingPublishIssue({ ...full, consent: false }, [id], now)).toBeNull();
     expect(buildListingBody({ ...full, consent: false }, id, [id], true, now)).toMatchObject({ publish: true, mapCheckIn: false, consentToMap: false });
+    expect(buildListingBody({ ...full, consent: false }, id, [id], true, now)).not.toHaveProperty('mapUntilListingEnd');
+    expect(buildListingBody(full, id, [id], true, now)).toMatchObject({ consentToMap: true, mapCheckIn: true, mapUntilListingEnd: true });
+    expect(buildListingBody(full, id, [id], false, now)).not.toHaveProperty('mapUntilListingEnd');
     expect(firstListingPublishIssue({ ...full, expiryDate: '2020-01-01' }, [id], now)?.field).toBe('expiryDate');
   });
 });

@@ -22,7 +22,7 @@ export function TermsAgreement({ apiUrl, onAccept, onDecline }: { apiUrl: string
     <View style={s.card}><Text style={s.heading}>限年滿 18 歲使用</Text><Text style={s.body}>Wishlist.ai 提供願望、實體商品刊登、站內聊天與面交協調。請提供正確帳號資料並保護密碼；不要公開他人的私人資訊。</Text>
       <Text style={s.heading}>不容許不當內容與濫用</Text><Text style={s.body}>禁止非法、色情、仇恨、威脅、騷擾、詐騙、侵害隱私或智慧財產權的商品、照片及訊息。違規內容可被移除，濫用者的使用權可被限制或終止。</Text>
       <Text style={s.heading}>檢舉與封鎖</Text><Text style={s.body}>商品詳情可「檢舉商品」；聊天室可「檢舉」不當訊息或對方，也可「封鎖」停止新訊息。檢舉交由人工查閱，收件不等於已移除內容。</Text>
-      <Text style={s.heading}>地圖位置由你決定</Text><Text style={s.body}>地圖只顯示商品約 2 公里的模糊位置或來源的公開地區示意，不顯示使用者即時位置。可拒絕定位並手動填寫地區，也可不在地圖顯示。每次顯示須手動同意，一小時後停止，App 不會自動續期。</Text>
+      <Text style={s.heading}>地圖位置由你決定</Text><Text style={s.body}>地圖只顯示商品約 2 公里的模糊位置或來源的公開地區示意，不顯示使用者即時位置。可拒絕定位並手動填寫地區，也可不在地圖顯示。要由你同意才會顯示，最長到這次刊登結束，隨時可以停止。</Text>
       <Text style={s.heading}>完整條款與隱私</Text><Text style={s.body}>你保留自己內容的權利，並須確保有權使用。服務依現有狀態提供；完整條款包含帳號安全、智慧財產權、服務限制及條款更新。隱私政策說明資料用途與刪除方式。</Text></View>
     <Pressable accessibilityRole="button" style={s.link} onPress={() => void open('/terms')}><Text style={s.linkText}>閱讀完整使用條款</Text></Pressable>
     <Pressable accessibilityRole="button" style={s.link} onPress={() => void open('/privacy')}><Text style={s.linkText}>閱讀隱私政策</Text></Pressable>

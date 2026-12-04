@@ -143,6 +143,8 @@ export function buildPublishedListing(draft: SellerDraft, mediaId: string, detai
   return { clientListingId: draft.clientListingId, title: form.title.trim(), description: form.description.trim(), brand: form.brand.trim() || undefined,
     category: form.category, condition: form.condition, price: Number(form.price), currency: 'TWD', publish: true,
     mediaIds: [mediaId], deliveryMethods: [...(details.meetup ? ['MEETUP'] : []), ...(details.shipping ? ['SHIPPING'] : [])],
-    negotiable: details.negotiable, consentToMap: details.consent, mapCheckIn: details.consent, location: { county: details.county.trim(), district: details.district.trim(), latitude: publicLatitude, longitude: publicLongitude },
+    negotiable: details.negotiable, consentToMap: details.consent, mapCheckIn: details.consent,
+    // Consent shows the approximate location until this listing ends; without it nothing is shown.
+    ...(details.consent ? { mapUntilListingEnd: true } : {}), location: { county: details.county.trim(), district: details.district.trim(), latitude: publicLatitude, longitude: publicLongitude },
     ...(details.expiryDate ? { expiryDate: details.expiryDate } : {}) };
 }

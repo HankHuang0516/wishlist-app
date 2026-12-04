@@ -1,11 +1,9 @@
 import { ListingLocationPicker } from './ListingLocationPicker';
-import { approximateListingPoint } from './listingLocation';
 import React, { useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Alert, Image, KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View, useWindowDimensions } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import * as Crypto from 'expo-crypto';
 import * as ImagePicker from 'expo-image-picker';
-import * as Location from 'expo-location';
 import { ImageManipulator, ImageRef, SaveFormat } from 'expo-image-manipulator';
 import { File, Paths } from 'expo-file-system';
 import { ApiError, createApi } from './api';
@@ -105,14 +103,6 @@ export function ListingComposer({ api, apiUrl, userId, onClose, onSaved }: { api
     }
     await api('/listing-media/' + record.id, { method: 'DELETE' });
   }
-  async function locate() {
-    if (locked || !begin()) return;
-    try {
-      if (!(await Location.requestForegroundPermissionsAsync()).granted) throw new ListingFormError('已拒絕定位；仍可手動填寫商品所在行政區與地圖位置。');
-      const result = await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced });
-      setForm(old => ({ ...old, ...approximateListingPoint(result.coords.longitude,result.coords.latitude) }));
-    } catch (failure) { setError(failure instanceof ListingFormError ? failure.message : '暫時無法定位，請手動設定位置。'); } finally { end(); }
-  }
   async function save(publish: boolean) {
     if (!ready || !requestKey.current || !begin()) return;
     const recovering = pending !== null;
@@ -173,16 +163,15 @@ export function ListingComposer({ api, apiUrl, userId, onClose, onSaved }: { api
       <Text style={s.section}>實拍照片 {photos.length}/8</Text>
       <View style={s.wrap}>{photos.map(photo => <View key={photo.key} style={s.photo}><Image source={{ uri: photo.uri }} style={s.preview} accessibilityLabel="選取的商品照片" /><Text style={s.small}>{photo.record ? '已上傳' : '尚未上傳'}</Text>{photo.failed && <Pressable accessibilityRole="button" disabled={locked} style={s.option} onPress={() => void retry(photo)}><Text style={s.text}>重試</Text></Pressable>}<Pressable accessibilityRole="button" disabled={locked} style={s.option} onPress={() => void removePhoto(photo)}><Text style={s.text}>移除</Text></Pressable></View>)}</View>
       <View style={s.wrap}><Pressable accessibilityRole="button" disabled={locked || photos.length >= 8} style={s.chip} onPress={() => void choosePhoto(false)}><Text style={s.text}>從相簿選擇</Text></Pressable><Pressable accessibilityRole="button" disabled={locked || photos.length >= 8} style={s.chip} onPress={() => void choosePhoto(true)}><Text style={s.text}>拍攝照片</Text></Pressable></View>
-      </>}{step===1&&<><Text style={s.section}>商品所在行政區</Text><ListingLocationPicker value={form} disabled={locked} onChange={value=>setForm(old=>({...old,...value,consent:false}))}/>
-      <Pressable accessibilityRole="button" disabled={locked} style={s.chip} onPress={() => void locate()}><Text style={s.text}>使用目前位置</Text></Pressable>
+      </>}{step===1&&<><Text style={s.section}>商品所在行政區</Text><ListingLocationPicker api={api} value={form} disabled={locked} onChange={value=>setForm(old=>({...old,...value,consent:false}))}/>
       {toggle('meetup', '可面交')}{toggle('shipping', '可寄送')}{toggle('negotiable', '可議價')}
       <Text style={s.section}>失效日期（選填）</Text><Text style={s.text}>{form.expiryDate || '預設：發布後 30 天'}</Text>
       <Pressable accessibilityRole="button" disabled={locked} style={s.chip} onPress={() => setPicker(true)}><Text style={s.text}>自訂失效日期 · 選用</Text></Pressable>
       {!!form.expiryDate && <Pressable accessibilityRole="button" disabled={locked} style={s.option} onPress={() => change('expiryDate', '')}><Text style={s.text}>清除，使用預設30天</Text></Pressable>}
       {picker && !locked && <ListingExpiryPicker value={form.expiryDate} onApply={date => { change('expiryDate', date); setPicker(false); }} onCancel={() => setPicker(false)} />}
-      {toggle('consent', '本次同意商品約略位置在地圖顯示一小時（選填）')}
-      <Text style={s.small}>可不勾選並繼續刊登，商品會保留在我的商品與分享連結。定位只是協助填寫；不會顯示使用者即時位置。地圖顯示不會自動續期，可在「我的商品」手動確認或隨時停止。</Text>
-      </>}{step===2&&<View style={{padding:16,gap:12,borderRadius:16,backgroundColor:iosColors.surface}}><Text style={s.section}>確認商品與交易方式</Text><Text style={s.title}>{form.title||'商品名稱未填'}</Text><Text style={s.text}>{form.price?'NT$'+form.price:'售價未填'} · {form.condition==='USED'?'二手':'全新'}</Text><Text style={s.text}>實拍照片 {photos.length}/8</Text><Text style={s.text}>{form.county&&form.district?form.county+' '+form.district:'地點尚未設定'} · {form.latitude&&form.longitude?'已選約略位置':'尚未選位'}</Text><Text style={s.text}>{form.meetup?'可面交 ':''}{form.shipping?'可寄送':''}</Text><Text style={s.small}>{form.consent?'本次在地圖顯示一小時，不會自動續期。':'本次不在地圖顯示；仍可刊登及分享。'}</Text><Text style={s.small}>確認內容後才會發布。草稿不會公開；目前不提供商品付款服務。</Text></View>}
+      {toggle('consent', '在地圖顯示商品的大約位置（約 2 公里範圍），到這次刊登結束為止（選填）')}
+      <Text style={s.small}>不勾選也能刊登，商品會保留在我的商品與分享連結。隨時可以在「我的商品」停止顯示；不是你的即時定位。</Text>
+      </>}{step===2&&<View style={{padding:16,gap:12,borderRadius:16,backgroundColor:iosColors.surface}}><Text style={s.section}>確認商品與交易方式</Text><Text style={s.title}>{form.title||'商品名稱未填'}</Text><Text style={s.text}>{form.price?'NT$'+form.price:'售價未填'} · {form.condition==='USED'?'二手':'全新'}</Text><Text style={s.text}>實拍照片 {photos.length}/8</Text><Text style={s.text}>{form.county&&form.district?form.county+' '+form.district:'地點尚未設定'} · {form.latitude&&form.longitude?'已選約略位置':'尚未選位'}</Text><Text style={s.text}>{form.meetup?'可面交 ':''}{form.shipping?'可寄送':''}</Text><Text style={s.small}>{form.consent?'會在地圖顯示大約位置，到這次刊登結束為止。':'這次不在地圖顯示；仍可刊登及分享。'}</Text><Text style={s.small}>確認內容後才會發布。草稿不會公開；目前不提供商品付款服務。</Text></View>}
       {!!error && <Text accessibilityRole="alert" style={s.error}>{error}</Text>}{busy && <ActivityIndicator accessibilityLabel="處理照片或刊登中" />}
     </ScrollView><View style={{padding:12,gap:8,borderTopWidth:StyleSheet.hairlineWidth,borderTopColor:iosColors.separator,backgroundColor:iosColors.surface}}>{!pending&&<View style={s.wrap}>{step>0&&<Pressable accessibilityRole="button" disabled={busy} style={s.chip} onPress={()=>setStep(n=>n-1)}><Text style={s.text}>上一步</Text></Pressable>}{step<2&&<Pressable accessibilityRole="button" disabled={locked} style={s.button} onPress={()=>setStep(n=>n+1)}><Text style={s.white}>下一步：{step===0?'交易與地點':'確認刊登'}</Text></Pressable>}</View>}{pending||step===2?<>
       {pending ? <Pressable accessibilityRole="button" disabled={busy || !ready} style={s.button} onPress={() => void save(true)}><Text style={s.white}>重試相同刊登</Text></Pressable> : <><Pressable accessibilityRole="button" disabled={busy || !ready} style={s.button} onPress={() => void save(true)}><Text style={s.white}>發布商品</Text></Pressable><Pressable accessibilityRole="button" disabled={busy || !ready} style={s.option} onPress={() => void save(false)}><Text style={s.text}>儲存草稿</Text></Pressable></>}

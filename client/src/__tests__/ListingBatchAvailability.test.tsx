@@ -5,6 +5,10 @@ import ListingBatchPage from '../pages/ListingBatchPage';
 import { AuthContext } from '../context/AuthContext';
 
 vi.mock('../config', () => ({ API_URL: 'https://wishlist.invalid/api' }));
+vi.mock('maplibre-gl/dist/maplibre-gl-worker.mjs?worker&url', () => ({ default: '/synthetic-map-worker.js' }));
+vi.mock('maplibre-gl', () => ({ setWorkerUrl: vi.fn(),
+  Map: class { on = vi.fn(); easeTo = vi.fn(); remove = vi.fn(); getSource = vi.fn(); },
+  Marker: class { setLngLat() { return this; } addTo() { return this; } on() { return this; } setDraggable() { return this; } remove() {} getLngLat() { return { lng: 121.53, lat: 25.05 }; } } }));
 const localDrafts=vi.hoisted(()=>new Map<string,string>());
 vi.mock('../lib/webPendingStore', async importOriginal => ({ ...await importOriginal<typeof import('../lib/webPendingStore')>(), privatePendingStore: {
   get: vi.fn(async (key:string) => localDrafts.get(key)??null), save: vi.fn(), clear: vi.fn(),

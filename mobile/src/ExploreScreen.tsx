@@ -454,7 +454,7 @@ export function ExploreScreen({ api, apiUrl, userId, onOpenChat, onOpenSourceCha
     </>}
     <SafeAreaModal visible={mapInformationOpen} animationType="slide" onRequestClose={()=>setMapInformationOpen(false)} contentStyle={s.screen}>
       <View style={s.mapInfoHeader}><Text accessibilityRole="header" style={s.mapInfoTitle}>地圖與資料說明</Text><Pressable accessibilityRole="button" accessibilityLabel="關閉地圖與資料說明" style={s.mapInfoClose} onPress={()=>setMapInformationOpen(false)}><Ionicons name="close" size={25} color={iosColors.tint}/></Pressable></View>
-      <ScrollView contentContainerStyle={s.list}><Text style={s.text}>商品地區示意，不顯示使用者即時位置。站內商品須由賣家手動同意顯示，一小時後停止；來源圖釘是公開地區示意。</Text><Text style={s.text}>{listSummary}</Text><Text style={s.small}>件數只計算這次搜尋已載入的商品，不代表全站總數；移動地圖後請重新搜尋。</Text>{!!wishItemId&&<Text style={s.text}>自己刊登的商品會標為配對預覽，不是買家推薦；圖片不直接比對。站內本頁評分排序；外部來源依文字及可比較的台幣預算篩出候選，請到來源核對型號、庫存與真偽。</Text>}</ScrollView>
+      <ScrollView contentContainerStyle={s.list}><Text style={s.text}>商品地區示意，不顯示使用者即時位置。站內商品須由賣家同意才會顯示，最長到刊登結束；來源圖釘是公開地區示意。</Text><Text style={s.text}>{listSummary}</Text><Text style={s.small}>件數只計算這次搜尋已載入的商品，不代表全站總數；移動地圖後請重新搜尋。</Text>{!!wishItemId&&<Text style={s.text}>自己刊登的商品會標為配對預覽，不是買家推薦；圖片不直接比對。站內本頁評分排序；外部來源依文字及可比較的台幣預算篩出候選，請到來源核對型號、庫存與真偽。</Text>}</ScrollView>
     </SafeAreaModal>
     {leads.modal}
     <Modal visible={filtering} animationType="slide" onRequestClose={() => setFiltering(false)}><View style={[s.screen, { paddingTop: insets.top, paddingBottom: insets.bottom }]}><ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={s.list}>

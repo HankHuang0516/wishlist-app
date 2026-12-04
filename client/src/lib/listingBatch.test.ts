@@ -56,11 +56,12 @@ describe('web listing batch publication boundary', () => {
 
   it('allows declining the map while requiring location, a real photo and seller price before publication', () => {
     expect(buildPublishedListing(draft, mediaId, { ...details, consent: false })).toMatchObject({publish:true,consentToMap:false,mapCheckIn:false});
+    expect(buildPublishedListing(draft, mediaId, { ...details, consent: false })).not.toHaveProperty('mapUntilListingEnd');
     expect(() => buildPublishedListing(draft, mediaId, { ...details, latitude: '' })).toThrow('位置');
     expect(() => buildPublishedListing(draft, mediaId, { ...details, latitude: 'not-a-number' })).toThrow('位置');
     expect(() => buildPublishedListing({ ...draft, form: { ...draft.form, price: '' } }, mediaId, details)).toThrow('售價');
     expect(() => buildPublishedListing(draft, 'not-a-photo', details)).toThrow('識別碼');
-    expect(buildPublishedListing(draft, mediaId, details)).toMatchObject({ publish: true, consentToMap: true, mapCheckIn:true, price: 350, mediaIds: [mediaId],
+    expect(buildPublishedListing(draft, mediaId, details)).toMatchObject({ publish: true, consentToMap: true, mapCheckIn:true, mapUntilListingEnd: true, price: 350, mediaIds: [mediaId],
       clientListingId: listingId, location: { county: '臺北市', district: '中山區', latitude: 25.05, longitude: 121.53 } });
   });
 

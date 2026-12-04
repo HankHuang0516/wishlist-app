@@ -5,7 +5,6 @@ import { ActivityIndicator, Alert, KeyboardAvoidingView, Modal, Platform, Pressa
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import * as Crypto from 'expo-crypto';
 import * as ImagePicker from 'expo-image-picker';
-import * as Location from 'expo-location';
 import { ImageManipulator, ImageRef, SaveFormat } from 'expo-image-manipulator';
 import { ApiError, createApi } from './api';
 import { aiNoticeText, aiQueueText, photoAiFailedText, type AiQueue } from './aiQueueCopy';
@@ -370,18 +369,6 @@ export function ListingBatchComposer({ api, apiUrl, userId, token, onClose, onAd
       await finishRemoval(raw,result,epoch);
     }catch{if(removalCurrent(epoch)){const message=removalRef.current?'移除結果尚未確認，請查核原回執；不會自動重送。':'草稿目前無法安全移除，內容仍保留，請稍後重試。';setCards(old=>old.map(c=>c.key===card.key?{...c,error:message}:c));setRemovalNotice(message);}}finally{if(removalCurrent(epoch))end();}
   }
-  async function locate() {
-    if (removalRef.current || !begin()) return;
-    try {
-      if (!(await Location.requestForegroundPermissionsAsync()).granted) throw new ListingFormError('未授予定位；可在下方手動填寫縣市與行政區。');
-      const current = await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced });
-      const place = (await Location.reverseGeocodeAsync(current.coords)).at(0);
-      setCards(old => old.map(card => ({ ...card, confirmed: false })));
-      setShared(old => ({ ...old, latitude: current.coords.latitude.toFixed(6), longitude: current.coords.longitude.toFixed(6),
-        county: place?.city || place?.region || old.county, district: place?.district || place?.subregion || old.district }));
-      if (!place?.district && !place?.subregion) setError('已取得約略位置，請確認或補上行政區。');
-    } catch (failure) { setError(failure instanceof ListingFormError ? failure.message : '無法取得位置，請手動設定。'); } finally { end(); }
-  }
   async function reconcile() {
     if (!pending || !keyRef.current || !begin()) return;
     try {
@@ -539,8 +526,7 @@ export function ListingBatchComposer({ api, apiUrl, userId, token, onClose, onAd
       </View>)}
       <View onLayout={event => { offsets.current['shared:location'] = event.nativeEvent.layout.y; }} style={[s.group, highlightKey === 'shared:location' && s.highlight]}>
         <Text style={s.section}>商品地點 · 刊登必要</Text>
-        <ListingLocationPicker value={shared} disabled={busy||!!pending||!!removalRaw} onChange={value=>{setShared(old=>({...old,...value,consent:false}));setCards(old=>old.map(card=>({...card,confirmed:false})));setFieldIssue(null);}}/>
-        <Pressable accessibilityRole="button" disabled={busy || !!pending||!!removalRaw} onPress={() => void locate()} style={s.chip}><Text style={s.text}>使用目前位置協助選位</Text></Pressable>
+        <ListingLocationPicker api={api} value={shared} disabled={busy||!!pending||!!removalRaw} onChange={value=>{setShared(old=>({...old,...value,consent:false}));setCards(old=>old.map(card=>({...card,confirmed:false})));setFieldIssue(null);}}/>
         {issueText('shared:location')}
       </View>
       <View onLayout={event => { offsets.current['shared:delivery'] = event.nativeEvent.layout.y; }} style={[s.group, highlightKey === 'shared:delivery' && s.highlight]}>
@@ -556,8 +542,8 @@ export function ListingBatchComposer({ api, apiUrl, userId, token, onClose, onAd
         {issueText('shared:expiryDate')}
       </View>
       <View onLayout={event => { offsets.current['shared:consent'] = event.nativeEvent.layout.y; }} style={[s.group, highlightKey === 'shared:consent' && s.highlight]}>
-        <Pressable accessibilityRole="checkbox" accessibilityState={{ checked: shared.consent }} disabled={busy || !!pending||!!removalRaw} onPress={() => changeShared('consent', !shared.consent)} style={s.chip}><Text style={s.text}>{shared.consent ? '☑' : '☐'} 本次同意這批商品約略位置在地圖顯示一小時（選填）</Text></Pressable>
-        <Text style={s.small}>可不勾選並繼續刊登；一小時後停止顯示。重開 App 或延長刊登不會自動續期，可在我的商品手動確認或停止。</Text>{issueText('shared:consent')}
+        <Pressable accessibilityRole="checkbox" accessibilityState={{ checked: shared.consent }} disabled={busy || !!pending||!!removalRaw} onPress={() => changeShared('consent', !shared.consent)} style={s.chip}><Text style={s.text}>{shared.consent ? '☑' : '☐'} 在地圖顯示這批商品的大約位置（約 2 公里範圍），到這次刊登結束為止（選填）</Text></Pressable>
+        <Text style={s.small}>不勾選也能刊登。隨時可以在「我的商品」停止顯示；不是你的即時定位。</Text>{issueText('shared:consent')}
       </View>
       <Text style={s.small}>重新開啟草稿時，位置、交付方式與失效日期需再次確認；精確定位不保存在私人商品草稿。</Text>
       {!!error && <Text accessibilityRole="alert" style={s.error}>{error}</Text>}{busy && <ActivityIndicator accessibilityLabel="處理照片或刊登中" />}

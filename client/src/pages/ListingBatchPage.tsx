@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { FocusEvent } from 'react';
 import { Link } from 'react-router-dom';
-import { Camera, ImagePlus, MapPin, RefreshCw, Sparkles, Trash2 } from 'lucide-react';
+import { Camera, ImagePlus, RefreshCw, Sparkles, Trash2 } from 'lucide-react';
+import ListingLocationPicker from '../components/ListingLocationPicker';
 import { api, ApiFailure } from '../lib/marketplaceApi';
 import PrivatePhoto from '../components/PrivateMarketplacePhoto';
 import MarketingAssistantWeb from '../components/MarketingAssistantWeb';
@@ -523,7 +524,7 @@ function ListingBatchSession({ token, userId }: { token: string; userId: number 
       requests.push({ card, body: JSON.stringify(buildPublishedListing(card, card.id, details)) });
     }
     const title = selected.length === 1 ? `「${selected[0].form.title}」` : `已逐件確認的 ${selected.length} 件商品`;
-    if (!window.confirm(`確定公開刊登${title}？商品資訊及照片將公開；只有勾選本次地圖同意時，約略位置才顯示一小時。`)) return;
+    if (!window.confirm(`確定公開刊登${title}？商品資訊及照片將公開；${details.consent ? '會在地圖顯示大約位置，到這次刊登結束為止。' : '這次不在地圖顯示；仍可刊登及分享。'}`)) return;
     busyRef.current = true; setBusy(true); setInvalid(null); setMessage('');
     const epoch = lifetime.current;
     let completed = 0;
@@ -677,17 +678,6 @@ function ListingBatchSession({ token, userId }: { token: string; userId: number 
     } finally { if (epoch === lifetime.current) { busyRef.current = false; setBusy(false); } }
   }
 
-  function locate() {
-    if (busyRef.current || actionsLocked || draftOperation.current || savingIds.current.size) return;
-    const epoch = lifetime.current;
-    if (!navigator.geolocation) { setMessage('此瀏覽器無法取得位置；請手動填寫縣市、行政區及座標。'); return; }
-    navigator.geolocation.getCurrentPosition(position => {
-      if (epoch !== lifetime.current || busyRef.current || pendingRef.current) return;
-      updateDetails({ latitude: position.coords.latitude.toFixed(6), longitude: position.coords.longitude.toFixed(6) });
-      setMessage('已取得座標。請再填寫縣市與行政區；公開地圖只顯示約 2 公里網格位置。');
-    }, () => setMessage('無法取得位置；可手動填寫座標。'), { enableHighAccuracy: false, timeout: 10000 });
-  }
-
   return <div className="mx-auto max-w-4xl space-y-6 pb-8 text-stone-800">
     <div className="rounded-3xl bg-white p-6 shadow-sm sm:p-8">
       <p className="text-sm font-semibold tracking-widest text-orange-600">商品刊登 · Beta</p>
@@ -748,21 +738,15 @@ function ListingBatchSession({ token, userId }: { token: string; userId: number 
       <h2 className="text-xl font-semibold">共同刊登設定</h2>
       <p className="mt-2 text-sm text-stone-500">同一批商品使用以下地點、交付方式與失效日期。可先編輯私人草稿；公開前請逐件核對。修改共同設定後須重新確認各件商品。</p>
       <fieldset disabled={locked || localFailed}>
-      <div className="mt-5 grid gap-4 sm:grid-cols-2">
-        <label className="text-sm">縣市<input {...sharedProps('county')} className="mt-1 w-full rounded-xl border p-3" value={details.county} maxLength={30} onChange={event => updateDetails({ county: event.target.value })} placeholder="例如：臺北市" /></label>
-        <label className="text-sm">行政區<input {...sharedProps('district')} className="mt-1 w-full rounded-xl border p-3" value={details.district} maxLength={30} onChange={event => updateDetails({ district: event.target.value })} placeholder="例如：中山區" /></label>
-        <label className="text-sm">緯度（度）<input {...sharedProps('latitude')} className="mt-1 w-full rounded-xl border p-3" inputMode="decimal" value={details.latitude} onChange={event => updateDetails({ latitude: event.target.value })} placeholder="25.05" /></label>
-        <label className="text-sm">經度（度）<input {...sharedProps('longitude')} className="mt-1 w-full rounded-xl border p-3" inputMode="decimal" value={details.longitude} onChange={event => updateDetails({ longitude: event.target.value })} placeholder="121.53" /></label>
-      </div>
-      <div className="mt-4 rounded-xl border border-blue-200 bg-blue-50 p-3 text-sm"><p className="text-xs font-semibold text-blue-800">快捷選用 · 可略過並手動填寫</p><button className="mt-2 inline-flex min-h-11 items-center gap-2 rounded-xl border border-blue-300 bg-white px-4 py-2 disabled:opacity-50" disabled={actionsLocked} onClick={locate}><MapPin size={16} />使用目前位置</button></div>
-      <p className="mt-2 text-xs text-stone-500">送出前即轉為約 2 公里的網格點；伺服器也只保存該約略位置。請勿填住家門牌。</p>
+      <div className="mt-5"><ListingLocationPicker value={details} token={token} disabled={locked || localFailed} fieldProps={sharedProps} onChange={location => updateDetails(location)} /></div>
       <div className="mt-5 flex flex-wrap gap-5 text-sm">
         <label><input {...sharedProps('delivery')} type="checkbox" checked={details.meetup} onChange={event => updateDetails({ meetup: event.target.checked })} /> 面交</label>
         <label><input type="checkbox" checked={details.shipping} onChange={event => updateDetails({ shipping: event.target.checked })} /> 寄送</label>
         <label><input type="checkbox" checked={details.negotiable} onChange={event => updateDetails({ negotiable: event.target.checked })} /> 可議價</label>
       </div>
       <div className="mt-5"><DateField {...sharedProps('expiryDate')} label="自訂失效日期（不填預設 30 天）" disabled={locked || localFailed} value={details.expiryDate} onChange={expiryDate => updateDetails({ expiryDate })} /></div>
-      <label className="mt-5 flex items-start gap-3 text-sm"><input {...sharedProps('consent')} type="checkbox" checked={details.consent} onChange={event => updateDetails({ consent: event.target.checked })} />同意這次將商品約略位置顯示在地圖一小時（選填）。未勾選仍可刊登；不會自動續期。</label>
+      <label className="mt-5 flex min-h-11 items-start gap-3 text-sm"><input {...sharedProps('consent')} type="checkbox" checked={details.consent} onChange={event => updateDetails({ consent: event.target.checked })} />在地圖顯示商品的大約位置（約 2 公里範圍），到這次刊登結束為止（選填）</label>
+      <p className="mt-1 text-xs text-stone-500">不勾選也能刊登。隨時可以在「我的商品」停止顯示；不是你的即時定位。</p>
       </fieldset>
     </section>}
 

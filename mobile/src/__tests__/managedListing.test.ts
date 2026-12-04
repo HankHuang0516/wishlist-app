@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { earliestExtensionDate, listingEditBody, managementTab, MANAGEMENT_TABS, parseManagedListing, parseManagedListingPage } from '../managedListing';
+import { earliestExtensionDate, listingEditBody, managementTab, MANAGEMENT_TABS, mapShownUntilEnd, mapStatusText, parseManagedListing, parseManagedListingPage } from '../managedListing';
 
 const id = 'b5abf861-a66d-4072-876b-4f0ab3172dac';
 const mediaId = 'fab22941-2df0-4ca4-90c2-70c504527243';
@@ -45,5 +45,26 @@ describe('my listings safety and management', () => {
     expect(earliestExtensionDate('2026-09-20T15:59:59.999Z', now)).toBe('2026-09-26');
     expect(earliestExtensionDate(null, now)).toBe('2026-09-26');
     expect(() => earliestExtensionDate('not-a-date', now)).toThrow();
+  });
+});
+
+describe('map display until the listing ends', () => {
+  it('keeps the public grid point and names how long the map display lasts', () => {
+    const parsed = parseManagedListing({ ...row, location: { county: '新北市', district: '板橋區', publicLatitude: 25.01, publicLongitude: 121.47 } }, 42, api);
+    expect(parsed.location).toEqual({ county: '新北市', district: '板橋區', latitude: 25.01, longitude: 121.47 });
+    expect(parseManagedListing(row, 42, api).location).toEqual({ county: '新北市', district: '板橋區', latitude: null, longitude: null });
+    const now = Date.parse('2026-10-01T00:00:00Z');
+    const live = { status: 'ACTIVE' as const, expiresAt: row.expiresAt };
+    const untilEnd = { ...live, mapVisibleUntil: row.expiresAt, mapUntilListingEnd: true };
+    expect(mapShownUntilEnd(untilEnd, now)).toBe(true);
+    expect(mapStatusText(untilEnd, now)).toBe('地圖顯示到刊登結束（10/25）');
+    // A legacy one-hour check-in that happens to end with the listing is still not "until the end".
+    expect(mapShownUntilEnd({ ...untilEnd, mapUntilListingEnd: false }, now)).toBe(false);
+    expect(mapStatusText({ ...live, mapVisibleUntil: '2026-10-01T01:00:00.000Z', mapUntilListingEnd: false }, now)).toMatch(/^地圖顯示至 /);
+    expect(mapStatusText({ ...live, mapVisibleUntil: null, mapUntilListingEnd: false }, now)).toBe('目前不在地圖顯示');
+    expect(mapStatusText({ ...live, mapVisibleUntil: '2026-09-30T00:00:00.000Z', mapUntilListingEnd: false }, now)).toBe('目前不在地圖顯示');
+    expect(mapStatusText({ ...untilEnd, status: 'SOLD' }, now)).toBe('目前不在地圖顯示');
+    expect(parseManagedListing({ ...row, mapUntilListingEnd: true }, 42, api).mapUntilListingEnd).toBe(true);
+    expect(parseManagedListing(row, 42, api).mapUntilListingEnd).toBe(false);
   });
 });

@@ -70,7 +70,7 @@ Verify that the chat summary and open dialog agree immediately after confirm/can
 - Installed apps before the next app release show the push as a system notice when the app is in the background; it carries `kind:'gift'`, which they do not route yet.
 - The account deletion inventory counts a gift follow under 通知偏好 (its keys are unchanged for released apps).
 
-### AI overload notices at every AI worker entry — Web 2.0.874 (App with the next release)
+### AI overload notices at every AI worker entry — Web 2.0.875 (App with the next release)
 
 - Owner rule 2026-12-04 (design skill 「AI 額度用完或滿載，一定要讓使用者看到」): 「maxmini code現在token用完要等5小時 但應該要有明確的行銷助手過載顯示給用戶 並加入探針到中樞警告」; 「worker因為token用完都要有負載過重的回饋警示 以避免用戶抱怨沒有反應！！」. The MiniMax Code plan allowance runs out and resets after a while; image generation was refused, image reading still worked.
 - **Server**: `GET /api/ai/status` per account (wishPhoto, listingPhoto, marketing → null or `{state PAUSED|OFFLINE, since, until, cause ALLOWANCE|RATE_LIMIT}`), only for features open to that account. Vision `POST /internal/minimax-vision/:jobId/defer` (body `{}` or `{cause}`): a wish goes back to PENDING/MINIMAX_RETRY (its daily allowance is not counted again), a listing photo to PENDING with MINIMAX_QUOTA or MINIMAX_RATE_LIMIT, an external candidate back with its attempt returned. Marketing defer takes the same body. A successful job ends the pause at once. Every page uses one pause start (the live pause, else the earliest recorded one: `marketingPauseStart`, `visionPauseStart`), so the account notice and each job's own status agree. `until` stays null: the recovery time is not known and is never guessed.
@@ -550,3 +550,10 @@ Verify complete strict public pagination, repeated-cursor and malformed-response
 ## 商品衝突與另一分頁草稿
 
 保留原操作修改時，先比較不同的已保存本機草稿；可保留兩份或明確取代剛才核對的草稿。加密儲存以同一交易核對兩份原紀錄、保存以最新版本編輯的草稿並清理原操作。任一紀錄再次變動、儲存失敗或帳號已清除時全部停止，既有紀錄保持。這一步不更新後台商品；之後仍須明確儲存。編輯器只接受這份已保存草稿的完整識別與版本，不在開啟時另寫一份或改用不同草稿。APP、後台契約與所有欄位保持。
+
+## 地圖顯示到刊登結束、改地點與地點連動（2026-12-04，Web 2.0.874）
+
+- 伺服器：appleReviewRemediation.integration.ts 驗證 untilListingEnd 只在明確同意時生效、延長刊登一起延長、一小時舊請求不會變長、售出清除地圖同意、改地點只有同一次編輯 mapDisplay:true 才繼續顯示；listingMapConsent.test.ts 釘住舊版 App 的請求雜湊；placeLookup.test.ts 驗證去門牌、合併同鍵請求、佇列滿立即回應。
+- App（iOS 模擬器）：我的商品 → 在地圖顯示 → 顯示到刊登結束（M/D）；編輯改地點，勾選預設不勾、不勾存檔後不在地圖顯示、勾選後顯示到刊登結束；延長刊登對話框寫「地圖顯示會一起延長」；刊登好物的地點元件（大頭針在地圖中央、移動地圖選位置、點地圖放針、縣市行政區選單、路名搜尋）。
+- 網站（375／1280 寬）：同上；搜尋結果清單、拖曳大頭針、手動刊登第 2 步的同意文字；地圖控制項不蓋住底部固定按鈕；無橫向捲動。
+- 走查紀錄：QA/map-location-20261204/（本機伺服器＋隔離測試庫，只用本機合成帳號）。

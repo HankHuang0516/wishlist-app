@@ -2,7 +2,7 @@
 import { beforeEach, afterEach, describe, expect, it, vi } from 'vitest';
 import { API_URL } from '../config';
 import { abandonListingCreation, listingCreationJournal, listingCreationResult, parseListingCreationJournal, readListingCreation, sendListingCreation, strictCreatedListing } from './listingCreationWeb';
-import { pendingRequestKey, type PendingStore } from './webPendingStore';
+import { pendingRequestKey, sha256, type PendingStore } from './webPendingStore';
 import hashFixtures from '../../../shared/listing-create-hash-fixtures.json';
 const id = '11111111-1111-4111-8111-111111111111', mediaId = '22222222-2222-4222-8222-222222222222';
 const timestamp = '2026-10-01T00:00:00.000Z', base = API_URL.replace(/\/api\/?$/, '');
@@ -107,4 +107,25 @@ it('accepts current map deadlines without weakening private-field rejection or o
     expect(value.payload).toMatchObject({consentToMap,mapCheckIn:consentToMap});
     expect(await parseListingCreationJournal(JSON.stringify(value))).toEqual(value);
   }
+});
+
+// Hashes computed by the server's parseListingCreate for the same body.
+it('puts mapUntilListingEnd in the hash input only when sent, right after mapCheckIn',async()=>{
+  const sent=await parseListingCreationJournal(await listingCreationJournal(JSON.stringify({...payload(),mapCheckIn:true,mapUntilListingEnd:true})));
+  expect(sent.payload).toMatchObject({consentToMap:true,mapCheckIn:true,mapUntilListingEnd:true});
+  expect(sent.requestHash).toBe('410c430c08d917b1d1fdc9f95f8cfb785db63ee0f3b3cbe12b70ac6dbbbace4c');
+  const normalized={title:'合成檯燈',description:'僅供測試，並非真實商品。',condition:'USED',category:'home',brand:null,price:350,currency:'TWD',deliveryMethods:['MEETUP'],negotiable:false,status:'ACTIVE',expiryMode:'DEFAULT_30_DAYS',
+    location:{county:'臺北市',district:'中山區',publicLatitude:25.05,publicLongitude:121.53,precisionMeters:2200},mediaIds:[mediaId],consentToMap:true,mapCheckIn:true,mapUntilListingEnd:true};
+  expect(sent.requestHash).toBe(await sha256(JSON.stringify(normalized)));
+  // Legacy one-hour requests keep their original hash.
+  expect((await parseListingCreationJournal(await listingCreationJournal(JSON.stringify({...payload(),mapCheckIn:true})))).requestHash).toBe('da8e9d3770243efec09ac6feffafd920a34e6dad7db6c73453bdb53340109cbe');
+  for(const change of [{mapUntilListingEnd:true},{mapCheckIn:false,mapUntilListingEnd:true},{mapCheckIn:true,mapUntilListingEnd:'yes'}])
+    await expect(listingCreationJournal(JSON.stringify({...payload(),...change}))).rejects.toThrow();
+});
+// The server's listing responses now carry mapUntilListingEnd; the exact receipt check must accept it as a boolean only.
+it('accepts the mapUntilListingEnd flag on a created listing and rejects a malformed one',async()=>{
+  const {raw,envelope}=await fixture();
+  const current={...envelope.listing,mapVisibleUntil:envelope.listing.expiresAt,mapUntilListingEnd:true};
+  expect((await listingCreationResult({...envelope,listing:current},raw,19)).listing?.mapUntilListingEnd).toBe(true);
+  expect(()=>strictCreatedListing({...current,mapUntilListingEnd:'yes'},19)).toThrow();
 });

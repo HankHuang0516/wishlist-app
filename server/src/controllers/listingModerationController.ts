@@ -175,7 +175,7 @@ export async function decideListingReport(req: Request, res: Response) {
                 const removing = input.decision === 'REMOVE_LISTING';
                 if (removing) {
                     if (listing.status === 'REMOVED' || listing.version !== input.expectedListingVersion) return reject(409, 'MODERATION_VERSION_CONFLICT');
-                    const changed = await tx.listing.updateMany({ where: { id: report.listingId, version: input.expectedListingVersion!, status: { not: 'REMOVED' } }, data: { status: 'REMOVED', version: { increment: 1 } } });
+                    const changed = await tx.listing.updateMany({ where: { id: report.listingId, version: input.expectedListingVersion!, status: { not: 'REMOVED' } }, data: { status: 'REMOVED', version: { increment: 1 }, mapVisibleUntil: null, mapUntilListingEnd: false } });
                     if (changed.count !== 1) return reject(409, 'MODERATION_VERSION_CONFLICT');
                     const roomIds = rooms.map(room => room.id);
                     await tx.conversation.updateMany({ where: { listingId: report.listingId, archivedAt: null }, data: { archivedAt: new Date() } });

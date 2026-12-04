@@ -7,8 +7,18 @@ import { pendingRequestKey, privatePendingStore } from '../lib/webPendingStore';
 import { listingFields, parseListingEditDraft, sameEditFields, serializeListingEditDraft } from '../lib/listingEditDraft';
 import type { ListingEditDraft, ListingEditFields } from '../lib/listingEditDraft';
 import MarketingAssistantWeb from './MarketingAssistantWeb';
+import ListingLocationPicker from './ListingLocationPicker';
+import type { ListingLocation } from '../lib/listingLocation';
 import { Button } from './ui/Button';
 import { Input } from './ui/Input';
+
+/** The listing's public grid point, as the location picker's strings. */
+function locationFields(item: ManagedListing): ListingLocation {
+  const place = item.location;
+  return { county: place?.county ?? '', district: place?.district ?? '',
+    latitude: place?.publicLatitude !== undefined ? place.publicLatitude.toFixed(2) : '', longitude: place?.publicLongitude !== undefined ? place.publicLongitude.toFixed(2) : '' };
+}
+const sameLocation = (a: ListingLocation, b: ListingLocation) => a.county === b.county && a.district === b.district && a.latitude === b.latitude && a.longitude === b.longitude;
 
 type Props = {
   item: ManagedListing; token: string; userId: number; locked: boolean; preparedDraft?: {raw: string; draft: ListingEditDraft};
@@ -28,7 +38,14 @@ export default function ListingEditForm({ item, token, userId, locked, preparedD
   const active = useRef(true), state = useRef({ key: '', raw: null as string | null, base: listingFields(item), version: item.version, stopped: false });
   const queue = useRef(Promise.resolve()), currentValue = useRef(value), writeSerial = useRef(0), inFlight = useRef(false);
   const stale = ready && baseVersion !== item.version;
-  const dirty = !sameEditFields(value, listingFields(item));
+  // The location edit lives in this form only; it is sent with 儲存修改 when it differs from the listing.
+  // A new place is shown on the map only after an explicit tick on that final place: the box
+  // starts unticked and clears whenever the place changes again, whatever the current display is.
+  const [location, setLocation] = useState<ListingLocation>(() => locationFields(item)), [mapTicked, setMapTicked] = useState(false);
+  const locationChanged = !sameLocation(location, locationFields(item));
+  const discoverable = ['ACTIVE', 'RESERVED'].includes(item.status) && !!item.expiresAt && Date.parse(item.expiresAt) > Date.now();
+  const mapDisplay = discoverable && mapTicked;
+  const dirty = !sameEditFields(value, listingFields(item)) || locationChanged;
   const blocked = locked || !ready || stopped || sending;
   const source = item.media.find(media => media.capturePurpose !== 'AI_MARKETING');
   useEffect(() => {
@@ -99,8 +116,10 @@ export default function ListingEditForm({ item, token, userId, locked, preparedD
       // Fence another tab's update even when this tab has no new keystrokes.
       if (await privatePendingStore.get(s.key) !== s.raw) throw new ManagedListingError(t("草稿已被另一分頁更新，請先複製此頁文字，再重新開啟比較。"));
       const { expectedVersion: _version, ...changes } = listingEditBody(item, currentValue.current.title, currentValue.current.description, currentValue.current.price);
+      if (locationChanged && (!location.county || !location.district || !location.latitude || !location.longitude)) throw new ManagedListingError(t("請完成商品地點的縣市、行政區與地圖位置。"));
       if (!isCurrent(epoch)) return;
-      const applied = await onSave(changes);
+      // Only a changed place is sent; a new place stays on the map only if the seller keeps that box ticked.
+      const applied = await onSave(locationChanged ? { ...changes, location: { county: location.county, district: location.district, latitude: Number(location.latitude), longitude: Number(location.longitude) }, mapDisplay } : changes);
       if (applied && s.raw) {
         // Clear only the exact form submitted. A newer tab's draft survives.
         await privatePendingStore.clear(s.key, s.raw);
@@ -131,7 +150,11 @@ export default function ListingEditForm({ item, token, userId, locked, preparedD
     <div className="space-y-2"><label htmlFor={`title-${item.id}`}>{t("商品名稱")}</label><Input id={`title-${item.id}`} disabled={locked || !ready || sending} readOnly={stopped} value={value.title} onChange={event => change('title', event.target.value)} maxLength={100} /></div>
     <div className="space-y-2"><label htmlFor={`description-${item.id}`}>{t("商品說明")}</label><textarea id={`description-${item.id}`} disabled={locked || !ready || sending} readOnly={stopped} className="w-full min-h-32 rounded-xl border p-3" value={value.description} onChange={event => change('description', event.target.value)} maxLength={3000} /></div>
     <div className="space-y-2"><label htmlFor={`price-${item.id}`}>{t("售價（NT$，0 代表免費贈送）")}</label><Input id={`price-${item.id}`} inputMode="decimal" disabled={locked || !ready || sending} readOnly={stopped} maxLength={128} value={value.price} onChange={event => change('price', event.target.value)} /></div>
-    <div className="flex flex-wrap gap-2"><Button variant="outline" disabled={locked || sending || saving} onClick={onClose}>{t("關閉編輯，保留草稿")}</Button><Button variant="outline" disabled={blocked || saving} onClick={() => void discard()}>{t("捨棄本機草稿")}</Button><Button disabled={blocked || stale} onClick={() => void submit()}>{t("儲存修改")}</Button></div>
+    <section aria-label={t("商品地點")} className="space-y-2"><h3 className="font-semibold">{t("商品地點")}</h3>
+      <ListingLocationPicker value={location} token={token} disabled={locked || !ready || sending || stopped} onChange={next => { setLocation(next); setMapTicked(false); }} />
+      {locationChanged && discoverable && <label className="flex min-h-11 items-start gap-2 text-sm"><input type="checkbox" className="mt-1" checked={mapTicked} disabled={locked || !ready || sending || stopped} onChange={event => setMapTicked(event.target.checked)} />{t("在地圖顯示新的大約位置（到這次刊登結束）")}</label>}
+    </section>
+    <div className="flex flex-wrap gap-2"><Button variant="outline" disabled={locked || sending || saving} onClick={() => { if (locationChanged && !window.confirm(t("商品地點的修改還沒儲存，關閉編輯後不會保留；名稱、說明與售價會留在草稿。要關閉嗎？"))) return; onClose(); }}>{t("關閉編輯，保留草稿")}</Button><Button variant="outline" disabled={blocked || saving} onClick={() => void discard()}>{t("捨棄本機草稿")}</Button><Button disabled={blocked || stale} onClick={() => void submit()}>{t("儲存修改")}</Button></div>
     {onRemove && <section aria-label={t("商品危險操作")} className="rounded-xl border border-red-200 bg-red-50 p-4 space-y-2"><h3 className="font-semibold">{t("移除商品")}</h3><p className="text-sm text-gray-700">{t("移除會停止刊登，未儲存的修改不會套用。此操作需再次確認。")}</p><Button type="button" className="min-h-11 bg-red-700 hover:bg-red-800" variant="destructive" disabled={blocked || saving || stale} onClick={onRemove}>{t("移除商品")}</Button></section>}
     <h3 className="font-semibold">{t("額外選項")}</h3>
     {source && ['ACTIVE', 'RESERVED'].includes(item.status) && ready && <MarketingAssistantWeb token={token} userId={userId} sourceMediaId={source.id} listingId={item.id} getExpectedVersion={() => item.version}

@@ -7,11 +7,17 @@ import { ApiError, createApi } from './api';
 import { ListingExpiryPicker } from './ListingExpiryPicker';
 import { PrivateListingPhoto } from './PrivateListingPhoto';
 import { earliestExtensionDate, listingEditBody, managementTab, MANAGEMENT_TABS, ManagedListing, ManagedListingError,
-  ManagementTab, parseManagedListing, parseManagedListingPage } from './managedListing';
+  ManagementTab, mapShown, mapShownUntilEnd, mapStatusText, parseManagedListing, parseManagedListingPage } from './managedListing';
+import { ListingLocationPicker } from './ListingLocationPicker';
+import type { ListingLocation } from './listingLocation';
 import { iosColors, iosRadius, iosShadow, iosSpacing, iosType, minimumTapSize } from './iosTheme';
 import { MarketingAssistant } from './MarketingAssistant';
 import { listingShareMessage, listingShareUrl } from './listingShare';
 
+const NO_PLACE: ListingLocation = { county: '', district: '', latitude: '', longitude: '' };
+const placeOf = (item: ManagedListing): ListingLocation => item.location ? { county: item.location.county, district: item.location.district,
+  latitude: item.location.latitude === null ? '' : item.location.latitude.toFixed(2), longitude: item.location.longitude === null ? '' : item.location.longitude.toFixed(2) } : NO_PLACE;
+const samePlace = (a: ListingLocation, b: ListingLocation) => a.county === b.county && a.district === b.district && a.latitude === b.latitude && a.longitude === b.longitude;
 const labels: Record<ManagedListing['status'], string> = {
   DRAFT: '草稿', PENDING_CONFIRMATION: '待確認', ACTIVE: '在售', RESERVED: '已保留',
   SOLD: '已售出', REMOVED: '已移除', EXPIRED: '已失效',
@@ -27,6 +33,7 @@ export function MyListingsScreen({ api, apiUrl, userId, token, onClose, closeReq
   const [loading, setLoading] = useState(false), [error, setError] = useState(''), [notice, setNotice] = useState('');
   const [editing, setEditing] = useState<string | null>(null), [title, setTitle] = useState(''),
     [description, setDescription] = useState(''), [price, setPrice] = useState('');
+  const [place, setPlace] = useState<ListingLocation>(NO_PLACE), [placeOnMap, setPlaceOnMap] = useState(false);
   const [detailId, setDetailId] = useState<string | null>(null);
   const [expiryId, setExpiryId] = useState<string | null>(null),[expiryDate,setExpiryDate]=useState('');
   const alive = useRef(true), sequence = useRef(0), running = useRef(false);
@@ -66,7 +73,7 @@ export function MyListingsScreen({ api, apiUrl, userId, token, onClose, closeReq
   }
   function editorDirty() {
     const item=rows.find(row=>row.id===editing);
-    return !!item&&(title!==item.title||description!==(item.description??'')||price!==(item.price===null?'':String(item.price)));
+    return !!item&&(title!==item.title||description!==(item.description??'')||price!==(item.price===null?'':String(item.price))||!samePlace(place,placeOf(item)));
   }
   function leaveEditor(next:()=>void) {
     if(loading)return;
@@ -81,10 +88,10 @@ export function MyListingsScreen({ api, apiUrl, userId, token, onClose, closeReq
     // Android back leaves the editor or the expiry choice first (返回是回到上一步), and only then 我的商品.
     closeRequestRef.current=()=>editing?leaveEditor(()=>setEditing(null)):expiryId?setExpiryId(null):leaveEditor(onClose);
     return()=>{closeRequestRef.current=null;};
-  },[closeRequestRef,onClose,loading,editing,expiryId,title,description,price,rows]);
+  },[closeRequestRef,onClose,loading,editing,expiryId,title,description,price,place,rows]);
   function openEditor(item:ManagedListing) {
     if(editing===item.id)return;
-    leaveEditor(()=>{setExpiryId(null);setEditing(item.id);setTitle(item.title);setDescription(item.description??'');setPrice(item.price===null?'':String(item.price));});
+    leaveEditor(()=>{setExpiryId(null);setEditing(item.id);setTitle(item.title);setDescription(item.description??'');setPrice(item.price===null?'':String(item.price));setPlace(placeOf(item));setPlaceOnMap(false);});
   }
   function openExpiry(item:ManagedListing) {
     leaveEditor(()=>{setEditing(null);setExpiryDate('');setExpiryId(item.id);});
@@ -98,23 +105,32 @@ export function MyListingsScreen({ api, apiUrl, userId, token, onClose, closeReq
   }
   function extend(item: ManagedListing, date: string) {
     setExpiryDate(date);
-    Alert.alert('確認延長刊登？', `新失效日期：${date}。延長刊登不會自動更新地圖顯示。`, [
+    Alert.alert('確認延長刊登？', `新失效日期：${date}。${mapShownUntilEnd(item) ? '地圖顯示會一起延長。' : ''}`, [
       { text: '取消', style: 'cancel' }, { text: '確認延長',
         onPress: () => void mutate(item, `/listings/${item.id}/extend`, 'POST', { expectedVersion: item.version, expiryDate: date },
           item.status === 'EXPIRED' ? 'ACTIVE' : item.status, `「${item.title}」已延長至 ${date}。`) },
     ]);
   }
   function save(item: ManagedListing) {
-    try { void mutate(item, `/listings/${item.id}`, 'PATCH', listingEditBody(item, title, description, price), item.status, `「${item.title}」資料已更新。`); }
+    try {
+      const moved = !samePlace(place, placeOf(item));
+      if (moved && (!place.county || !place.district || !place.latitude || !place.longitude)) throw new ManagedListingError('請完成商品地點：輸入地址、選行政區或在地圖放上大頭針。');
+      // A new location shows on the map only with the seller's explicit choice right here.
+      const canShow = ['ACTIVE', 'RESERVED'].includes(item.status) && managementTab(item, Date.now()) !== '已失效';
+      const body = { ...listingEditBody(item, title, description, price), ...(moved ? { location: { county: place.county, district: place.district,
+        latitude: Number(place.latitude), longitude: Number(place.longitude) }, ...(canShow ? { mapDisplay: placeOnMap } : {}) } : {}) };
+      void mutate(item, `/listings/${item.id}`, 'PATCH', body, item.status, moved && canShow && placeOnMap ? `「${item.title}」資料已更新，地圖顯示新的大約位置。` : `「${item.title}」資料已更新。`);
+    }
     catch (failure) { setError(failure instanceof Error ? failure.message : '請確認商品資料。'); }
   }
   function mapPresence(item: ManagedListing, display: boolean) {
     if(editorDirty()){setError('請先儲存或取消編輯，再調整地圖顯示。');return;}
-    Alert.alert(display ? '這次在地圖顯示一小時？' : '停止在地圖顯示？',
-      display ? '只顯示商品的約 2 公里模糊位置，不是使用者即時定位。一小時後停止顯示，開啟 App、編輯或延長刊登都不會自動續期。' : '停止地圖顯示，商品刊登與聊天仍保留。', [
-        { text: '不顯示／取消', style: 'cancel' },
-        { text: display ? '同意這次顯示' : '停止顯示', onPress: () => void mutate(item, `/listings/${item.id}/map-presence`, 'PUT',
-          { expectedVersion: item.version, display, consentToMap: display }, item.status, display ? '已手動確認這次地圖顯示，不會自動續期。' : '已停止地圖顯示。') },
+    Alert.alert(display ? '在地圖顯示商品的大約位置？' : '停止在地圖顯示？',
+      display ? '只顯示約 2 公里範圍，不是你的即時定位。會顯示到這次刊登結束（賣出、下架或到期），延長刊登會一起延長，隨時可以停止。' : '停止地圖顯示，商品刊登與聊天仍保留。', [
+        { text: '取消', style: 'cancel' },
+        { text: display ? '在地圖顯示' : '停止顯示', onPress: () => void mutate(item, `/listings/${item.id}/map-presence`, 'PUT',
+          display ? { expectedVersion: item.version, display, consentToMap: true, untilListingEnd: true } : { expectedVersion: item.version, display: false },
+          item.status, display ? '已在地圖顯示，到這次刊登結束為止。' : '已停止地圖顯示。') },
       ]);
   }
   async function share(item: ManagedListing) {
@@ -140,7 +156,7 @@ export function MyListingsScreen({ api, apiUrl, userId, token, onClose, closeReq
     {menuId&&(()=>{const item=rows.find(row=>row.id===menuId);if(!item)return null;const available=managementTab(item,now)!=='已失效',actions:NativeMenuAction[]=[];
  const add=(label:string,run:()=>void,destructive=false)=>actions.push({label,destructive,onPress:()=>{setMenuId(null);run();}});
  if(listingShareUrl(item,apiUrl,__DEV__))add('分享連結',()=>void share(item));
- if(['ACTIVE','RESERVED'].includes(item.status)&&available){add('手動顯示地圖一小時',()=>mapPresence(item,true));if(item.mapVisibleUntil&&Date.parse(item.mapVisibleUntil)>now)add('停止地圖顯示',()=>mapPresence(item,false));}
+ if(['ACTIVE','RESERVED'].includes(item.status)&&available&&item.location){if(!mapShownUntilEnd(item,now))add('在地圖顯示',()=>mapPresence(item,true));if(mapShown(item,now))add('停止地圖顯示',()=>mapPresence(item,false));}
  if(['DRAFT','ACTIVE','RESERVED','EXPIRED'].includes(item.status)){
 
  if(item.status==='ACTIVE'&&managementTab(item,now)==='在售')add('標記保留',()=>askStatus(item,'reserve','RESERVED'));
@@ -162,7 +178,7 @@ export function MyListingsScreen({ api, apiUrl, userId, token, onClose, closeReq
             <Text style={s.muted}>{item.location ? `${item.location.county}${item.location.district}` : '地點未填'}{item.expiresAt ? ` · 至 ${item.expiresAt.slice(0, 10)}` : ''}</Text></View></View>
         <ProductInterest kind="listing" id={item.id} compact readOnly/>
         {detailId === item.id && !!item.description && <Text style={s.body}>{item.description}</Text>}
-        <Text style={s.muted}>{item.mapVisibleUntil && Date.parse(item.mapVisibleUntil) > now ? `地圖顯示至 ${new Date(item.mapVisibleUntil).toLocaleTimeString('zh-TW', { hour: '2-digit', minute: '2-digit' })}；不會自動續期` : '目前不在地圖顯示；需手動確認這次顯示'}</Text>
+        <Text style={s.muted}>{mapStatusText(item, now)}</Text>
         {detailId === item.id && <Text style={s.muted}>分類：{item.category ?? '未分類'} · 建立日期：{item.createdAt.slice(0, 10)} · 商品編號：{item.id}</Text>}
         <View style={s.actions}><View style={{flex:1}}>{cardAction(detailId === item.id ? '收合詳情' : '查看詳情', () => setDetailId(current => current === item.id ? null : item.id))}</View>{(()=>{
           const state=managementTab(item,now);
@@ -175,6 +191,11 @@ export function MyListingsScreen({ api, apiUrl, userId, token, onClose, closeReq
           <Text style={s.fieldLabel}>商品名稱</Text><TextInput placeholderTextColor={iosColors.secondaryLabel} accessibilityLabel="編輯商品名稱" value={title} onChangeText={setTitle} maxLength={100} style={s.input} />
           <Text style={s.fieldLabel}>商品說明</Text><TextInput placeholderTextColor={iosColors.secondaryLabel} accessibilityLabel="編輯商品說明" value={description} onChangeText={setDescription} multiline scrollEnabled maxLength={3000} style={[s.input, s.description]} />
           <Text style={s.fieldLabel}>售價（NT$，0 代表免費贈送）</Text><TextInput placeholderTextColor={iosColors.secondaryLabel} accessibilityLabel="編輯商品售價，新臺幣" value={price} onChangeText={setPrice} keyboardType="decimal-pad" style={s.input} />
+          <Text style={s.fieldLabel}>商品地點</Text>
+          <ListingLocationPicker api={api} value={place} disabled={loading} onChange={next => { setPlace(next); setPlaceOnMap(false); }} />
+          {!samePlace(place, placeOf(item)) && ['ACTIVE', 'RESERVED'].includes(item.status) && managementTab(item, now) !== '已失效' &&
+            <Pressable accessibilityRole="checkbox" accessibilityState={{ checked: placeOnMap }} disabled={loading} onPress={() => setPlaceOnMap(on => !on)} style={s.check}>
+              <Text style={s.body}>{placeOnMap ? '☑' : '☐'} 在地圖顯示新的大約位置（到這次刊登結束）</Text></Pressable>}
           <View style={s.actions}>{action('取消編輯', () => leaveEditor(()=>setEditing(null)))}{action('儲存修改', () => save(item))}</View>
           <View style={s.dangerZone}><Text style={s.subheading}>移除商品</Text><Text style={s.muted}>移除會停止刊登，未儲存的修改不會套用。此操作需再次確認。</Text>{action('移除商品',()=>askStatus(item,'remove','REMOVED'),true)}</View>
           <Text style={s.subheading}>額外選項</Text>
@@ -222,6 +243,7 @@ const s = StyleSheet.create({
   dangerText: { color: iosColors.danger }, disabled: { opacity: 0.45 },
   editor: { gap: iosSpacing.sm, borderTopColor: iosColors.separator, borderTopWidth: StyleSheet.hairlineWidth, padding: iosSpacing.md, backgroundColor: iosColors.surfaceSecondary, borderRadius: iosRadius.control },
   dangerZone: {padding:iosSpacing.md,gap:iosSpacing.sm,borderRadius:iosRadius.control,backgroundColor:iosColors.dangerSoft},
+  check: { minHeight: minimumTapSize, justifyContent: 'center' },
   input: { minHeight: 50, borderWidth: StyleSheet.hairlineWidth, borderColor: iosColors.separator, borderRadius: iosRadius.control, backgroundColor: iosColors.surface, padding: iosSpacing.sm, ...iosType.body, color: iosColors.label },
   description: { height: 110, textAlignVertical: 'top' }, footer: { gap: iosSpacing.sm, alignItems: 'center', padding: iosSpacing.md },
   notice: { ...iosType.footnote, color: iosColors.brand, backgroundColor: iosColors.brandSoft, marginHorizontal: iosSpacing.lg, padding: iosSpacing.sm, borderRadius: iosRadius.control },

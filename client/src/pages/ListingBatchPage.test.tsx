@@ -8,6 +8,10 @@ import { listingCreationJournal, parseListingCreationJournal } from '../lib/list
 import { pendingRequestKey, privatePendingStore } from '../lib/webPendingStore';
 import { photoUploadJournal, parsePhotoUploadJournal } from '../lib/listingPhotoUploadWeb';
 import { sellerDraftJournal, parseSellerDraftJournal } from '../lib/sellerDraftWeb';
+vi.mock('maplibre-gl/dist/maplibre-gl-worker.mjs?worker&url', () => ({ default: '/synthetic-map-worker.js' }));
+vi.mock('maplibre-gl', () => ({ setWorkerUrl: vi.fn(),
+  Map: class { on = vi.fn(); easeTo = vi.fn(); remove = vi.fn(); getSource = vi.fn(); },
+  Marker: class { setLngLat() { return this; } addTo() { return this; } on() { return this; } setDraggable() { return this; } remove() {} getLngLat() { return { lng: 121.53, lat: 25.05 }; } } }));
 const pending = vi.hoisted(() => new Map<string, string>());
 const compose=vi.hoisted(()=>new Map<string,string>());
 vi.mock('../lib/webPendingStore', async importOriginal => ({ ...await importOriginal<typeof import('../lib/webPendingStore')>(), privatePendingStore: {
@@ -180,21 +184,22 @@ describe('web private batch listing flow', () => {
         if (method === 'POST' && path.endsWith('/abandon') && !receipts.has(id)) receipts.set(id, { receipt: { clientListingId: id, requestHash: JSON.parse(String(init?.body)).requestHash, state: 'ABANDONED', listingId: null, createdAt: '2026-10-01T00:00:00.000Z' }, listing: null });
         return receipts.has(id) ? { ok: true, status: 200, json: async () => receipts.get(id) } : { ok: false, status: 404, json: async () => ({ error: 'Receipt not found', errorCode: 'LISTING_CREATE_NOT_FOUND' }) };
       }
+      if (path.endsWith('/places/search') && method === 'POST') return { ok: true, status: 200, json: async () => ({ results: [{ label: '中山區，臺北市', county: '臺北市', district: '中山區', latitude: 25.05, longitude: 121.53 }] }) };
       throw new Error(`Unexpected ${method} ${path}`);
     }));
   });
   afterEach(() => { localStorage.removeItem('user-locale'); vi.restoreAllMocks(); });
 
-  function fillSharedDetails() {
+  // County and district menus place the pin at the district centre through the place search.
+  async function fillSharedDetails() {
     fireEvent.change(screen.getByLabelText('縣市'), { target: { value: '臺北市' } });
     fireEvent.change(screen.getByLabelText('行政區'), { target: { value: '中山區' } });
-    fireEvent.change(screen.getByLabelText('緯度（度）'), { target: { value: '25.05' } });
-    fireEvent.change(screen.getByLabelText('經度（度）'), { target: { value: '121.53' } });
-    fireEvent.click(screen.getByLabelText(/同意這次將商品約略位置/));
+    await screen.findByText('已放在中山區中心，可拖曳大頭針調整');
+    fireEvent.click(screen.getByLabelText(/在地圖顯示商品的大約位置/));
   }
   const view = (value = auth) => <MemoryRouter><AuthContext.Provider value={value}><ListingBatchPage /></AuthContext.Provider></MemoryRouter>;
   async function publishOne() {
-    await screen.findByDisplayValue('二手檯燈'); fillSharedDetails();
+    await screen.findByDisplayValue('二手檯燈'); await fillSharedDetails();
     fireEvent.click(screen.getByLabelText(/我已逐欄確認第 1 件/)); fireEvent.click(screen.getByText('確認並刊登'));
   }
   async function uploadInput() {
@@ -212,7 +217,7 @@ describe('web private batch listing flow', () => {
     expect(review).not.toBeChecked();
     expect(screen.getByLabelText('縣市')).toHaveFocus();
     expect(screen.getByLabelText('縣市')).toHaveAttribute('aria-invalid', 'true');
-    fillSharedDetails();
+    await fillSharedDetails();
     fireEvent.change(screen.getByLabelText('賣家售價（TWD）'), { target: { value: '' } });
     fireEvent.click(review);
     expect(screen.getByLabelText('賣家售價（TWD）')).toHaveFocus();
@@ -226,7 +231,7 @@ describe('web private batch listing flow', () => {
     showUploadedPrivatePhoto = true;
     render(<MemoryRouter><AuthContext.Provider value={auth}><ListingBatchPage /></AuthContext.Provider></MemoryRouter>);
     await screen.findByDisplayValue('二手檯燈');
-    fillSharedDetails();
+    await fillSharedDetails();
     fireEvent.click(screen.getByText('確認並刊登'));
     expect(screen.getByLabelText(/我已逐欄確認第 1 件/)).toHaveFocus();
     expect(await screen.findByText('請先逐欄確認這件商品的照片、內容及售價。')).toBeInTheDocument();
@@ -239,7 +244,7 @@ describe('web private batch listing flow', () => {
     render(<MemoryRouter><AuthContext.Provider value={auth}><ListingBatchPage /></AuthContext.Provider></MemoryRouter>);
     await screen.findByDisplayValue('二手檯燈');
     fireEvent.change(screen.getByLabelText(/自訂失效日期/,{selector:'input'}), { target: { value: '2030-01-05' } });
-    fillSharedDetails();
+    await fillSharedDetails();
     const review = screen.getByLabelText(/我已逐欄確認第 1 件/);
     fireEvent.click(review);
     expect(review).toBeChecked();
@@ -249,10 +254,10 @@ describe('web private batch listing flow', () => {
     fireEvent.click(screen.getByRole('button', { name: '開啟「自訂失效日期（不填預設 30 天）」日曆' }));
     fireEvent.click(screen.getByRole('button', { name: '選擇 2030-01-31' }));
     expect(review).not.toBeChecked();
-    expect(screen.getByLabelText(/同意這次將商品約略位置/)).not.toBeChecked();
+    expect(screen.getByLabelText(/在地圖顯示商品的大約位置/)).not.toBeChecked();
     fireEvent.click(review);
     expect(review).toBeChecked(); // Declining the map still permits review/publication.
-    fireEvent.click(screen.getByLabelText(/同意這次將商品約略位置/));
+    fireEvent.click(screen.getByLabelText(/在地圖顯示商品的大約位置/));
     expect(review).not.toBeChecked();
     fireEvent.click(review);
     expect(review).toBeChecked();
@@ -292,7 +297,7 @@ describe('web private batch listing flow', () => {
     });
     render(<MemoryRouter><AuthContext.Provider value={auth}><ListingBatchPage /></AuthContext.Provider></MemoryRouter>);
     await screen.findByDisplayValue('賣家確認的檯燈');
-    fillSharedDetails();
+    await fillSharedDetails();
     const review = screen.getByLabelText(/我已逐欄確認第 1 件/);
     fireEvent.click(review);
     await act(async () => tick!());
@@ -308,7 +313,7 @@ describe('web private batch listing flow', () => {
     manyPrivateDrafts = 3; completedPrivateDrafts = true;
     render(<MemoryRouter><AuthContext.Provider value={auth}><ListingBatchPage /></AuthContext.Provider></MemoryRouter>);
     await screen.findByDisplayValue('測試商品 1');
-    fillSharedDetails();
+    await fillSharedDetails();
     const reviews = screen.getAllByLabelText(/我已逐欄確認第/);
     fireEvent.click(reviews[0]); fireEvent.click(reviews[2]);
     fireEvent.click(screen.getByText('刊登已逐件確認的商品（2）'));
@@ -326,7 +331,7 @@ describe('web private batch listing flow', () => {
     manyPrivateDrafts = 3; completedPrivateDrafts = true; rejectPublicationAt = 2;
     render(<MemoryRouter><AuthContext.Provider value={auth}><ListingBatchPage /></AuthContext.Provider></MemoryRouter>);
     await screen.findByDisplayValue('測試商品 1');
-    fillSharedDetails();
+    await fillSharedDetails();
     for (const review of screen.getAllByLabelText(/我已逐欄確認第/)) fireEvent.click(review);
     fireEvent.click(screen.getByText('刊登已逐件確認的商品（3）'));
     await screen.findByText(/已確認刊登 1 件；本件未完成/);
@@ -341,7 +346,7 @@ describe('web private batch listing flow', () => {
     manyPrivateDrafts = 3; completedPrivateDrafts = true; losePublicationAt = 2;
     render(<MemoryRouter><AuthContext.Provider value={auth}><ListingBatchPage /></AuthContext.Provider></MemoryRouter>);
     await screen.findByDisplayValue('測試商品 1');
-    fillSharedDetails();
+    await fillSharedDetails();
     for (const review of screen.getAllByLabelText(/我已逐欄確認第/)) fireEvent.click(review);
     fireEvent.click(screen.getByText('刊登已逐件確認的商品（3）'));
     await screen.findByText('前次刊登結果尚未確認');
@@ -379,7 +384,7 @@ describe('web private batch listing flow', () => {
     showUploadedPrivatePhoto = true; holdSellerSave = true;
     render(<MemoryRouter><AuthContext.Provider value={auth}><ListingBatchPage /></AuthContext.Provider></MemoryRouter>);
     await screen.findByDisplayValue('二手檯燈');
-    fillSharedDetails();
+    await fillSharedDetails();
     fireEvent.click(screen.getByLabelText(/我已逐欄確認第 1 件/));
     const publish = screen.getByText('確認並刊登');
     fireEvent.click(publish); fireEvent.click(publish);
@@ -512,11 +517,7 @@ describe('web private batch listing flow', () => {
     await screen.findByText('請完成台灣縣市、行政區與有效位置');
     expect(calls.some(call => call.path.endsWith('/listings'))).toBe(false);
 
-    fireEvent.change(screen.getByLabelText('縣市'), { target: { value: '臺北市' } });
-    fireEvent.change(screen.getByLabelText('行政區'), { target: { value: '中山區' } });
-    fireEvent.change(screen.getByLabelText('緯度（度）'), { target: { value: '25.05' } });
-    fireEvent.change(screen.getByLabelText('經度（度）'), { target: { value: '121.53' } });
-    fireEvent.click(screen.getByLabelText(/同意這次將商品約略位置/));
+    await fillSharedDetails();
     fireEvent.click(screen.getByLabelText(/我已逐欄確認第 1 件/));
     fireEvent.click(screen.getByText('確認並刊登'));
     await waitFor(() => expect(calls.some(call => call.path.endsWith('/listings') && call.method === 'POST')).toBe(true));
@@ -551,11 +552,7 @@ describe('web private batch listing flow', () => {
     await screen.findByDisplayValue('賣家確認的檯燈');
     await waitFor(() => expect(aiTick).toBeDefined());
     fireEvent.change(screen.getByLabelText('品牌（選填）'), { target: { value: '自有品牌' } });
-    fireEvent.change(screen.getByLabelText('縣市'), { target: { value: '臺北市' } });
-    fireEvent.change(screen.getByLabelText('行政區'), { target: { value: '中山區' } });
-    fireEvent.change(screen.getByLabelText('緯度（度）'), { target: { value: '25.05' } });
-    fireEvent.change(screen.getByLabelText('經度（度）'), { target: { value: '121.53' } });
-    fireEvent.click(screen.getByLabelText(/同意這次將商品約略位置/));
+    await fillSharedDetails();
     fireEvent.click(screen.getByLabelText(/我已逐欄確認第 1 件/));
     fireEvent.click(screen.getByText('確認並刊登'));
     await waitFor(() => expect(releaseSellerSave).toBeDefined());
@@ -574,11 +571,7 @@ describe('web private batch listing flow', () => {
     const input = await uploadInput();
     fireEvent.change(input, { target: { files: [new File(['photo'], 'lamp.jpg', { type: 'image/jpeg' })] } });
     await screen.findByDisplayValue('二手檯燈');
-    fireEvent.change(screen.getByLabelText('縣市'), { target: { value: '臺北市' } });
-    fireEvent.change(screen.getByLabelText('行政區'), { target: { value: '中山區' } });
-    fireEvent.change(screen.getByLabelText('緯度（度）'), { target: { value: '25.05' } });
-    fireEvent.change(screen.getByLabelText('經度（度）'), { target: { value: '121.53' } });
-    fireEvent.click(screen.getByLabelText(/同意這次將商品約略位置/));
+    await fillSharedDetails();
     fireEvent.click(screen.getByLabelText(/我已逐欄確認第 1 件/));
     fireEvent.click(screen.getByText('確認並刊登'));
     await screen.findByText(/前次刊登結果尚未確認/);
@@ -601,11 +594,7 @@ describe('web private batch listing flow', () => {
     const input = await uploadInput();
     fireEvent.change(input, { target: { files: [new File(['photo'], 'lamp.jpg', { type: 'image/jpeg' })] } });
     await screen.findByDisplayValue('二手檯燈');
-    fireEvent.change(screen.getByLabelText('縣市'), { target: { value: '臺北市' } });
-    fireEvent.change(screen.getByLabelText('行政區'), { target: { value: '中山區' } });
-    fireEvent.change(screen.getByLabelText('緯度（度）'), { target: { value: '25.05' } });
-    fireEvent.change(screen.getByLabelText('經度（度）'), { target: { value: '121.53' } });
-    fireEvent.click(screen.getByLabelText(/同意這次將商品約略位置/));
+    await fillSharedDetails();
     fireEvent.click(screen.getByLabelText(/我已逐欄確認第 1 件/));
     const retain = async (key:string,body:string) => { if(pending.has(key)&&pending.get(key)!==body)throw Error('Different operation');pending.set(key,body); };
     // Fail publication persistence, not the two preceding draft checks.

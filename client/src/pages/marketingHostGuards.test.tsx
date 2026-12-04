@@ -8,6 +8,10 @@ import MyListingsPage from './MyListingsPage';
 import { marketplaceOrigin } from '../lib/managedListingWeb';
 
 const drafts = vi.hoisted(() => new Map<string, string>());
+vi.mock('maplibre-gl/dist/maplibre-gl-worker.mjs?worker&url', () => ({ default: '/synthetic-map-worker.js' }));
+vi.mock('maplibre-gl', () => ({ setWorkerUrl: vi.fn(),
+  Map: class { on = vi.fn(); easeTo = vi.fn(); remove = vi.fn(); getSource = vi.fn(); },
+  Marker: class { setLngLat() { return this; } addTo() { return this; } on() { return this; } setDraggable() { return this; } remove() {} getLngLat() { return { lng: 121.53, lat: 25.05 }; } } }));
 vi.mock('../lib/webPendingStore',async original=>({...await original<typeof import('../lib/webPendingStore')>(),privatePendingStore:{get:async(key:string)=>drafts.get(key)??null,composerDraftKeys:async(scope:string)=>[...drafts.keys()].filter(key=>key.startsWith(scope+'.listing-compose.')),clearComposerDraft:async(key:string,body:string)=>drafts.get(key)===body?drafts.delete(key):false,replaceDraft:async(key:string,expected:string|null,raw:string)=>{if((drafts.get(key)??null)!==expected)throw Error('CAS');drafts.set(key,raw);}}}));
 beforeEach(() => { localStorage.setItem('user-locale','zh-TW'); drafts.clear(); });
 vi.mock('../components/PrivateMarketplacePhoto',()=>({default:()=> <span>合成私人照片</span>}));

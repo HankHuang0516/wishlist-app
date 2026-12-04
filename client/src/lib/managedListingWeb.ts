@@ -20,7 +20,11 @@ export type ManagedListing = {
   id: string; ownerUserId: number; version: number; title: string; description: string | null;
   status: ManagedStatus; condition: 'NEW' | 'USED'; category: string | null; price: number | null;
   mapVisibleUntil?: string | null;
-  createdAt: string; publishedAt: string | null; expiresAt: string | null; location: { county: string; district: string } | null;
+  /** The seller chose display until this listing ends (it follows extensions); false for a legacy one-hour check-in. */
+  mapUntilListingEnd?: boolean;
+  createdAt: string; publishedAt: string | null; expiresAt: string | null;
+  /** The public ~2 km grid point, when the server sent one; used to prefill the location editor. */
+  location: { county: string; district: string; publicLatitude?: number; publicLongitude?: number } | null;
   media: { id: string; thumbnailUrl: string; capturePurpose: string }[];
 };
 export type ManagementTab = '在售' | '已保留' | '已售出' | '已失效' | '草稿' | '已移除';
@@ -33,6 +37,7 @@ function record(value: unknown): Record<string, unknown> {
 const text = (value: unknown, max: number) => typeof value === 'string' && !!value.trim() && value.length <= max;
 const optionalText = (value: unknown, max: number) => value === null || typeof value === 'string' && value.length <= max;
 const date = (value: unknown) => typeof value === 'string' && Number.isFinite(Date.parse(value));
+const publicPoint = (value: unknown, low: number, high: number): value is number => typeof value === 'number' && Number.isFinite(value) && value >= low && value <= high;
 
 /** Only the signed-in owner's projected fields enter the management UI. */
 export function parseManagedListing(value: unknown, userId: number, apiUrl: string, local = false): ManagedListing {
@@ -43,6 +48,7 @@ export function parseManagedListing(value: unknown, userId: number, apiUrl: stri
       !['NEW', 'USED'].includes(String(row.condition)) || !optionalText(row.category, 50) ||
       !date(row.createdAt) || !(row.publishedAt === null || date(row.publishedAt)) ||
       !(row.mapVisibleUntil === undefined || row.mapVisibleUntil === null || date(row.mapVisibleUntil)) ||
+      !(row.mapUntilListingEnd === undefined || typeof row.mapUntilListingEnd === 'boolean') ||
       !(row.expiresAt === null || date(row.expiresAt)) || row.currency !== 'TWD' ||
       !Array.isArray(row.media) || row.media.length > 8 || !(row.location === null || typeof row.location === 'object' && !Array.isArray(row.location))) throw new ManagedListingError();
   const price = row.price === null ? null : typeof row.price === 'string' && /^\d{1,10}(?:\.\d{1,2})?$/.test(row.price) ? Number(row.price) : NaN;
@@ -61,9 +67,10 @@ export function parseManagedListing(value: unknown, userId: number, apiUrl: stri
   return { id: row.id as string, ownerUserId: userId, version: row.version as number, title: row.title as string,
     description: row.description as string | null, status: row.status as ManagedStatus,
     condition: row.condition as ManagedListing['condition'], category: row.category as string | null, price,
-    mapVisibleUntil: row.mapVisibleUntil as string | null | undefined ?? null,
+    mapVisibleUntil: row.mapVisibleUntil as string | null | undefined ?? null, mapUntilListingEnd: row.mapUntilListingEnd === true,
     createdAt: row.createdAt as string, publishedAt: row.publishedAt as string | null, expiresAt: row.expiresAt as string | null,
-    location: location ? { county: location.county as string, district: location.district as string } : null, media };
+    location: location ? { county: location.county as string, district: location.district as string,
+      ...(publicPoint(location.publicLatitude, 20, 26.6) && publicPoint(location.publicLongitude, 117, 123.8) ? { publicLatitude: location.publicLatitude, publicLongitude: location.publicLongitude } : {}) } : null, media };
 }
 
 export function parseManagedListingPage(value: unknown, userId: number, apiUrl: string, local = false) {

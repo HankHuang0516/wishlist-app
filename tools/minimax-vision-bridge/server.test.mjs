@@ -263,5 +263,5 @@ test('a photo that cannot be fetched yet is tried again with growing waits; othe
     assert.equal(calls, 1, 'not retried');
     calls = 0;
     await assert.rejects(retryFreshPhoto(async () => { calls++; throw new Error('IMAGE_FETCH_FAILED'); }, { sleep: async () => {} }), /IMAGE_FETCH_FAILED/);
-    assert.equal(calls, 5, 'gives up after four waits');
+    assert.equal(calls, 4, 'gives up after three waits');
 });

@@ -223,8 +223,9 @@ export async function recognizeExternalCandidateImage(url, imageHost, options = 
 
 // 2026-12-04: a photo the seller has just uploaded is stored on Flickr, and Flickr serves its full-size rendition only
 // after a short while (2 s and 7 s after upload failed, 38 s worked). The server answers 404 until then, so a job claimed
-// at once failed with IMAGE_FETCH_FAILED. Retry that one failure, with growing waits, before giving up.
-export const FRESH_PHOTO_RETRY_MS = [5000, 15000, 30000, 60000];
+// at once failed with IMAGE_FETCH_FAILED. The server now serves such a photo itself for its first minutes; this retry is
+// the backstop, for listing photos only, so a link that never works cannot hold up the queue for long.
+export const FRESH_PHOTO_RETRY_MS = [5000, 15000, 30000];
 export async function retryFreshPhoto(run, { delays = FRESH_PHOTO_RETRY_MS, sleep = ms => new Promise(resolve => setTimeout(resolve, ms)) } = {}) {
     for (let attempt = 0; ; attempt++) {
         try { return await run(); }

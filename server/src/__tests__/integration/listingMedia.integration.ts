@@ -409,6 +409,10 @@ describe('real listing photo upload / private read / PostgreSQL', () => {
             expect((await image(uploaded.body.id, 'thumbnail', seller)).status).toBe(200);
             expect((await image(uploaded.body.id)).status).toBe(404);                      // anonymous: same access check
             expect((await image(uploaded.body.id, 'image', third)).status).toBe(404);      // another account
+            const removed = await upload(); expect(removed.status).toBe(201);
+            expect((await image(removed.body.id, 'image', seller)).status).toBe(200);
+            await prisma.listingMedia.delete({ where: { id: removed.body.id } });
+            expect((await image(removed.body.id, 'image', seller)).status).toBe(404);     // removed: nothing from memory
             clearFreshUploads();
             expect((await image(uploaded.body.id, 'image', seller)).status).toBe(404);     // past the window, Flickr still down
             readRemote.mockResolvedValue(await sharp(jpeg).jpeg().toBuffer());

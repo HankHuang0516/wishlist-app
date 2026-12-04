@@ -121,7 +121,7 @@ export async function uploadListingMedia(req: AuthRequest, res: Response) {
         else throw new MediaStorageConfigurationError();
         id = randomUUID();
         const remote = provider === 'flickr' ? await flickrStorage.upload(id, photo.image) : null;
-        if (remote) { flickrPhotoId = remote.photoId; rememberFreshUpload(id, photo.image, photo.thumbnail); }
+        if (remote) flickrPhotoId = remote.photoId;
         else await storage.write(id, photo.image, photo.thumbnail);
         persisted = true;
         const base = `${getApiUrl().trim().replace(/\/$/, '')}/listing-media/${id}`;
@@ -148,6 +148,7 @@ export async function uploadListingMedia(req: AuthRequest, res: Response) {
                 return { media, created: true };
             });
             if (!record.created) { await rollbackUpload(id, flickrPhotoId); persisted = false; }
+            else if (flickrPhotoId) rememberFreshUpload(id, photo.image, photo.thumbnail);
             return res.status(record.created ? 201 : 200).json(record.media);
         } catch (error) {
             await rollbackUpload(id, flickrPhotoId).catch(() => console.error('Photo rollback cleanup needs retry; details withheld'));
@@ -193,6 +194,8 @@ export async function getListingMedia(req: AuthRequest, res: Response) {
             catch (error) {
                 const fresh = freshUpload(id, variant as 'image' | 'thumbnail');
                 if (!fresh) throw error;
+                // The photo may have been removed while Flickr was being asked: answer only if it still exists.
+                if (!await prisma.listingMedia.findUnique({ where: { id }, select: { id: true } })) { freshUploads.delete(id); throw error; }
                 return res.set({ 'Content-Type': 'image/webp', 'X-Content-Type-Options': 'nosniff', 'Cache-Control': 'private, no-store',
                     'Content-Disposition': 'inline; filename="listing-photo.webp"' }).send(fresh);
             }

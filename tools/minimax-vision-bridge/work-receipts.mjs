@@ -42,11 +42,11 @@ export function workReceipts(workerId, metric, { root = join(homedir(), '.local/
 export function workerHeartbeat(file, { intervalSeconds = 3, minGapMs = 15_000, now = () => Date.now() } = {}) {
   const state = { pid: process.pid, startedAt: new Date(now()).toISOString(), intervalSeconds,
     lastPollAt: null, lastPollStatus: null, lastItemAt: null, lastError: null, lastErrorAt: null };
-  let lastWrite = 0, writing = Promise.resolve();
+  let lastWrite = 0, writes = 0, writing = Promise.resolve();
   const write = force => {
     if (!force && now() - lastWrite < minGapMs) return writing;
     lastWrite = now();
-    const body = JSON.stringify(state), temporary = `${file}.tmp`;
+    const body = JSON.stringify(state), temporary = `${file}.${process.pid}.${++writes}.tmp`;
     return (writing = writing.then(() => writeFile(temporary, body, { mode: 0o600 }))
       .then(() => rename(temporary, file)).catch(() => { /* the stale heartbeat is the signal */ }));
   };

@@ -19,7 +19,7 @@ const apiBase = process.env.WISHLIST_MINIMAX_API_URL || 'https://wishlist-app-pr
 const token = process.env.WISHLIST_MINIMAX_CALLBACK_TOKEN;
 const once = process.argv.includes('--once');
 const receipts = workReceipts('wishlist-marketing', 'marketing_sets_generated');
-const heartbeat = workerHeartbeat(fileURLToPath(new URL('./heartbeat.json', import.meta.url)));
+const heartbeat = workerHeartbeat(fileURLToPath(new URL('./marketing-heartbeat.json', import.meta.url)));
 const qaLoopback = process.env.NODE_ENV === 'test' && /^http:\/\/127\.0\.0\.1:\d+\/api$/.test(apiBase);
 if (!token || token.length < 32 || !(/^https:\/\/[a-z0-9.-]+\/api$/i.test(apiBase) || qaLoopback))
   throw new Error('WORKER_CONFIG_INVALID');
@@ -165,7 +165,8 @@ async function cycle() {
     const reason = error instanceof Error && /^[A-Z][A-Z0-9_]{2,64}$/.test(error.message)
       ? error.message : 'WORKER_UNKNOWN';
     process.stderr.write(`Marketing job ${job.id}: ${reason}; fail callback ${failure?.status ?? 'unavailable'}\n`);
-    await heartbeat.failed(reason);
+    // "image http" makes the monitor name a photo download failure media_download_failed.
+    await heartbeat.failed(reason === 'IMAGE_FETCH_FAILED' ? `image http ${reason}` : reason);
   } finally {
     await rm(dir, { recursive: true, force: true });
   }

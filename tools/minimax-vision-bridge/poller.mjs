@@ -7,7 +7,7 @@ const API = process.env.WISHLIST_MINIMAX_API_URL || 'https://wishlist-app-produc
 const token = process.env.WISHLIST_MINIMAX_CALLBACK_TOKEN;
 const once = process.argv.includes('--once');
 const receipts = workReceipts('wishlist-vision', 'images_recognized');
-const heartbeat = workerHeartbeat(fileURLToPath(new URL('./heartbeat.json', import.meta.url)));
+const heartbeat = workerHeartbeat(fileURLToPath(new URL('./vision-heartbeat.json', import.meta.url)));
 
 if (!token || token.length < 32) throw new Error('WISHLIST_MINIMAX_CALLBACK_TOKEN must be configured locally');
 if (!/^https:\/\/[a-z0-9.-]+\/api$/i.test(API)) throw new Error('WISHLIST_MINIMAX_API_URL must be an HTTPS API origin');
@@ -31,9 +31,9 @@ async function cycle() {
         !['WISH', 'LISTING_DRAFT', 'EXTERNAL_CANDIDATE'].includes(kind) ||
         (kind === 'EXTERNAL_CANDIDATE' && !validExternalImageUrl(job.imageUrl, job.imageHost))) throw new Error('POLL_BAD_JOB');
     let body;
-    try { body = { status: 'COMPLETED', result: await retryFreshPhoto(() => kind === 'LISTING_DRAFT'
-        ? recognizeListingImage(job.imageUrl, { authToken: token }) : kind === 'EXTERNAL_CANDIDATE'
-            ? recognizeExternalCandidateImage(job.imageUrl, job.imageHost) : recognizeImage(job.imageUrl)) }; }
+    try { body = { status: 'COMPLETED', result: kind === 'LISTING_DRAFT'
+        ? await retryFreshPhoto(() => recognizeListingImage(job.imageUrl, { authToken: token })) : kind === 'EXTERNAL_CANDIDATE'
+            ? await recognizeExternalCandidateImage(job.imageUrl, job.imageHost) : await recognizeImage(job.imageUrl) }; }
     catch (error) {
         const code = safeVisionError(error);
         // launchd may discard stderr. Persist only bounded, sanitized metadata;

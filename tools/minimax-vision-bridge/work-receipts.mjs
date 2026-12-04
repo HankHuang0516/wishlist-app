@@ -3,7 +3,7 @@
 // Nothing here may disturb the job: a failed write stays queued, and the missing heartbeat tells the monitor
 // to stop claiming those hours were fully observed.
 import { createHash } from 'node:crypto';
-import { appendFile, chmod, mkdir, writeFile } from 'node:fs/promises';
+import { appendFile, chmod, mkdir, rename, writeFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 
@@ -32,5 +32,34 @@ export function workReceipts(workerId, metric, { root = join(homedir(), '.local/
       pending.push({ v: 1, key: createHash('sha256').update(`${workerId}:${jobId}`).digest('hex'), metric, at: Date.now() });
       return run();
     },
+  };
+}
+
+// 2026-12-04: the photo AI failed every job for a while and nothing raised an alarm, because the monitor could only
+// see that the process existed. This writes the heartbeat file the monitor already reads for other workers
+// (lastPollAt, lastPollStatus, lastItemAt, lastError, lastErrorAt): a recorded error with no later result shows the
+// worker as degraded, and the hub raises an alert. Only fixed codes are written, never URLs, prompts or tokens.
+export function workerHeartbeat(file, { intervalSeconds = 3, minGapMs = 15_000, now = () => Date.now() } = {}) {
+  const state = { pid: process.pid, startedAt: new Date(now()).toISOString(), intervalSeconds,
+    lastPollAt: null, lastPollStatus: null, lastItemAt: null, lastError: null, lastErrorAt: null };
+  let lastWrite = 0, writing = Promise.resolve();
+  const write = force => {
+    if (!force && now() - lastWrite < minGapMs) return writing;
+    lastWrite = now();
+    const body = JSON.stringify(state), temporary = `${file}.tmp`;
+    return (writing = writing.then(() => writeFile(temporary, body, { mode: 0o600 }))
+      .then(() => rename(temporary, file)).catch(() => { /* the stale heartbeat is the signal */ }));
+  };
+  const stampNow = () => new Date(now()).toISOString();
+  return {
+    state,
+    // A poll that reached the server (a job or no job) is 200 for the monitor; anything else is recorded as a poll error.
+    polled(status) {
+      state.lastPollAt = stampNow(); state.lastPollStatus = status === 204 ? 200 : status;
+      if (state.lastPollStatus !== 200) { state.lastError = `pending HTTP ${status}`; state.lastErrorAt = state.lastPollAt; }
+      return write(state.lastPollStatus !== 200);
+    },
+    succeeded() { state.lastItemAt = stampNow(); return write(true); },
+    failed(code) { state.lastError = String(code).replace(/[^A-Za-z0-9_ :-]/g, '').slice(0, 80); state.lastErrorAt = stampNow(); return write(true); },
   };
 }

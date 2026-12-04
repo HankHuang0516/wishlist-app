@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { once, EventEmitter } from 'node:events';
 import { Readable } from 'node:stream';
 import { createBridge, isPublicIpv4, pinnedExternalFetch, parseListingVisionDescription, parseVisionDescription, recognizeListingImage,
-    recognizeExternalCandidateImage, safeVisionError, validExternalImageUrl, validImageUrl } from './server.mjs';
+    recognizeExternalCandidateImage, retryFreshPhoto, safeVisionError, validExternalImageUrl, validImageUrl } from './server.mjs';
 
 const imageUrl = 'https://wishlist-app-production.up.railway.app/api/listing-media/41fe5714-b31f-475d-b040-01e2a5c2e1cb/image';
 const token = 'local-pilot-test-token-1234567890';
@@ -249,4 +249,19 @@ test('loopback bridge never returns an unrecognized uppercase upstream secret', 
         }
         assert.equal(result?.error, 'VISION_UNAVAILABLE');
     } finally { server.close(); }
+});
+
+// 2026-12-04: Flickr serves a just-uploaded photo's full-size rendition only after a short while.
+test('a photo that cannot be fetched yet is tried again with growing waits; other failures are not', async () => {
+    const waits = [];
+    let calls = 0;
+    const result = await retryFreshPhoto(async () => { calls++; if (calls < 3) throw new Error('IMAGE_FETCH_FAILED'); return 'ok'; },
+        { sleep: async ms => { waits.push(ms); } });
+    assert.equal(result, 'ok'); assert.deepEqual(waits, [5000, 15000]);
+    calls = 0;
+    await assert.rejects(retryFreshPhoto(async () => { calls++; throw new Error('VISION_UPSTREAM_FAILED'); }, { sleep: async () => {} }), /VISION_UPSTREAM_FAILED/);
+    assert.equal(calls, 1, 'not retried');
+    calls = 0;
+    await assert.rejects(retryFreshPhoto(async () => { calls++; throw new Error('IMAGE_FETCH_FAILED'); }, { sleep: async () => {} }), /IMAGE_FETCH_FAILED/);
+    assert.equal(calls, 5, 'gives up after four waits');
 });

@@ -12,15 +12,31 @@ const text = (v: unknown, max: number) => typeof v === 'string' && v.length <= m
 const date = (v: unknown) => typeof v === 'string' && Number.isFinite(Date.parse(v)) && new Date(v).toISOString() === v;
 const status = (v: unknown) => ['DRAFT', 'PENDING_CONFIRMATION', 'ACTIVE', 'RESERVED', 'SOLD', 'REMOVED', 'EXPIRED'].includes(String(v)) && typeof v === 'string';
 export type ManagementBody = { kind: 'EDIT' | 'EXTEND' | 'STATUS' | 'MAP'; listingId: string; expectedVersion: number; changes: Record<string, unknown> };
+export type EditLocation = { county: string; district: string; latitude: number; longitude: number };
+// Same rule as the server: trimmed 1–30 characters, no control characters other than tab, LF and CR.
+const control = (code: number) => code <= 8 || code === 11 || code === 12 || code >= 14 && code <= 31;
+const area = (v: unknown) => typeof v === 'string' && !!v.trim() && v.trim().length <= 30 && ![...v].some(char => control(char.charCodeAt(0)));
+const within = (v: unknown, low: number, high: number): v is number => typeof v === 'number' && Number.isFinite(v) && v >= low && v <= high;
+/** Same checks, keys and order as the server's normalized EDIT location. The
+ * page only sends the public ~2 km grid point, never the seller's exact pin. */
+function editLocation(value: unknown): EditLocation {
+  const row = object(value); exact(row, ['county', 'district', 'latitude', 'longitude']);
+  if (!area(row.county) || !area(row.district) || !within(row.latitude, 20, 26.6) || !within(row.longitude, 117, 123.8)) return fail();
+  return { county: row.county as string, district: row.district as string, latitude: row.latitude, longitude: row.longitude };
+}
 export function managementBody(value: unknown): ManagementBody {
   const row = object(value); exact(row, ['kind', 'listingId', 'expectedVersion', 'changes']);
   if (!uuid(row.listingId) || !Number.isSafeInteger(row.expectedVersion) || Number(row.expectedVersion) < 1 || Number(row.expectedVersion) > 2147483646) return fail();
   const changes = object(row.changes); let normalized: Record<string, unknown>;
   if (row.kind === 'EDIT') {
-    if (!Object.hasOwn(changes, 'title') || Object.keys(changes).some(key => !['title', 'description', 'price'].includes(key)) || !text(changes.title, 100) || !(changes.title as string).trim() ||
+    if (!Object.hasOwn(changes, 'title') || Object.keys(changes).some(key => !['title', 'description', 'price', 'location', 'mapDisplay'].includes(key)) || !text(changes.title, 100) || !(changes.title as string).trim() ||
       (changes.description !== undefined && (!text(changes.description, 3000) || !(changes.description as string).trim())) ||
-      (changes.price !== undefined && (typeof changes.price !== 'number' || !Number.isFinite(changes.price) || changes.price < 0 || changes.price > 9999999999.99 || Math.abs(changes.price * 100 - Math.round(changes.price * 100)) > 0.001))) return fail();
-    normalized = { title: (changes.title as string).trim(), ...(changes.description !== undefined ? { description: (changes.description as string).trim() } : {}), ...(changes.price !== undefined ? { price: changes.price } : {}) };
+      (changes.price !== undefined && (typeof changes.price !== 'number' || !Number.isFinite(changes.price) || changes.price < 0 || changes.price > 9999999999.99 || Math.abs(changes.price * 100 - Math.round(changes.price * 100)) > 0.001)) ||
+      // A map choice only travels with a new location, as on the server.
+      (changes.mapDisplay !== undefined && (typeof changes.mapDisplay !== 'boolean' || changes.location === undefined))) return fail();
+    const location = changes.location === undefined ? undefined : editLocation(changes.location);
+    normalized = { title: (changes.title as string).trim(), ...(changes.description !== undefined ? { description: (changes.description as string).trim() } : {}), ...(changes.price !== undefined ? { price: changes.price } : {}),
+      ...(location ? { location, mapDisplay: changes.mapDisplay === true } : {}) };
   } else if (row.kind === 'STATUS') {
     exact(changes, ['action']); if (typeof changes.action !== 'string' || !['reserve', 'release', 'sold', 'remove'].includes(changes.action)) return fail();
     normalized = { action: changes.action };
@@ -29,9 +45,11 @@ export function managementBody(value: unknown): ManagementBody {
     if (typeof d !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(d) || !Number.isFinite(Date.parse(d + 'T12:00:00Z')) || new Date(d + 'T12:00:00Z').toISOString().slice(0, 10) !== d) return fail();
     normalized = { expiryDate: d };
   } else if (row.kind === 'MAP') {
-    exact(changes, ['display', 'consentToMap']);
-    if (typeof changes.display !== 'boolean' || changes.consentToMap !== changes.display) return fail();
-    normalized = { display: changes.display, consentToMap: changes.display };
+    exact(changes, changes.untilListingEnd === undefined ? ['display', 'consentToMap'] : ['display', 'consentToMap', 'untilListingEnd']);
+    if (typeof changes.display !== 'boolean' || changes.consentToMap !== changes.display ||
+      (changes.untilListingEnd !== undefined && (typeof changes.untilListingEnd !== 'boolean' || changes.untilListingEnd && !changes.display))) return fail();
+    // Legacy one-hour check-ins keep their original hash; display until the listing ends adds the flag.
+    normalized = { display: changes.display, consentToMap: changes.display, ...(changes.display && changes.untilListingEnd === true ? { untilListingEnd: true } : {}) };
   } else return fail();
   return { kind: row.kind as ManagementBody['kind'], listingId: row.listingId as string, expectedVersion: Number(row.expectedVersion), changes: normalized };
 }
@@ -65,7 +83,9 @@ export async function managementResult(value: unknown, raw: string): Promise<Man
   } else return fail();
   if (j.body.kind === 'MAP') {
     if (r.state === 'APPLIED' && j.body.changes.display === true) {
-      if (!date(r.mapVisibleUntil) || Date.parse(r.mapVisibleUntil as string) > Date.parse(r.createdAt as string) + 3_600_000 || Date.parse(r.mapVisibleUntil as string) <= Date.parse(r.createdAt as string) - 30_000) return fail();
+      // Display until the listing ends may last until its expiry; a legacy check-in still ends within an hour.
+      if (!date(r.mapVisibleUntil) || Date.parse(r.mapVisibleUntil as string) <= Date.parse(r.createdAt as string) - 30_000 ||
+        j.body.changes.untilListingEnd !== true && Date.parse(r.mapVisibleUntil as string) > Date.parse(r.createdAt as string) + 3_600_000) return fail();
     } else if (r.mapVisibleUntil !== null) return fail();
   }
   return { state: r.state, reason: r.reason as string | null, appliedVersion: r.appliedVersion as number | null, ...(j.body.kind === 'MAP' ? { mapVisibleUntil: r.mapVisibleUntil as string | null } : {}) };

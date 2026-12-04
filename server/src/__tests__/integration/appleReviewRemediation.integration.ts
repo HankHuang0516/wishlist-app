@@ -50,6 +50,51 @@ it('allows declining map display, checks in only by the verified owner, and neve
   expect((await http.post('/listings/' + listingId + '/extend').set('Authorization', auth(owner)).send({ expectedVersion: 3, expiryDate })).status).toBe(200);
   expect((await browse()).body.items).toHaveLength(0);
 });
+it('keeps an explicit "until the listing ends" display through extensions; a new location shows only with the same edit\'s explicit choice', async () => {
+  const browse = () => http.get('/listings').query({ bbox: '121,24,122,26' });
+  const put = (body: object) => http.put('/listings/' + listingId + '/map-presence').set('Authorization', auth(owner)).send(body);
+  const current = () => prisma.listing.findUniqueOrThrow({ where: { id: listingId } });
+  await prisma.listing.update({ where: { id: listingId }, data: { status: 'ACTIVE', expiresAt: new Date(Date.now() + 5 * 86400000), mapVisibleUntil: null, mapUntilListingEnd: false } });
+  let version = (await current()).version;
+  expect((await put({ expectedVersion: version, display: false, untilListingEnd: true })).status).toBe(400);
+  const shown = await put({ expectedVersion: version, display: true, consentToMap: true, untilListingEnd: true });
+  expect(shown.status).toBe(200);
+  expect(shown.body.mapVisibleUntil).toBe(shown.body.expiresAt);
+  expect(shown.body.mapUntilListingEnd).toBe(true);
+  expect((await current()).mapUntilListingEnd).toBe(true);
+  expect((await browse()).body.items).toHaveLength(1);
+  const expiryDate = new Date(Date.now() + 9 * 86400000).toISOString().slice(0, 10);
+  const extended = await http.post('/listings/' + listingId + '/extend').set('Authorization', auth(owner)).send({ expectedVersion: shown.body.version, expiryDate });
+  expect(extended.status).toBe(200);
+  expect(extended.body.mapVisibleUntil).toBe(extended.body.expiresAt);
+  const patch = (body: object) => http.patch('/listings/' + listingId).set('Authorization', auth(owner)).send(body);
+  await prisma.listingMedia.create({ data: { ownerUserId: owner, listingId, imageUrl: 'https://example.invalid/image', thumbnailUrl: 'https://example.invalid/thumb', contentHash: 'synthetic-map-edit' } });
+  const moved = { county: '臺北市', district: '大安區', latitude: 25.026, longitude: 121.543 };
+  expect((await patch({ expectedVersion: extended.body.version, mapDisplay: true })).status).toBe(400);
+  const kept = await patch({ expectedVersion: extended.body.version, location: moved, mapDisplay: true });
+  expect(kept.status).toBe(200);
+  expect(kept.body.mapVisibleUntil).toBe(kept.body.expiresAt);
+  expect((await prisma.listingLocation.findUniqueOrThrow({ where: { listingId } })).district).toBe('大安區');
+  const hidden = await patch({ expectedVersion: kept.body.version, location: { ...moved, district: '信義區' } });
+  expect(hidden.status).toBe(200);
+  expect(hidden.body.mapVisibleUntil).toBeNull();
+  expect((await current()).mapUntilListingEnd).toBe(false);
+  expect((await browse()).body.items).toHaveLength(0);
+  // Older App versions still ask for the one-hour check-in and get exactly that.
+  const legacy = await put({ expectedVersion: hidden.body.version, display: true, consentToMap: true });
+  expect(Date.parse(legacy.body.mapVisibleUntil) - Date.now()).toBeLessThanOrEqual(3600000);
+  expect(legacy.body.mapUntilListingEnd).toBe(false);
+  // A one-hour check-in never grows on extension.
+  const legacyExtended = await http.post('/listings/' + listingId + '/extend').set('Authorization', auth(owner))
+    .send({ expectedVersion: legacy.body.version, expiryDate: new Date(Date.now() + 12 * 86400000).toISOString().slice(0, 10) });
+  expect(legacyExtended.body.mapVisibleUntil).toBe(legacy.body.mapVisibleUntil);
+  // Selling ends the consent with the listing.
+  const again = await put({ expectedVersion: legacyExtended.body.version, display: true, consentToMap: true, untilListingEnd: true });
+  const sold = await http.post('/listings/' + listingId + '/status').set('Authorization', auth(owner)).send({ expectedVersion: again.body.version, action: 'sold' });
+  expect(sold.status).toBe(200);
+  expect(sold.body.mapVisibleUntil).toBeNull();
+  expect(sold.body.mapUntilListingEnd).toBe(false);
+});
 it('persists one real human-review report despite notification failure; both trading roles can report, with private receipts', async () => {
   const clientReportId = randomUUID(); submissions.push(clientReportId);
   const body = { clientReportId, reportedUserId: other, reason: 'OBJECTIONABLE', details: 'Synthetic evidence', messageId };

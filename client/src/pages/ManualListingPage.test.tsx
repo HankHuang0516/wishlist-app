@@ -7,6 +7,10 @@ import ManualListingPage from './ManualListingPage';
 import { API_URL } from '../config';
 import { draftListingCreationJournal,parseListingCreationJournal } from '../lib/listingCreationWeb';
 import { pendingRequestKey,privatePendingStore } from '../lib/webPendingStore';
+vi.mock('maplibre-gl/dist/maplibre-gl-worker.mjs?worker&url', () => ({ default: '/synthetic-map-worker.js' }));
+vi.mock('maplibre-gl', () => ({ setWorkerUrl: vi.fn(),
+  Map: class { on = vi.fn(); easeTo = vi.fn(); remove = vi.fn(); getSource = vi.fn(); },
+  Marker: class { setLngLat() { return this; } addTo() { return this; } on() { return this; } setDraggable() { return this; } remove() {} getLngLat() { return { lng: 121.53, lat: 25.05 }; } } }));
 const entries=vi.hoisted(()=>new Map<string,string>());
 vi.mock('../lib/webPendingStore',async original=>({...await original<object>(),privatePendingStore:{get:vi.fn(async(key:string)=>entries.get(key)??null),save:vi.fn(async(key:string,raw:string)=>{if(entries.has(key)&&entries.get(key)!==raw)throw Error('CAS');entries.set(key,raw);}),clear:vi.fn(async(key:string,raw:string)=>entries.get(key)===raw?entries.delete(key):false)}}));
 const auth={user:{id:19,phoneNumber:'synthetic'},token:'synthetic-session',login:vi.fn(),logout:vi.fn(),refreshUser:vi.fn(),isAuthenticated:true};

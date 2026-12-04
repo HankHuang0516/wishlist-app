@@ -15,7 +15,7 @@ export const publicListingSelect = {
     id: true, ownerUserId: true, title: true, description: true, condition: true,
     category: true, brand: true, price: true, currency: true, deliveryMethods: true,
     negotiable: true, status: true, publishedAt: true, expiresAt: true, expiryMode: true,
-    lastVerifiedAt: true, mapVisibleUntil: true, createdAt: true, updatedAt: true, version: true,
+    lastVerifiedAt: true, mapVisibleUntil: true, mapUntilListingEnd: true, createdAt: true, updatedAt: true, version: true,
     owner: { select: { id: true, name: true } },
     location: { select: { county: true, district: true, publicLatitude: true, publicLongitude: true, precisionMeters: true } },
     media: { where: { OR: [{ capturePurpose: { not: 'AI_MARKETING' as const } }, { marketingSelected: true }] },
@@ -251,7 +251,9 @@ export async function applyListingStatus(tx: Prisma.TransactionClient, userId: n
         if (!transition) throw new ListingInputError('action');
         if (!transition.from.includes(listing.status) || (transition.to !== 'REMOVED' && !isDiscoverable(listing.status, listing.expiresAt, new Date()))) throw new ListingConflict();
         const changed = await tx.listing.updateMany({ where: { id, ownerUserId: userId, version: body.expectedVersion as number, status: listing.status,
-            ...(transition.to !== 'REMOVED' ? { expiresAt: { gt: new Date() } } : {}) }, data: { status: transition.to, version: { increment: 1 } } });
+            ...(transition.to !== 'REMOVED' ? { expiresAt: { gt: new Date() } } : {}) }, data: { status: transition.to, version: { increment: 1 },
+            // A sold or removed listing ends the seller's map consent with it.
+            ...(transition.to === 'SOLD' || transition.to === 'REMOVED' ? { mapVisibleUntil: null, mapUntilListingEnd: false } : {}) } });
         if (changed.count !== 1) throw new ListingConflict();
         return tx.listing.findUniqueOrThrow({ where: { id }, select: publicListingSelect });
 }
@@ -276,6 +278,10 @@ export async function applyListingExtension(tx: Prisma.TransactionClient, userId
         const changed = await tx.listing.updateMany({ where: { id, ownerUserId: userId, version: body.expectedVersion as number, status: listing.status },
             data: { ...expiry, status: listing.status === 'EXPIRED' ? 'ACTIVE' : listing.status, version: { increment: 1 }, lastVerifiedAt: new Date() } });
         if (changed.count !== 1) throw new ListingConflict();
+        // A display the seller chose "until this listing ends" follows the new end, decided at write time: one that
+        // already ended (an expired listing, or a one-hour check-in) does not restart.
+        if (listing.status !== 'EXPIRED') await tx.listing.updateMany({ where: { id, ownerUserId: userId, mapUntilListingEnd: true, mapVisibleUntil: { gt: new Date() } },
+            data: { mapVisibleUntil: expiry.expiresAt } });
         return tx.listing.findUniqueOrThrow({ where: { id }, select: publicListingSelect });
 }
 
@@ -295,7 +301,7 @@ export async function editListing(req: AuthRequest, res: Response) {
     try {
         const id = req.params.id;
         if (!isListingId(id)) throw new ListingInputError('id');
-        const body = versionBody(req.body, ['expectedVersion', 'title', 'description', 'condition', 'category', 'brand', 'price', 'currency', 'deliveryMethods', 'negotiable', 'location', 'mediaIds']);
+        const body = versionBody(req.body, ['expectedVersion', 'title', 'description', 'condition', 'category', 'brand', 'price', 'currency', 'deliveryMethods', 'negotiable', 'location', 'mediaIds', 'mapDisplay']);
         return res.json(await prisma.$transaction(tx => applyListingEdit(tx, req.user!.id, id, body)));
     } catch (error) { return fail(res, error); }
 }
@@ -304,7 +310,9 @@ export async function applyListingEdit(tx: Prisma.TransactionClient, ownerUserId
         const listing = await tx.listing.findFirst({ where: { id, ownerUserId }, include: { location: true, media: { orderBy: { position: 'asc' } } } });
         if (!listing) throw new ListingMissing();
         if (!['DRAFT', 'ACTIVE', 'RESERVED', 'EXPIRED'].includes(listing.status)) throw new ListingConflict();
-        const { expectedVersion, ...changes } = body;
+        const { expectedVersion, mapDisplay, ...changes } = body;
+        if (mapDisplay !== undefined && (typeof mapDisplay !== 'boolean' || body.location === undefined)) throw new ListingInputError('mapDisplay');
+        if (mapDisplay === true && !isDiscoverable(listing.status, listing.expiresAt, new Date())) throw new ListingForbidden('商品刊登中才可以在地圖顯示');
         if (typeof changes.title === 'string' && !privateReviewTitleAllowed(id, changes.title)) throw new ListingInputError('title', '審查示範商品須保留非販售標示');
         const parsed = parseListingCreate({ ...editablePayload(listing), ...changes,
             publish: listing.status !== 'DRAFT', consentToMap: true,
@@ -315,9 +323,12 @@ export async function applyListingEdit(tx: Prisma.TransactionClient, ownerUserId
                 AND: [{ OR: [{ listingId: null }, { listingId: id }] }, { OR: [{ capturePurpose: { not: 'AI_MARKETING' } }, { marketingSelected: true }] }] },
                 select: { id: true } });
             if (media.length !== parsed.mediaIds.length) throw new ListingForbidden('圖片不存在、已被使用或不屬於此帳號');
-            const { publishedAt, expiresAt, expiryMode, lastVerifiedAt, mapVisibleUntil, status, ...editable } = parsed.data;
+            const { publishedAt, expiresAt, expiryMode, lastVerifiedAt, mapVisibleUntil, mapUntilListingEnd, status, ...editable } = parsed.data;
             // No expiry/publication/status fields are written by normal editing.
-            const changed = await tx.listing.updateMany({ where: { id, ownerUserId, version: expectedVersion as number, status: listing.status }, data: { ...editable, ...(body.location !== undefined ? { mapVisibleUntil: null } : {}), version: { increment: 1 } } });
+            const changed = await tx.listing.updateMany({ where: { id, ownerUserId, version: expectedVersion as number, status: listing.status }, data: { ...editable,
+                // A new location shows on the map only with the seller's explicit choice in the same edit.
+                ...(body.location !== undefined ? mapDisplay === true ? { mapVisibleUntil: listing.expiresAt, mapUntilListingEnd: true } : { mapVisibleUntil: null, mapUntilListingEnd: false } : {}),
+                version: { increment: 1 } } });
             if (changed.count !== 1) throw new ListingConflict();
             if (body.location !== undefined && parsed.location) await tx.listingLocation.upsert({ where: { listingId: id }, create: { listingId: id, ...parsed.location }, update: parsed.location });
             await tx.listingMedia.updateMany({ where: { listingId: id, ownerUserId, id: { notIn: parsed.mediaIds } }, data: { listingId: null } });
@@ -334,7 +345,7 @@ export async function publishListing(req: AuthRequest, res: Response) {
     try {
         const id = req.params.id;
         if (!isListingId(id)) throw new ListingInputError('id');
-        const body = versionBody(req.body, ['expectedVersion', 'expiryDate', 'consentToMap', 'mapCheckIn']);
+        const body = versionBody(req.body, ['expectedVersion', 'expiryDate', 'consentToMap', 'mapCheckIn', 'mapUntilListingEnd']);
         const listing = await prisma.listing.findFirst({ where: { id, ownerUserId: req.user.id }, include: { location: true, media: { orderBy: { position: 'asc' } } } });
         if (!listing) return res.status(404).json({ error: '商品不存在' });
         if (listing.status !== 'DRAFT') throw new ListingConflict();
@@ -342,10 +353,10 @@ export async function publishListing(req: AuthRequest, res: Response) {
         if (!user.isEmailVerified && !user.isPhoneVerified) throw new ListingForbidden('上架前請先完成手機或 Email 驗證');
         const expiryDate = body.expiryDate ?? (listing.expiryMode === 'CUSTOM_DATE' && listing.expiresAt ? listing.expiresAt.toISOString().slice(0, 10) : undefined);
         if (body.expiryDate === null) throw new ListingInputError('expiryDate');
-        const parsed = parseListingCreate({ ...editablePayload(listing), publish: true, consentToMap: body.consentToMap, ...(body.mapCheckIn !== undefined ? { mapCheckIn: body.mapCheckIn } : {}), ...(expiryDate !== undefined ? { expiryDate } : {}) }, new Date());
+        const parsed = parseListingCreate({ ...editablePayload(listing), publish: true, consentToMap: body.consentToMap, ...(body.mapCheckIn !== undefined ? { mapCheckIn: body.mapCheckIn } : {}), ...(body.mapUntilListingEnd !== undefined ? { mapUntilListingEnd: body.mapUntilListingEnd } : {}), ...(expiryDate !== undefined ? { expiryDate } : {}) }, new Date());
         assertListingPolicy(parsed.data);
         const changed = await prisma.listing.updateMany({ where: { id, ownerUserId: req.user.id, version: body.expectedVersion as number, status: 'DRAFT' },
-            data: { status: 'ACTIVE', publishedAt: parsed.data.publishedAt, expiresAt: parsed.data.expiresAt, expiryMode: parsed.data.expiryMode, lastVerifiedAt: parsed.data.lastVerifiedAt, mapVisibleUntil: parsed.data.mapVisibleUntil, version: { increment: 1 } } });
+            data: { status: 'ACTIVE', publishedAt: parsed.data.publishedAt, expiresAt: parsed.data.expiresAt, expiryMode: parsed.data.expiryMode, lastVerifiedAt: parsed.data.lastVerifiedAt, mapVisibleUntil: parsed.data.mapVisibleUntil, mapUntilListingEnd: parsed.data.mapUntilListingEnd, version: { increment: 1 } } });
         if (changed.count !== 1) throw new ListingConflict();
         return res.json(await prisma.listing.findUnique({ where: { id }, select: publicListingSelect }));
     } catch (error) { return fail(res, error); }
@@ -376,7 +387,8 @@ export async function applyListingMapPresence(tx: Prisma.TransactionClient, user
     if (body.display && (!isDiscoverable(current.status, current.expiresAt, now) || !current.location || (!user.isEmailVerified && !user.isPhoneVerified)))
         throw new ListingForbidden('請先確認商品仍在刊登並完成帳號驗證');
     const updated = await tx.listing.updateMany({ where: { id, ownerUserId: userId, version: body.expectedVersion },
-        data: { mapVisibleUntil: body.display ? mapPresenceUntil(true, now, current.expiresAt!) : null, version: { increment: 1 } } });
+        data: { mapVisibleUntil: body.display ? mapPresenceUntil(true, now, current.expiresAt!, body.untilListingEnd) : null,
+            mapUntilListingEnd: body.untilListingEnd, version: { increment: 1 } } });
     if (updated.count !== 1) throw new ListingConflict();
     return tx.listing.findUniqueOrThrow({ where: { id }, select: publicListingSelect });
 }

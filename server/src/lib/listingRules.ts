@@ -57,12 +57,14 @@ function number(input: unknown, field: string, min: number, max: number): number
 
 export function parseListingCreate(input: unknown, now: Date) {
     const body = object(input, 'body');
-    onlyKeys(body, ['clientListingId', 'title', 'description', 'condition', 'category', 'brand', 'price', 'currency', 'deliveryMethods', 'negotiable', 'location', 'mediaIds', 'expiryDate', 'publish', 'consentToMap', 'mapCheckIn']);
+    onlyKeys(body, ['clientListingId', 'title', 'description', 'condition', 'category', 'brand', 'price', 'currency', 'deliveryMethods', 'negotiable', 'location', 'mediaIds', 'expiryDate', 'publish', 'consentToMap', 'mapCheckIn', 'mapUntilListingEnd']);
     if (!isListingId(body.clientListingId)) throw new ListingInputError('clientListingId');
     if (typeof body.publish !== 'boolean') throw new ListingInputError('publish');
     if (body.consentToMap !== undefined && typeof body.consentToMap !== 'boolean') throw new ListingInputError('consentToMap');
     if (body.mapCheckIn !== undefined && typeof body.mapCheckIn !== 'boolean') throw new ListingInputError('mapCheckIn');
-    if (body.mapCheckIn === true && (!body.publish || body.consentToMap !== true)) throw new ListingInputError('consentToMap', '請明確同意這次一小時地圖顯示');
+    if (body.mapCheckIn === true && (!body.publish || body.consentToMap !== true)) throw new ListingInputError('consentToMap', '請明確同意在地圖顯示商品大約位置');
+    // Current clients ask for display until the listing ends; legacy ones get one hour.
+    if (body.mapUntilListingEnd !== undefined && (typeof body.mapUntilListingEnd !== 'boolean' || body.mapUntilListingEnd && body.mapCheckIn !== true)) throw new ListingInputError('mapUntilListingEnd');
     const title = text(body.title, 'title', 100);
     const description = body.description === undefined ? null : text(body.description, 'description', 3000);
     const condition = body.condition === undefined ? 'USED' : body.condition;
@@ -86,10 +88,12 @@ export function parseListingCreate(input: unknown, now: Date) {
         deliveryMethods: methods as ('MEETUP' | 'SHIPPING')[], negotiable: body.negotiable === true,
         status: body.publish ? 'ACTIVE' as const : 'DRAFT' as const,
         publishedAt: body.publish ? now : null, ...expiry, lastVerifiedAt: body.publish ? now : null,
-        mapVisibleUntil: body.mapCheckIn === true ? new Date(Math.min(now.getTime() + 3_600_000, expiry.expiresAt!.getTime())) : null,
+        mapVisibleUntil: body.mapCheckIn === true ? body.mapUntilListingEnd === true ? expiry.expiresAt! : new Date(Math.min(now.getTime() + 3_600_000, expiry.expiresAt!.getTime())) : null,
+        mapUntilListingEnd: body.mapCheckIn === true && body.mapUntilListingEnd === true,
     };
-    const { mapVisibleUntil, ...hashData } = data;
-    const normalized = { ...hashData, publishedAt: undefined, lastVerifiedAt: undefined, expiresAt: undefined, expiryDate: body.expiryDate, location, mediaIds, consentToMap: body.consentToMap === true, ...(body.mapCheckIn !== undefined ? { mapCheckIn: body.mapCheckIn } : {}) };
+    const { mapVisibleUntil, mapUntilListingEnd, ...hashData } = data;
+    // Legacy request hashes stay unchanged: the new flag only enters the hash when sent.
+    const normalized = { ...hashData, publishedAt: undefined, lastVerifiedAt: undefined, expiresAt: undefined, expiryDate: body.expiryDate, location, mediaIds, consentToMap: body.consentToMap === true, ...(body.mapCheckIn !== undefined ? { mapCheckIn: body.mapCheckIn } : {}), ...(body.mapUntilListingEnd !== undefined ? { mapUntilListingEnd: body.mapUntilListingEnd } : {}) };
     return { clientListingId: body.clientListingId, data, location, mediaIds: mediaIds as string[], requestHash: createHash('sha256').update(JSON.stringify(normalized)).digest('hex') };
 }
 

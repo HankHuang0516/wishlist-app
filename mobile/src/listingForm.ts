@@ -79,6 +79,8 @@ export function buildListingBody(form: ListingForm, clientListingId: string, med
     ...(form.description.trim() ? { description: form.description.trim() } : {}), ...(form.brand.trim() ? { brand: form.brand.trim() } : {}),
     ...(form.price ? { price: Number(form.price) } : {}), deliveryMethods: [...(form.meetup ? ['MEETUP'] : []), ...(form.shipping ? ['SHIPPING'] : [])],
     negotiable: form.negotiable, mediaIds, consentToMap: form.consent, mapCheckIn: publish && form.consent,
+    // Shown until this listing ends (sold, removed or expired); extensions keep it.
+    ...(publish && form.consent ? { mapUntilListingEnd: true } : {}),
     ...(form.expiryDate ? { expiryDate: form.expiryDate } : {}),
     ...(hasLocation ? { location: { county: form.county.trim(), district: form.district.trim(), latitude, longitude } } : {}),
   };

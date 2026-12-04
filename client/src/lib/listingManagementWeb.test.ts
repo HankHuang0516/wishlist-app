@@ -75,4 +75,31 @@ describe('scoped immutable listing management journals',()=>{
     expect((await managementResult({receipt},raw)).mapVisibleUntil).toBeNull();await expect(managementResult({receipt:{...receipt,mapVisibleUntil:'2026-10-01T13:00:00.000Z'}},raw)).rejects.toThrow();
     expect((await managementResult({receipt:{...receipt,state:'ABANDONED',appliedVersion:null}},raw)).state).toBe('ABANDONED');
   });
+  // Hashes below were computed by the server's managementBody/managementHash for the same input.
+  it('normalizes an edited location exactly like the server, byte for byte',async()=>{
+    const vector=managementBody({kind:'EDIT',listingId:id,expectedVersion:1,changes:{title:'書',location:{longitude:121.543,latitude:25.026,district:'大安區',county:'臺北市'}}});
+    expect(JSON.stringify(vector.changes)).toBe('{"title":"書","location":{"county":"臺北市","district":"大安區","latitude":25.026,"longitude":121.543},"mapDisplay":false}');
+    expect((await parseManagementJournal(await managementJournal(vector,item,actionId))).requestHash).toBe('7ec30a1b347592747db109ee85cf85e538cd9053ad529a1fca747dbef005635c');
+    const shown=managementBody({kind:'EDIT',listingId:id,expectedVersion:3,changes:{mapDisplay:true,location:{latitude:25.03,longitude:121.55,county:'臺北市',district:'大安區'},price:300,description:'說明',title:'書'}});
+    expect(JSON.stringify(shown)).toBe('{"kind":"EDIT","listingId":"11111111-1111-4111-8111-111111111111","expectedVersion":3,"changes":{"title":"書","description":"說明","price":300,"location":{"county":"臺北市","district":"大安區","latitude":25.03,"longitude":121.55},"mapDisplay":true}}');
+    expect((await parseManagementJournal(await managementJournal(shown,{...item,version:3},actionId))).requestHash).toBe('513e5351472c13348e08d03d4c37cfba3ac45de90386f73330c81a61e1c848a6');
+    const location={county:'臺北市',district:'大安區',latitude:25.03,longitude:121.55};
+    for(const changes of [{title:'書',mapDisplay:true},{title:'書',location,mapDisplay:'yes'},{title:'書',location:{...location,precision:2200}},{title:'書',location:{county:'臺北市',district:'大安區',latitude:25.03}},
+      {title:'書',location:{...location,latitude:27}},{title:'書',location:{...location,longitude:'121.55'}},{title:'書',location:{...location,county:' '}},{title:'書',location:{...location,district:'區'.repeat(31)}},{title:'書',location:null}])
+      expect(()=>managementBody({kind:'EDIT',listingId:id,expectedVersion:1,changes})).toThrow();
+  });
+  it('adds untilListingEnd to a map display only when it is sent with display on',async()=>{
+    const until=managementBody({kind:'MAP',listingId:id,expectedVersion:2,changes:{untilListingEnd:true,consentToMap:true,display:true}});
+    expect(JSON.stringify(until)).toBe('{"kind":"MAP","listingId":"11111111-1111-4111-8111-111111111111","expectedVersion":2,"changes":{"display":true,"consentToMap":true,"untilListingEnd":true}}');
+    const versioned={...item,version:2},raw=await managementJournal(until,versioned,actionId),j=await parseManagementJournal(raw);
+    expect(j.requestHash).toBe('fdd2b9ba00078e1ce53e619558d67a553c16fd13313ced4d714d62413bee317f');
+    expect((await parseManagementJournal(await managementJournal(managementBody({kind:'MAP',listingId:id,expectedVersion:2,changes:{display:true,consentToMap:true}}),versioned,actionId))).requestHash).toBe('86778eb4082ec575c5578567a273ce860cbdb309039380f002b3ccfe872e23dd');
+    expect(managementBody({kind:'MAP',listingId:id,expectedVersion:2,changes:{display:true,consentToMap:true,untilListingEnd:false}}).changes).toEqual({display:true,consentToMap:true});
+    expect(managementBody({kind:'MAP',listingId:id,expectedVersion:2,changes:{display:false,consentToMap:false,untilListingEnd:false}}).changes).toEqual({display:false,consentToMap:false});
+    for(const changes of [{display:false,consentToMap:false,untilListingEnd:true},{display:true,consentToMap:true,untilListingEnd:'yes'}])expect(()=>managementBody({kind:'MAP',listingId:id,expectedVersion:2,changes})).toThrow();
+    // Display until the listing ends may run to the listing's expiry, far past one hour; it still cannot predate the receipt.
+    const receipt={...(await fixture()).receipt,kind:'MAP',expectedVersion:2,appliedVersion:3,requestHash:j.requestHash,mapVisibleUntil:'2100-10-30T15:59:59.000Z'};
+    expect(await managementResult({receipt},raw)).toEqual({state:'APPLIED',reason:null,appliedVersion:3,mapVisibleUntil:receipt.mapVisibleUntil});
+    for(const value of [{...receipt,mapVisibleUntil:'2026-10-01T11:00:00.000Z'},{...receipt,mapVisibleUntil:null}])await expect(managementResult({receipt:value},raw)).rejects.toThrow();
+  });
 });

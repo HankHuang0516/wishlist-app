@@ -8,6 +8,7 @@ import { expireExternalCandidates } from '../../lib/externalCandidateExpiry';
 import { EXTERNAL_OBSERVATION_MAX_AGE_MS } from '../../lib/externalListingIntake';
 import { createExternalIntakeRoutes } from '../../routes/externalIntakeRoutes';
 import aiStatusRoutes from '../../routes/aiStatusRoutes';
+import listingMediaRoutes from '../../routes/listingMediaRoutes';
 import { resetAiQueueSignals } from '../../lib/aiQueueStatus';
 import jwt from 'jsonwebtoken';
 
@@ -21,7 +22,7 @@ const isolatedHttp=createLoopbackRequest(app);
 const token = 'synthetic-minimax-pilot-token-at-least-32-chars';
 const adminKey = 'synthetic-minimax-external-review-key';
 app.use('/api/external-intake', createExternalIntakeRoutes(() => adminKey));
-app.use('/api/ai', aiStatusRoutes);
+app.use('/api/ai', aiStatusRoutes); app.use('/api/listing-media', listingMediaRoutes);
 const defer = (jobId: string, body: object = {}) => isolatedHttp.post(`/api/internal/minimax-vision/${jobId}/defer`).set('Authorization', `Bearer ${token}`).send(body);
 const previous = { user: process.env.MINIMAX_PILOT_USER_ID, token: process.env.WISHLIST_MINIMAX_CALLBACK_TOKEN,
     listingEnabled: process.env.MINIMAX_LISTING_AI_ENABLED, listingPilot: process.env.MINIMAX_LISTING_AI_PILOT_USER_ID,
@@ -150,11 +151,22 @@ describe('isolated MiniMax Code pull queue', () => {
         expect(status.body.listingPhoto).toMatchObject({ state: 'PAUSED', until: null });
         expect(status.body.wishPhoto).toMatchObject({ state: 'PAUSED' });
         expect(Number.isFinite(Date.parse(status.body.listingPhoto.since))).toBe(true);
-        // After an API restart the database marker still shows the pause.
+        // Another waiting photo the worker has not reached waits on the same pause, so its card says what the notice says.
+        const otherId = randomUUID();
+        await prisma.listingMedia.create({ data: { id: otherId, ownerUserId: userId, imageUrl: `${getApiUrl().replace(/\/$/, '')}/listing-media/${otherId}/image`,
+            thumbnailUrl: `${getApiUrl().replace(/\/$/, '')}/listing-media/${otherId}/thumbnail`, contentHash: 'synthetic',
+            aiDraftStatus: 'PENDING', aiDraftAttempts: 1, aiDraftUpdatedAt: new Date() } });
+        const seller = `Bearer ${jwt.sign({ id: userId, authVersion: 0 }, process.env.JWT_SECRET!)}`;
+        const other = await isolatedHttp.get(`/api/listing-media/${otherId}/ai-draft`).set('Authorization', seller);
+        expect(other.body.queue).toMatchObject({ state: 'PAUSED', since: status.body.listingPhoto.since, cause: 'ALLOWANCE' });
+        // After an API restart the database marker still shows the pause, on the notice and on both cards.
         resetAiQueueSignals();
-        const later = await isolatedHttp.get('/api/ai/status').set('Authorization', `Bearer ${jwt.sign({ id: userId, authVersion: 0 }, process.env.JWT_SECRET!)}`);
+        const later = await isolatedHttp.get('/api/ai/status').set('Authorization', seller);
         expect(later.body.listingPhoto).toMatchObject({ state: 'PAUSED', since: media.aiDraftUpdatedAt!.toISOString() });
-        await prisma.listingMedia.delete({ where: { id } });
+        for (const photoId of [id, otherId])
+            expect((await isolatedHttp.get(`/api/listing-media/${photoId}/ai-draft`).set('Authorization', seller)).body.queue)
+                .toMatchObject({ state: 'PAUSED', since: media.aiDraftUpdatedAt!.toISOString() });
+        await prisma.listingMedia.deleteMany({ where: { id: { in: [id, otherId] } } });
         resetAiQueueSignals();
     });
     it('reclaims an expired job but rejects a stale callback', async () => {

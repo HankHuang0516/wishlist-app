@@ -250,10 +250,12 @@ async function aiDraftResponse(record: { id: string; aiDraftStatus: string; aiDr
         }
         // MINIMAX_QUOTA / MINIMAX_RATE_LIMIT: the worker deferred this photo because the AI service refused.
         const deferred = record.aiDraftStatus === 'PENDING' && (record.aiDraftError === 'MINIMAX_QUOTA' || record.aiDraftError === 'MINIMAX_RATE_LIMIT');
-        // The service's pause start (the same one the account notice shows), not this photo's own deferral time.
-        const service = deferred ? await visionPauseStart() : null;
+        // One worker serves every photo in turn, so while the AI service is paused every waiting photo waits on it, and
+        // each shows the service's pause start (the same one the account notice shows), not its own deferral time.
+        const service = record.aiDraftStatus === 'PENDING' ? await visionPauseStart() : null;
         return { ...base, queue: aiQueueStatus('vision', { status: record.aiDraftStatus, ahead, startedAt: record.aiDraftUpdatedAt,
-            pausedAt: deferred ? service?.at ?? record.aiDraftUpdatedAt : null, pausedCause: record.aiDraftError === 'MINIMAX_RATE_LIMIT' ? 'RATE_LIMIT' : 'ALLOWANCE' }) };
+            pausedAt: service?.at ?? (deferred ? record.aiDraftUpdatedAt : null),
+            pausedCause: service?.cause ?? (record.aiDraftError === 'MINIMAX_RATE_LIMIT' ? 'RATE_LIMIT' : 'ALLOWANCE') }) };
     } catch { return base; }
 }
 

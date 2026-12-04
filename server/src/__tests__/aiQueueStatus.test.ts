@@ -73,6 +73,26 @@ describe('AI queue status', () => {
         noteWorkerPoll('marketing', t0);
         expect(aiLaneNotice('marketing', null, t0 + 9 * 60_000)).toEqual({ state: 'OFFLINE', since: '2026-12-04T11:30:00.000Z', until: null });
     });
+    it('a job and the notice above it say the same thing: a worker that stopped calling is unreachable, whatever was recorded', () => {
+        // 2026-12-04 walk: the page said 「22:37 起 AI 辨識滿載」 from a recorded pause while a card below said
+        // 「23:02 起連不上 AI 辨識服務」, because only the deferred photo carried the recorded pause.
+        const recorded = new Date(t0 - 25 * 60_000);
+        noteWorkerPoll('vision', t0);
+        noteLanePaused('vision', t0 + 360_000, t0);
+        const live = t0 + 60_000;
+        expect(aiLaneNotice('vision', recorded, live)).toMatchObject({ state: 'PAUSED', since: '2026-12-04T11:30:00.000Z' });
+        expect(aiQueueStatus('vision', { status: 'PENDING', ahead: 1, pausedAt: recorded }, live)).toMatchObject({ state: 'PAUSED', since: '2026-12-04T11:30:00.000Z' });
+        // The worker stops calling: past the live pause and the unreachable limit, both say unreachable since its last call.
+        const gone = t0 + 7 * 60_000;
+        const offline = { state: 'OFFLINE', since: '2026-12-04T11:30:00.000Z', until: null };
+        expect(aiLaneNotice('vision', recorded, gone)).toEqual(offline);
+        expect(aiQueueStatus('vision', { status: 'PENDING', ahead: 1, pausedAt: recorded }, gone)).toEqual({ ...offline, ahead: 1, etaSeconds: null });
+        expect(aiQueueStatus('vision', { status: 'PENDING', ahead: 2 }, gone)).toEqual({ ...offline, ahead: 2, etaSeconds: null });
+        // After a restart (no live signal yet) the recorded pause shows on both until the worker calls again.
+        resetAiQueueSignals();
+        expect(aiLaneNotice('vision', recorded, gone)).toMatchObject({ state: 'PAUSED', since: recorded.toISOString() });
+        expect(aiQueueStatus('vision', { status: 'PENDING', ahead: 2, pausedAt: recorded }, gone)).toMatchObject({ state: 'PAUSED', since: recorded.toISOString() });
+    });
     it('a rate-limit pause says so, and a finished job ends a pause at once', () => {
         noteWorkerPoll('vision', t0);
         noteLanePaused('vision', t0 + 360_000, t0, 'RATE_LIMIT');

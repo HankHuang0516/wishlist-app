@@ -5,7 +5,10 @@
 export type AiQueueState = 'WAITING' | 'WORKING' | 'PAUSED' | 'OFFLINE';
 // `cause` (PAUSED only): ALLOWANCE = the AI allowance is used up, RATE_LIMIT = the AI service is busy (rate limited).
 export type AiPauseCause = 'ALLOWANCE' | 'RATE_LIMIT';
-export type AiQueue = { state: AiQueueState; ahead: number; etaSeconds: number | null; since: string | null; until: string | null; cause?: AiPauseCause };
+// `stopsAfterDay` (marketing): the job was deferred and ends if the service is not back within a day of that. An older
+// server leaves it out; it only reported PAUSED for such jobs.
+export type AiQueue = { state: AiQueueState; ahead: number; etaSeconds: number | null; since: string | null; until: string | null; cause?: AiPauseCause;
+  stopsAfterDay?: boolean };
 const parseCause = (value: unknown): AiPauseCause => value === 'RATE_LIMIT' ? 'RATE_LIMIT' : 'ALLOWANCE';
 export type AiQueueKind = 'photo' | 'marketing';
 
@@ -19,7 +22,7 @@ export function parseAiQueue(value: unknown): AiQueue | null {
   if (!(row.since === null || typeof row.since === 'string' && Number.isFinite(Date.parse(row.since)))) return null;
   const until = typeof row.until === 'string' && Number.isFinite(Date.parse(row.until)) ? row.until : null;
   return { state: row.state as AiQueueState, ahead: row.ahead as number, etaSeconds: row.etaSeconds as number | null, since: row.since as string | null, until,
-    ...(row.state === 'PAUSED' ? { cause: parseCause(row.cause) } : {}) };
+    ...(row.state === 'PAUSED' ? { cause: parseCause(row.cause) } : {}), ...(typeof row.stopsAfterDay === 'boolean' ? { stopsAfterDay: row.stopsAfterDay } : {}) };
 }
 
 // Before anything is sent: is the AI behind a feature paused (allowance used up) or unreachable right now?
@@ -108,9 +111,10 @@ export function aiQueueText(kind: AiQueueKind, status: 'PENDING' | 'PROCESSING',
   if (!queue) return fallback[locale][kind][status];
   const en = locale === 'en';
   if (queue.state === 'PAUSED' || queue.state === 'OFFLINE') {
+    const stops = kind === 'marketing' && (queue.stopsAfterDay ?? queue.state === 'PAUSED');
     const tail = locale === 'en'
-      ? ` It continues by itself when the service is back, no need to press again.${queue.state === 'PAUSED' && kind === 'marketing' ? ' If it is not back within a day, this request stops and no use is counted.' : ''}`
-      : `恢復後會自動接著${kind === 'photo' ? '辨識' : '生成'}，不用重新按。${queue.state === 'PAUSED' && kind === 'marketing' ? '超過一天沒有恢復，這次會停止，不扣次數。' : ''}`;
+      ? ` It continues by itself when the service is back, no need to press again.${stops ? ' If it is not back within a day, this request stops and no use is counted.' : ''}`
+      : `恢復後會自動接著${kind === 'photo' ? '辨識' : '生成'}，不用重新按。${stops ? '超過一天沒有恢復，這次會停止，不扣次數。' : ''}`;
     return interruption(kind === 'photo' ? 'listingPhoto' : 'marketing', queue, now, locale) + tail;
   }
   const eta = queue.etaSeconds === null ? '' : `${en ? ', ' : '，'}${etaText(queue.etaSeconds, locale)}`;

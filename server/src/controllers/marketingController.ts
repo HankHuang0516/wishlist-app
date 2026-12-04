@@ -185,9 +185,13 @@ async function withMarketingQueue<T extends {id:string;status:string;failureCode
         }
         const ahead=job.status==='PENDING'?await prisma.marketingJob.count({where:{status:'PENDING',attempts:{lt:3},
             OR:[{createdAt:{lt:job.createdAt}},{createdAt:job.createdAt,id:{lt:job.id}}]}}):0;
-        // The service's pause start (the same one the account notice shows), not this job's own deferral time.
-        const pausedAt=job.failureCode==='GENERATOR_PAUSED'?await marketingPauseStart()??pause?.generatorPausedAt??job.updatedAt:null;
-        return {...job,queue:aiQueueStatus('marketing',{status:job.status,ahead,startedAt:job.updatedAt,pausedAt})};
+        // The service's pause start (the same one the account notice shows), not this job's own deferral time. One worker
+        // serves every job in turn, so a waiting job that was not deferred yet waits on the same pause.
+        const pausedAt=job.status==='PENDING'?await marketingPauseStart()??(job.failureCode==='GENERATOR_PAUSED'?pause?.generatorPausedAt??job.updatedAt:null):null;
+        // stopsAfterDay: this job was deferred, so it ends a day after its own first deferral if the service is not back
+        // (PAUSED_GIVE_UP_MS), whether the page shows the service paused or unreachable.
+        return {...job,queue:{...aiQueueStatus('marketing',{status:job.status,ahead,startedAt:job.updatedAt,pausedAt}),
+            ...(job.status==='PENDING'?{stopsAfterDay:job.failureCode==='GENERATOR_PAUSED'}:{})}};
     }catch{return job;}
 }
 export async function getMarketingJob(req:AuthRequest,res:Response){

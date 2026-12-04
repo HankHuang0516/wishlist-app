@@ -28,6 +28,19 @@ describe('AI queue wording', () => {
     const offline = aiQueueText('photo', 'PENDING', q({ state: 'OFFLINE', etaSeconds: null, since: '2026-12-03T15:05:00Z' }), now);
     expect(offline).toBe('12/3 23:05 起連不上 AI 辨識服務，恢復時間還不確定。恢復後會自動接著辨識，不用重新按。');
   });
+  it("a marketing job's one-day limit follows the job, not the state shown", () => {
+    const since = '2026-12-04T11:28:43Z', day = '超過一天沒有恢復，這次會停止，不扣次數。';
+    // Deferred, then the Mac stopped answering: the day still runs, so it is still said.
+    expect(aiQueueText('marketing', 'PENDING', q({ state: 'OFFLINE', etaSeconds: null, since, stopsAfterDay: true }), now))
+      .toBe(`19:28 起行銷小助手連不上 AI 服務，恢復時間還不確定。恢復後會自動接著生成，不用重新按。${day}`);
+    // Waiting behind the pause but never deferred: nothing ends it, so no limit is promised.
+    expect(aiQueueText('marketing', 'PENDING', q({ state: 'PAUSED', etaSeconds: null, since, stopsAfterDay: false }), now)).not.toContain('一天');
+    // An older server leaves the field out and only reported PAUSED for deferred jobs.
+    expect(aiQueueText('marketing', 'PENDING', q({ state: 'PAUSED', etaSeconds: null, since }), now)).toContain(day);
+    expect(aiQueueText('marketing', 'PENDING', q({ state: 'OFFLINE', etaSeconds: null, since }), now)).not.toContain('一天');
+    expect(parseAiQueue({ state: 'OFFLINE', ahead: 0, etaSeconds: null, since, until: null, stopsAfterDay: true })?.stopsAfterDay).toBe(true);
+    expect(parseAiQueue({ state: 'OFFLINE', ahead: 0, etaSeconds: null, since, until: null, stopsAfterDay: 'yes' })).not.toHaveProperty('stopsAfterDay');
+  });
   it('an older server without a queue keeps the plain status', () => {
     expect(aiQueueText('photo', 'PENDING', null, now)).toBe('AI 排隊中');
     expect(aiQueueText('marketing', 'PENDING', null, now)).toBe('已排隊，完成後畫面會自動更新');

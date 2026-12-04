@@ -60,15 +60,9 @@ export function aiQueueStatus(lane: AiLane, job: { status: string; ahead: number
         const left = signal.averageMs - elapsed;
         return { state: 'WORKING', ahead: 0, etaSeconds: left > 0 ? Math.max(5, Math.round(left / 1000)) : null, since: null, until: null };
     }
-    if (signal.pausedUntil > now || job.pausedAt) {
-        const live = signal.pausedUntil > now;
-        // The same start as the lane notice: the live pause first, then the one recorded in the database.
-        const since = (live ? signal.pausedSince : 0) || job.pausedAt?.getTime() || signal.pausedSince || now;
-        const cause = live ? signal.cause : job.pausedCause ?? 'ALLOWANCE';
-        return { state: 'PAUSED', ahead, etaSeconds: null, since: new Date(since).toISOString(), until: null, cause };
-    }
-    if (signal.lastPollAt > 0 && now - signal.lastPollAt > OFFLINE_AFTER_MS[lane])
-        return { state: 'OFFLINE', ahead, etaSeconds: null, since: new Date(signal.lastPollAt).toISOString(), until: null };
+    // The same order as the lane notice, so a job and the notice above it never disagree.
+    const notice = aiLaneNotice(lane, job.pausedAt ?? null, now, job.pausedCause ?? 'ALLOWANCE');
+    if (notice) return { ...notice, ahead, etaSeconds: null };
     return { state: 'WAITING', ahead, etaSeconds: Math.round((ahead + 1) * signal.averageMs / 1000), since: null, until: null };
 }
 
@@ -83,14 +77,16 @@ export function deferCause(body: unknown): AiPauseCause | null | undefined {
 }
 
 // The lane as a whole. `pausedAt` is the earliest pause still recorded in the database (it survives an API restart).
+// Order: a pause the worker reported just now; then a worker that stopped calling (it cannot be working, whatever was
+// recorded before); then a pause recorded in the database (after an API restart, until the worker calls again).
 export function aiLaneNotice(lane: AiLane, pausedAt: Date | null = null, now = Date.now(), pausedCause: AiPauseCause = 'ALLOWANCE'): AiLaneNotice | null {
     const signal = lanes[lane];
-    if (signal.pausedUntil > now || pausedAt) {
-        const live = signal.pausedUntil > now;
-        const since = (live ? signal.pausedSince : 0) || pausedAt?.getTime() || now;
-        return { state: 'PAUSED', since: new Date(since).toISOString(), until: null, cause: live ? signal.cause : pausedCause };
+    if (signal.pausedUntil > now) {
+        const since = signal.pausedSince || pausedAt?.getTime() || now;
+        return { state: 'PAUSED', since: new Date(since).toISOString(), until: null, cause: signal.cause };
     }
     if (signal.lastPollAt > 0 && now - signal.lastPollAt > OFFLINE_AFTER_MS[lane])
         return { state: 'OFFLINE', since: new Date(signal.lastPollAt).toISOString(), until: null };
+    if (pausedAt) return { state: 'PAUSED', since: pausedAt.toISOString(), until: null, cause: pausedCause };
     return null;
 }

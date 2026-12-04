@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { aiQueueText, etaText, marketingFailureText, parseAiQueue, taipeiTime, type AiQueue } from '../aiQueueCopy';
 import { parseListingAiState } from '../listingAiDraft';
 
-// 2026-12-04 (Hank): the AI queue only said "AI 排隊中"; a marketing job whose image generator ran out of MiniMax
+// 2026-12-04 (owner): the AI queue only said "AI 排隊中"; a marketing job whose image generator ran out of MiniMax
 // credits ended with no images and no reason; 「重試 AI」 stayed on finished photos and did nothing when pressed.
 const now = Date.parse('2026-12-04T11:40:00Z'); // 19:40 in Taipei
 const q = (value: Partial<AiQueue>): AiQueue => ({ state: 'WAITING', ahead: 0, etaSeconds: 35, since: null, ...value });

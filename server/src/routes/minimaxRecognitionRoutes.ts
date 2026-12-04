@@ -8,7 +8,7 @@ import { isMinimaxWorker, listingAiEnabledFor, listingAiUserIds, minimaxPilotUse
 import { checkAndIncrementAiUsage } from '../lib/usageService';
 import { validListingAiDraft } from '../lib/listingAiDraft';
 import { forbiddenListingField } from '../lib/listingPolicy';
-import { noteWorkDuration, noteWorkerPoll } from '../lib/aiQueueStatus';
+import { noteLanePaused, noteWorkDuration, noteWorkerPoll } from '../lib/aiQueueStatus';
 
 const router = Router();
 const LEASE_MS = 10 * 60 * 1000;
@@ -174,6 +174,30 @@ router.get('/next', async (_req, res) => {
                 lane === 1 ? await claimListing(prefix) : await claimExternalCandidate();
             if (job) return res.json(job);
         }
+        return res.status(204).send();
+    } catch { return res.status(503).json({ error: 'QUEUE_UNAVAILABLE' }); }
+});
+
+// The worker found the AI allowance used up (MiniMax refused before doing anything). The job goes back to the queue
+// without counting as a failure; the worker waits about five minutes before asking again, and pages show the pause
+// (lib/aiQueueStatus.ts). A listing photo keeps the marker MINIMAX_QUOTA so its pause survives an API restart.
+const VISION_PAUSE_SHOWN_MS = 6 * 60_000;
+router.post('/:jobId/defer', async (req, res) => {
+    const jobId = req.params.jobId;
+    if (!/^[0-9a-f-]{36}$/.test(jobId) || req.body && Object.keys(req.body).length) return res.status(400).json({ error: 'INVALID_JOB' });
+    noteWorkerPoll('vision');
+    try {
+        const now = new Date();
+        const wish = await prisma.item.updateMany({ where: { aiStatus: 'PROCESSING', aiError: `MINIMAX_JOB_${jobId}` },
+            // MINIMAX_RETRY: the claim already counted the daily allowance; the next claim does not count it again.
+            data: { aiStatus: 'PENDING', aiError: 'MINIMAX_RETRY' } });
+        const listing = wish.count ? { count: 0 } : await prisma.listingMedia.updateMany({ where: { aiDraftStatus: 'PROCESSING', aiDraftJobId: jobId },
+            data: { aiDraftStatus: 'PENDING', aiDraftJobId: null, aiDraftError: 'MINIMAX_QUOTA', aiDraftUpdatedAt: now } });
+        const external = wish.count || listing.count ? { count: 0 } : await prisma.externalListingCandidate.updateMany({
+            where: { aiStatus: 'PROCESSING', aiJobId: jobId, aiAttempts: { gte: 1 } },
+            data: { aiStatus: 'PENDING', aiJobId: null, aiAttempts: { decrement: 1 }, aiUpdatedAt: now } });
+        if (!wish.count && !listing.count && !external.count) return res.status(409).json({ error: 'LEASE_EXPIRED' });
+        noteLanePaused('vision', now.getTime() + VISION_PAUSE_SHOWN_MS);
         return res.status(204).send();
     } catch { return res.status(503).json({ error: 'QUEUE_UNAVAILABLE' }); }
 });

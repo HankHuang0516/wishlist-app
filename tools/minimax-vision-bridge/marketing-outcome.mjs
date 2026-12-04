@@ -3,7 +3,8 @@
 // A credit shortage is reported by MiniMax before anything is generated or charged. The job goes back to the queue
 // (POST /defer; the server holds it for five minutes) and the worker waits CREDIT_PAUSE_MS before asking again, so
 // queued jobs finish by themselves once credits are topped up. Every other failure fails the job as before.
-export const CREDIT_PAUSE_MS = 5 * 60_000;
+import { QUOTA_PAUSE_MS, quotaRefusal } from './ai-quota.mjs';
+export const CREDIT_PAUSE_MS = QUOTA_PAUSE_MS;
 const DEFER_ATTEMPTS = 3;
 
 // Only a batch MiniMax refused entirely for credits counts: a partial result or a mixed refusal fails as before, so a
@@ -11,10 +12,7 @@ const DEFER_ATTEMPTS = 3;
 export function creditShortage(generated) {
   const failed = generated?.failed_items;
   return Array.isArray(failed) && failed.length > 0 && (!Array.isArray(generated.success_items) || generated.success_items.length === 0) &&
-    failed.every(item => {
-      const text = String(item?.error_msg ?? '');
-      return /credit/i.test(text) && /(at least|top up|insufficient|not enough)/i.test(text);
-    });
+    failed.every(item => quotaRefusal(item?.error_msg ?? item?.error));
 }
 
 // `post(path)` calls the server for this job's lease and resolves to a Response or null (no answer). Returns whether

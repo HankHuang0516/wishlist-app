@@ -62,6 +62,14 @@ describe('shared web marketing entry for drafts and published products', () => {
     expect(await screen.findByText('AI 生圖服務一天內沒有恢復，這次沒有完成行銷圖與文案，沒有扣次數。按下方按鈕可以重新排隊。')).toBeInTheDocument();
     expect(screen.getByRole('button',{name:'重新排隊生成四圖'})).toBeEnabled();
   });
+  it('says before pressing that the generator is overloaded and what happens to a request sent now',async()=>{
+    install({job:null});
+    render(<MarketingAssistantWeb {...props} aiNotice={{state:'PAUSED',since:'2026-12-04T13:51:03.000Z',until:null}}/>);
+    expect(await screen.findByText('目前滿載（AI 生圖額度用完）')).toBeInTheDocument();
+    await open();
+    expect(screen.getByText(/行銷小助手滿載（AI 生圖額度用完），恢復時間還不確定。現在送出會先排隊，恢復後會自動生成；一天內沒有恢復就停止，不扣次數。/)).toBeInTheDocument();
+    expect(screen.getByRole('button',{name:'生成四張行銷圖'})).toBeEnabled();
+  });
   it('generation shows disabled while the batch page is saving another draft',async()=>{
     install({job:null});render(<MarketingAssistantWeb {...props} pageLocked/>);await open();
     expect(await screen.findByRole('button',{name:'生成四張行銷圖'})).toBeDisabled();
@@ -75,7 +83,7 @@ describe('shared web marketing entry for drafts and published products', () => {
     install(undefined,true,{...job,status:'PENDING',copy:null,generatedMedia:[],deliveredAt:null,queue:{state:'PAUSED',ahead:0,etaSeconds:null,since:'2026-12-04T11:28:43.000Z'}} as never);
     localStorage.setItem('user-locale','en');
     render(<MarketingAssistantWeb {...props}/>);fireEvent.click(await screen.findByRole('button',{name:/marketing assistant/i}));
-    expect(await screen.findByText(/AI image generation paused since 19:28 \(Taipei\); no restart time yet/)).toBeInTheDocument();
+    expect(await screen.findByText(/The marketing assistant is overloaded \(the AI image allowance is used up\) since 19:28 \(Taipei\); no recovery time yet/)).toBeInTheDocument();
   });
   it('does not offer a usable regeneration for failed history when generation is paused',async()=>{
     const fetch=install(undefined,false,{...job,status:'FAILED',copy:null,generatedMedia:[],deliveredAt:null});

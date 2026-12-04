@@ -6,6 +6,7 @@ import { mkdtemp, writeFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { quotaRefusal } from './ai-quota.mjs';
 import https from 'node:https';
 import { lookup as dnsLookup } from 'node:dns/promises';
 import { BlockList, isIP } from 'node:net';
@@ -200,10 +201,12 @@ async function describeImage(url, prompt, parse, { fetchImpl = fetch, command = 
         let call;
         try { call = await execCommand(command, ['connector', 'call', 'connector__matrix__describe_images', '--args', args],
             { timeout: connectorTimeoutMs, maxBuffer: 1024 * 1024 }); }
-        catch { throw new Error('VISION_UPSTREAM_FAILED'); }
+        // An allowance refusal may come back as a failed command; its output is only matched, never kept.
+        catch (error) { throw new Error(quotaRefusal(`${error?.stdout ?? ''} ${error?.stderr ?? ''}`) ? 'VISION_QUOTA_EXHAUSTED' : 'VISION_UPSTREAM_FAILED'); }
         let response;
         try { response = JSON.parse(call.stdout); } catch { throw new Error('VISION_BAD_RESPONSE'); }
-        if (response.code !== 0 || response.results?.[0]?.success !== true) throw new Error('VISION_UPSTREAM_FAILED');
+        if (response.code !== 0 || response.results?.[0]?.success !== true)
+            throw new Error(quotaRefusal(`${response.message ?? ''} ${response.results?.[0]?.error ?? ''}`) ? 'VISION_QUOTA_EXHAUSTED' : 'VISION_UPSTREAM_FAILED');
         return parse(response.results[0].description);
     } finally {
         await rm(directory, { recursive: true, force: true });
@@ -236,7 +239,7 @@ export async function retryFreshPhoto(run, { delays = FRESH_PHOTO_RETRY_MS, slee
     }
 }
 
-const SAFE_VISION_ERRORS = new Set(['IMAGE_FETCH_FAILED', 'IMAGE_HOST_UNSAFE', 'IMAGE_FORMAT_UNSUPPORTED', 'IMAGE_TOO_LARGE',
+const SAFE_VISION_ERRORS = new Set(['VISION_QUOTA_EXHAUSTED', 'IMAGE_FETCH_FAILED', 'IMAGE_HOST_UNSAFE', 'IMAGE_FORMAT_UNSUPPORTED', 'IMAGE_TOO_LARGE',
     'TEMP_UPLOAD_FAILED', 'VISION_UPSTREAM_FAILED', 'VISION_BAD_RESPONSE', 'VISION_UNCERTAIN', 'VISION_PRIVATE_CONTACT']);
 export function safeVisionError(error) {
     return SAFE_VISION_ERRORS.has(error?.message) ? error.message : 'VISION_UNAVAILABLE';

@@ -2,6 +2,8 @@ import { recognizeImage, recognizeListingImage, recognizeExternalCandidateImage,
 import { writeFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { workReceipts, workerHeartbeat } from './work-receipts.mjs';
+import { QUOTA_PAUSE_MS } from './ai-quota.mjs';
+import { deferVisionJob } from './vision-outcome.mjs';
 
 const API = process.env.WISHLIST_MINIMAX_API_URL || 'https://wishlist-app-production.up.railway.app/api';
 const token = process.env.WISHLIST_MINIMAX_CALLBACK_TOKEN;
@@ -30,7 +32,7 @@ async function cycle() {
     if (!/^[0-9a-f-]{36}$/.test(job.jobId) || typeof job.imageUrl !== 'string' ||
         !['WISH', 'LISTING_DRAFT', 'EXTERNAL_CANDIDATE'].includes(kind) ||
         (kind === 'EXTERNAL_CANDIDATE' && !validExternalImageUrl(job.imageUrl, job.imageHost))) throw new Error('POLL_BAD_JOB');
-    let body;
+    let body, quotaPaused = false;
     try { body = { status: 'COMPLETED', result: kind === 'LISTING_DRAFT'
         ? await retryFreshPhoto(() => recognizeListingImage(job.imageUrl, { authToken: token })) : kind === 'EXTERNAL_CANDIDATE'
             ? await recognizeExternalCandidateImage(job.imageUrl, job.imageHost) : await recognizeImage(job.imageUrl) }; }
@@ -42,15 +44,23 @@ async function cycle() {
             at: new Date().toISOString(), kind, jobId: job.jobId, code,
         }) + '\n', { mode: 0o600 }).catch(() => undefined);
         process.stderr.write(`MiniMax image recognition failed for job ${job.jobId}: ${code}\n`);
-        // "image http" makes the monitor name it media_download_failed.
-        await heartbeat.failed(code === 'IMAGE_FETCH_FAILED' ? `image http ${code}` : code);
-        body = { status: 'FAILED' };
+        if (code === 'VISION_QUOTA_EXHAUSTED') {
+            // The AI allowance is used up: the job goes back to the queue and the worker waits (ai-quota.mjs).
+            const outcome = await deferVisionJob({ post: () => api(`/${job.jobId}/defer`, { method: 'POST', body: '{}' }).catch(() => null) });
+            await heartbeat.paused(code, Date.now() + QUOTA_PAUSE_MS);
+            if (outcome !== 'old-server') { process.stdout.write(`MiniMax vision job ${job.jobId}: ${outcome}\n`); return 'PAUSED'; }
+            body = { status: 'FAILED' }; quotaPaused = true;
+        } else {
+            // "image http" makes the monitor name it media_download_failed.
+            await heartbeat.failed(code === 'IMAGE_FETCH_FAILED' ? `image http ${code}` : code);
+            body = { status: 'FAILED' };
+        }
     }
     const delivered = await api(`/${job.jobId}/result`, { method: 'POST', body: JSON.stringify(body) });
     if (delivered.status !== 204) throw new Error(`CALLBACK_HTTP_${delivered.status}`);
     if (body.status === 'COMPLETED') { await receipts.completed(job.jobId); await heartbeat.succeeded(); }
     process.stdout.write(`MiniMax vision job ${job.jobId}: ${body.status}\n`);
-    return true;
+    return quotaPaused ? 'PAUSED' : true;
 }
 
 await receipts.start();
@@ -58,7 +68,8 @@ do {
     try {
         const worked = await cycle();
         if (once) break;
-        if (!worked) await new Promise(resolve => setTimeout(resolve, 3000));
+        if (worked === 'PAUSED') await new Promise(resolve => setTimeout(resolve, QUOTA_PAUSE_MS));
+        else if (!worked) await new Promise(resolve => setTimeout(resolve, 3000));
     } catch (error) {
         const reason = /^(?:POLL_HTTP_|CALLBACK_HTTP_)\d{3}$/.test(error?.message || '') || error?.message === 'POLL_BAD_JOB'
             ? error.message : 'POLL_UNAVAILABLE';

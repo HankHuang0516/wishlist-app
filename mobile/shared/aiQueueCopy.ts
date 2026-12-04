@@ -1,8 +1,9 @@
 // What a seller reads while an AI job waits, the same in the app and on the web page. The server sends `queue`
 // with a waiting photo draft or marketing job: how many jobs are ahead, a rough wait, and whether the AI service is
-// paused (the image generator has no capacity) or unreachable. Without it (an older server) the plain status stays.
+// paused (the AI allowance is used up: 「滿載」) or unreachable. Without it (an older server) the plain status stays.
+// `until` is the known recovery time; null when nobody knows, and the page says so instead of guessing.
 export type AiQueueState = 'WAITING' | 'WORKING' | 'PAUSED' | 'OFFLINE';
-export type AiQueue = { state: AiQueueState; ahead: number; etaSeconds: number | null; since: string | null };
+export type AiQueue = { state: AiQueueState; ahead: number; etaSeconds: number | null; since: string | null; until: string | null };
 export type AiQueueKind = 'photo' | 'marketing';
 
 // A malformed or missing value is ignored rather than shown, so a status read never fails because of it.
@@ -13,7 +14,24 @@ export function parseAiQueue(value: unknown): AiQueue | null {
   if (!Number.isSafeInteger(row.ahead) || (row.ahead as number) < 0 || (row.ahead as number) > 100_000) return null;
   if (!(row.etaSeconds === null || Number.isSafeInteger(row.etaSeconds) && (row.etaSeconds as number) >= 0 && (row.etaSeconds as number) <= 7 * 86_400)) return null;
   if (!(row.since === null || typeof row.since === 'string' && Number.isFinite(Date.parse(row.since)))) return null;
-  return { state: row.state as AiQueueState, ahead: row.ahead as number, etaSeconds: row.etaSeconds as number | null, since: row.since as string | null };
+  const until = typeof row.until === 'string' && Number.isFinite(Date.parse(row.until)) ? row.until : null;
+  return { state: row.state as AiQueueState, ahead: row.ahead as number, etaSeconds: row.etaSeconds as number | null, since: row.since as string | null, until };
+}
+
+// Before anything is sent: is the AI behind a feature paused (allowance used up) or unreachable right now?
+// `GET /api/ai/status` answers per feature for the signed-in account; null = running normally (or not open to them).
+export type AiNotice = { state: 'PAUSED' | 'OFFLINE'; since: string | null; until: string | null };
+export type AiFeature = 'wishPhoto' | 'listingPhoto' | 'marketing';
+export function parseAiNotice(value: unknown): AiNotice | null {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
+  const row = value as Record<string, unknown>;
+  if (row.state !== 'PAUSED' && row.state !== 'OFFLINE') return null;
+  const time = (v: unknown) => typeof v === 'string' && Number.isFinite(Date.parse(v)) ? v : null;
+  return { state: row.state, since: time(row.since), until: time(row.until) };
+}
+export function parseAiStatus(value: unknown): Record<AiFeature, AiNotice | null> {
+  const row = value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : {};
+  return { wishPhoto: parseAiNotice(row.wishPhoto), listingPhoto: parseAiNotice(row.listingPhoto), marketing: parseAiNotice(row.marketing) };
 }
 
 const TAIPEI_MS = 8 * 3_600_000;
@@ -38,24 +56,52 @@ const fallback: Record<AiQueueLocale, Record<AiQueueKind, Record<'PENDING' | 'PR
     marketing: { PENDING: 'Queued; this updates by itself when done', PROCESSING: 'Creating four images and copy' } },
 };
 
+const FEATURE_NAME: Record<AiQueueLocale, Record<AiFeature, string>> = {
+  zh: { wishPhoto: 'AI 辨識', listingPhoto: 'AI 辨識', marketing: '行銷小助手' },
+  en: { wishPhoto: 'AI photo reading', listingPhoto: 'AI photo reading', marketing: 'The marketing assistant' },
+};
+// 「21:51 起行銷小助手滿載（AI 生圖額度用完），恢復時間還不確定。」 — what stopped, since when, and the recovery time
+// only when it is known. Ends with a full stop and a space-free join for Chinese.
+function interruption(feature: AiFeature, notice: { state: string; since: string | null; until: string | null }, now: number, locale: AiQueueLocale) {
+  const time = notice.since ? taipeiTime(notice.since, now) : '', until = notice.until ? taipeiTime(notice.until, now) : '';
+  if (locale === 'en') {
+    const what = notice.state === 'PAUSED'
+      ? `${FEATURE_NAME.en[feature]} is overloaded (the AI ${feature === 'marketing' ? 'image ' : ''}allowance is used up)`
+      : feature === 'marketing' ? 'The marketing assistant cannot reach the AI service' : 'The AI photo service cannot be reached';
+    return `${what}${time ? ` since ${time} (Taipei)` : ''}; ${until ? `expected back at ${until} (Taipei)` : 'no recovery time yet'}.`;
+  }
+  const what = notice.state === 'PAUSED'
+    ? `${FEATURE_NAME.zh[feature]}滿載（AI ${feature === 'marketing' ? '生圖' : ''}額度用完）`
+    : feature === 'marketing' ? '行銷小助手連不上 AI 服務' : '連不上 AI 辨識服務';
+  // Chinese text keeps a space before a Latin word: 「19:28 起 AI 辨識滿載」, 「19:28 起行銷小助手滿載」.
+  const start = time ? `${time} 起${/^[A-Za-z]/.test(what) ? ' ' : ''}` : '';
+  return `${start}${what}，${until ? `預計 ${until} 恢復` : '恢復時間還不確定'}。`;
+}
+
+// The notice next to the button, before anything is sent: what happens to what they send now.
+export function aiNoticeText(feature: AiFeature, notice: AiNotice, now = Date.now(), locale: AiQueueLocale = 'zh') {
+  const head = interruption(feature, notice, now, locale);
+  if (locale === 'en') return head + ({
+    marketing: ' A request sent now waits in the queue and is created by itself when the service is back; if it is not back within a day, it stops and no use is counted.',
+    listingPhoto: ' You can still take and save photos; AI reading continues by itself when the service is back.',
+    wishPhoto: ' Your wish is saved; AI reading continues by itself when the service is back.',
+  })[feature];
+  return head + ({
+    marketing: '現在送出會先排隊，恢復後會自動生成；一天內沒有恢復就停止，不扣次數。',
+    listingPhoto: '照片可以先拍先存，恢復後會自動接著辨識。',
+    wishPhoto: '願望會先存好，恢復後會自動接著辨識。',
+  })[feature];
+}
+
 export function aiQueueText(kind: AiQueueKind, status: 'PENDING' | 'PROCESSING', queue: AiQueue | null, now = Date.now(),
   locale: AiQueueLocale = 'zh') {
   if (!queue) return fallback[locale][kind][status];
   const en = locale === 'en';
   if (queue.state === 'PAUSED' || queue.state === 'OFFLINE') {
-    const time = queue.since ? taipeiTime(queue.since, now) : '';
-    if (en) {
-      const service = kind === 'photo' ? 'AI photo reading' : 'AI image generation';
-      const what = queue.state === 'PAUSED' ? `${service} paused` : `Can't reach ${service}`;
-      const end = queue.state === 'PAUSED' && kind === 'marketing' ? ' If it is not back within a day, this request stops and no use is counted.' : '';
-      return `${what}${time ? ` since ${time} (Taipei)` : ''}; no restart time yet. It continues by itself when the service is back, no need to press again.${end}`;
-    }
-    const work = kind === 'photo' ? '辨識' : '生成';
-    const what = queue.state === 'PAUSED' ? `AI ${kind === 'photo' ? '辨識' : '生圖'}暫停` : `連不上 AI ${kind === 'photo' ? '辨識' : '生圖'}服務`;
-    // Chinese text keeps a space before a Latin word: 「19:28 起 AI 生圖暫停」, 「19:28 起連不上…」.
-    const start = time ? `${time} 起${/^[A-Za-z]/.test(what) ? ' ' : ''}` : '';
-    const end = queue.state === 'PAUSED' && kind === 'marketing' ? '超過一天沒有恢復，這次會停止，不扣次數。' : '';
-    return `${start}${what}，恢復時間還不確定。恢復後會自動接著${work}，不用重新按。${end}`;
+    const tail = locale === 'en'
+      ? ` It continues by itself when the service is back, no need to press again.${queue.state === 'PAUSED' && kind === 'marketing' ? ' If it is not back within a day, this request stops and no use is counted.' : ''}`
+      : `恢復後會自動接著${kind === 'photo' ? '辨識' : '生成'}，不用重新按。${queue.state === 'PAUSED' && kind === 'marketing' ? '超過一天沒有恢復，這次會停止，不扣次數。' : ''}`;
+    return interruption(kind === 'photo' ? 'listingPhoto' : 'marketing', queue, now, locale) + tail;
   }
   const eta = queue.etaSeconds === null ? '' : `${en ? ', ' : '，'}${etaText(queue.etaSeconds, locale)}`;
   if (queue.state === 'WORKING')

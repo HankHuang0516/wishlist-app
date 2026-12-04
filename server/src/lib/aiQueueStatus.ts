@@ -6,7 +6,10 @@ export type AiLane = 'vision' | 'marketing';
 export type AiQueueState = 'WAITING' | 'WORKING' | 'PAUSED' | 'OFFLINE';
 // `since` (PAUSED/OFFLINE only) is when the interruption started, so the page
 // can say "19:28 起…" instead of guessing an end time.
-export type AiQueueStatus = { state: AiQueueState; ahead: number; etaSeconds: number | null; since: string | null };
+// `until` is when the service is known to recover; null when nobody knows (the page then says so instead of guessing).
+export type AiQueueStatus = { state: AiQueueState; ahead: number; etaSeconds: number | null; since: string | null; until: string | null };
+// A lane-wide notice for pages to show before anything is sent: the AI service is paused (allowance used up) or unreachable.
+export type AiLaneNotice = { state: 'PAUSED' | 'OFFLINE'; since: string | null; until: string | null };
 
 // No call from the worker for this long means it is unreachable. A marketing job can run up to ~6 minutes between
 // calls (four generated scenes), a photo about a minute.
@@ -49,13 +52,25 @@ export function aiQueueStatus(lane: AiLane, job: { status: string; ahead: number
         const elapsed = job.startedAt ? now - job.startedAt.getTime() : 0;
         // Past the usual time there is no honest estimate any more, so none is given.
         const left = signal.averageMs - elapsed;
-        return { state: 'WORKING', ahead: 0, etaSeconds: left > 0 ? Math.max(5, Math.round(left / 1000)) : null, since: null };
+        return { state: 'WORKING', ahead: 0, etaSeconds: left > 0 ? Math.max(5, Math.round(left / 1000)) : null, since: null, until: null };
     }
     if (signal.pausedUntil > now || job.pausedAt) {
         const since = job.pausedAt?.getTime() || signal.pausedSince || now;
-        return { state: 'PAUSED', ahead, etaSeconds: null, since: new Date(since).toISOString() };
+        return { state: 'PAUSED', ahead, etaSeconds: null, since: new Date(since).toISOString(), until: null };
     }
     if (signal.lastPollAt > 0 && now - signal.lastPollAt > OFFLINE_AFTER_MS[lane])
-        return { state: 'OFFLINE', ahead, etaSeconds: null, since: new Date(signal.lastPollAt).toISOString() };
-    return { state: 'WAITING', ahead, etaSeconds: Math.round((ahead + 1) * signal.averageMs / 1000), since: null };
+        return { state: 'OFFLINE', ahead, etaSeconds: null, since: new Date(signal.lastPollAt).toISOString(), until: null };
+    return { state: 'WAITING', ahead, etaSeconds: Math.round((ahead + 1) * signal.averageMs / 1000), since: null, until: null };
+}
+
+// The lane as a whole. `pausedAt` is the earliest pause still recorded in the database (it survives an API restart).
+export function aiLaneNotice(lane: AiLane, pausedAt: Date | null = null, now = Date.now()): AiLaneNotice | null {
+    const signal = lanes[lane];
+    if (signal.pausedUntil > now || pausedAt) {
+        const since = pausedAt?.getTime() || signal.pausedSince || now;
+        return { state: 'PAUSED', since: new Date(since).toISOString(), until: null };
+    }
+    if (signal.lastPollAt > 0 && now - signal.lastPollAt > OFFLINE_AFTER_MS[lane])
+        return { state: 'OFFLINE', since: new Date(signal.lastPollAt).toISOString(), until: null };
+    return null;
 }

@@ -8,7 +8,8 @@ import * as ImagePicker from 'expo-image-picker';
 import * as Location from 'expo-location';
 import { ImageManipulator, ImageRef, SaveFormat } from 'expo-image-manipulator';
 import { ApiError, createApi } from './api';
-import { aiQueueText, photoAiFailedText, type AiQueue } from './aiQueueCopy';
+import { aiNoticeText, aiQueueText, photoAiFailedText, type AiQueue } from './aiQueueCopy';
+import { useAiStatus } from './useAiStatus';
 import { confirmedBatchCandidates, parseListingAiState, polledReviewStateAfterAi, restoreBatchCaptureOrder, reviewStateAfterAi, type ListingAiDraft, type ListingAiField, type ListingAiState, type ListingAiTouched } from './listingAiDraft';
 import { buildListingBody, CATEGORIES, emptyListingForm, firstListingPublishIssue, ListingFormError, parsePhotoRecord, type ListingForm, type PhotoRecord, uuid } from './listingForm';
 import { pendingRequestKey, privatePendingStore } from './nativePendingStore';
@@ -51,6 +52,8 @@ export function ListingBatchComposer({ api, apiUrl, userId, token, onClose, onAd
   const [busy, setBusy] = useState(false), [ready, setReady] = useState(false), [error, setError] = useState('');
   const [captureProgress, setCaptureProgress] = useState('');
   const [aiAvailable, setAiAvailable] = useState<boolean | null>(null);
+  // Read once for the screen: the photo AI notice at the top and every card's marketing assistant.
+  const aiStatus = useAiStatus(api);
   const aiAvailableRef = useRef<boolean | null>(null);
   const [pending, setPending] = useState<string | null>(null);
   const [removalRaw,setRemovalRaw]=useState<string|null>(null),[removalKnown,setRemovalKnown]=useState<BatchRemovalResult|null>(null),[removalNotice,setRemovalNotice]=useState(''),[reloadNonce,setReloadNonce]=useState(0);
@@ -480,6 +483,8 @@ export function ListingBatchComposer({ api, apiUrl, userId, token, onClose, onAd
     <View style={[s.header,stackedControls&&s.stackedHeader]}><Text accessibilityRole="header" testID="listing-batch-title" style={[s.title,s.headerTitle]}>連續拍照刊登</Text><Pressable accessibilityRole="button" disabled={busy} onPress={() => void leave(onClose)} style={[s.chip,stackedControls&&s.stackedClose]}><Text style={s.text}>稍後繼續</Text></Pressable></View>
     <ScrollView ref={scrollRef} keyboardShouldPersistTaps="handled" keyboardDismissMode={Platform.OS === 'ios' ? 'on-drag' : 'none'} contentContainerStyle={s.content}>
       <View style={s.modeCurrent}><Text style={s.modeLabel}>目前模式 · 快速刊登</Text><Text style={s.small}>每張照片建立一件商品，AI 分別補齊資訊；刊登前仍要逐件確認。</Text></View>
+      {/* Told before taking photos: the photo AI is overloaded or unreachable, and the photos are still kept. */}
+      {!!aiStatus.listingPhoto && <View accessibilityRole="alert" style={s.overloadCard}><Text style={s.overloadText}>{aiNoticeText('listingPhoto', aiStatus.listingPhoto)}</Text></View>}
       <Text style={s.text}>一件商品拍一張照片；相機可連續拍到按取消，相簿可一次選多張。照片先成為私人草稿，你確認後才會公開。</Text>
       {aiAvailable === false && <Text accessibilityRole="alert" style={s.small}>此帳號的 AI 辨識尚未開放；照片仍可私密上傳、手動填寫並刊登，不會進入 AI 隊列。</Text>}
       {!ready && <Text style={s.small}>正在恢復私密照片與待確認操作…</Text>}
@@ -520,7 +525,7 @@ export function ListingBatchComposer({ api, apiUrl, userId, token, onClose, onAd
         <View onLayout={event => { offsets.current[`${card.key}:category`] = event.nativeEvent.layout.y; }} style={[s.wrap, highlightKey === `${card.key}:category` && s.highlight]}>{CATEGORIES.map(([value, label]) => <Pressable key={value} accessibilityRole="radio" accessibilityState={{ selected: card.form.category === value }} disabled={busy || !!pending||!!removalRaw} style={[s.chip, card.form.category === value && s.selected]} onPress={() => changeCard(card.key, 'category', value)}><Text style={s.small}>{label}</Text></Pressable>)}</View>
         {issueText(`${card.key}:category`)}
         {!!card.error && <Text style={s.error}>{card.error}</Text>}
-        {!card.published && card.record && card.ai === 'COMPLETED' && <MarketingAssistant api={api} apiUrl={apiUrl}
+        {!card.published && card.record && card.ai === 'COMPLETED' && <MarketingAssistant api={api} apiUrl={apiUrl} aiNotice={aiStatus.marketing}
           token={token} sourceMediaId={card.record.id} beforeStart={async () => {
             if (busy || !!pending||!!removalRaw || card.form.title.trim().length < 3 || card.form.description.trim().length < 10 || !card.form.price.trim()) return false;
             sellerSync.current?.queue(card.record!.id, sellerDraftFromCard(card));
@@ -574,6 +579,9 @@ const s = StyleSheet.create({ screen: { flex: 1, backgroundColor: iosColors.back
   error: { ...iosType.subheadline, color: iosColors.danger, backgroundColor: iosColors.dangerSoft, padding: iosSpacing.sm, borderRadius: iosRadius.control },
   group: { gap: iosSpacing.sm },
   highlight: { borderWidth: 2, borderColor: iosColors.warning, backgroundColor: '#FFF3D9', borderRadius: iosRadius.control, padding: iosSpacing.xs },
+  overloadCard: { backgroundColor: iosColors.surface, borderRadius: iosRadius.control, borderWidth: StyleSheet.hairlineWidth,
+    borderColor: iosColors.separator, padding: iosSpacing.md },
+  overloadText: { ...iosType.footnote, color: iosColors.label, fontWeight: '600' },
   modeCurrent: { gap: iosSpacing.xs, backgroundColor: iosColors.tintSoft, borderColor: iosColors.tint,
     borderWidth: 1, borderRadius: iosRadius.card, padding: iosSpacing.md },
   modeLabel: { ...iosType.headline, color: iosColors.tint },

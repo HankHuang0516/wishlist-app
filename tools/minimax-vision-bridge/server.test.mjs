@@ -265,3 +265,24 @@ test('a photo that cannot be fetched yet is tried again with growing waits; othe
     await assert.rejects(retryFreshPhoto(async () => { calls++; throw new Error('IMAGE_FETCH_FAILED'); }, { sleep: async () => {} }), /IMAGE_FETCH_FAILED/);
     assert.equal(calls, 4, 'gives up after three waits');
 });
+
+test('an allowance refusal from MiniMax is named VISION_QUOTA_EXHAUSTED so the job waits instead of failing', async () => {
+    const fakeImage = () => new Response(Buffer.from('89504e470d0a1a0a', 'hex'), { headers: { 'content-type': 'image/png' } });
+    const upload = { stdout: JSON.stringify({ temp_url: 'https://temporary.example.invalid/x.png' }) };
+    const answer = body => async (_command, args) => args[0] === 'upload-temp-url' ? upload : { stdout: JSON.stringify(body) };
+    await assert.rejects(recognizeListingImage('https://fixture.invalid/image', { fetchImpl: fakeImage,
+        execCommand: answer({ code: 0, message: 'ok', results: [{ success: false, error: 'needs at least 10 credits, or the equivalent plan allowance' }] }),
+    }), error => error.message === 'VISION_QUOTA_EXHAUSTED');
+    await assert.rejects(recognizeListingImage('https://fixture.invalid/image', { fetchImpl: fakeImage,
+        execCommand: answer({ code: 429, message: 'Too Many Requests', results: [] }),
+    }), error => error.message === 'VISION_QUOTA_EXHAUSTED');
+    await assert.rejects(recognizeListingImage('https://fixture.invalid/image', { fetchImpl: fakeImage,
+        execCommand: async (_command, args) => args[0] === 'upload-temp-url' ? upload
+            : Promise.reject(Object.assign(new Error('Command failed'), { stdout: '{"code":1,"message":"plan allowance used up"}' })),
+    }), error => error.message === 'VISION_QUOTA_EXHAUSTED');
+    // Other failures stay failures.
+    await assert.rejects(recognizeListingImage('https://fixture.invalid/image', { fetchImpl: fakeImage,
+        execCommand: answer({ code: 0, message: 'ok', results: [{ success: false, error: 'content policy rejected the image' }] }),
+    }), error => error.message === 'VISION_UPSTREAM_FAILED');
+    assert.equal(safeVisionError(new Error('VISION_QUOTA_EXHAUSTED')), 'VISION_QUOTA_EXHAUSTED');
+});

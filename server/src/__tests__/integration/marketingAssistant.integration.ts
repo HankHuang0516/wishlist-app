@@ -91,7 +91,7 @@ describe('marketing four-image workflow / isolated PostgreSQL', () => {
         expect(stored!.claimableAfter!.getTime() - stored!.generatorPausedAt!.getTime()).toBe(5 * 60_000);
         const paused = (await read()).body;
         expect(paused.status).toBe('PENDING');
-        expect(paused.queue).toEqual({ state: 'PAUSED', ahead: 0, etaSeconds: null, since: stored!.generatorPausedAt!.toISOString() });
+        expect(paused.queue).toEqual({ state: 'PAUSED', ahead: 0, etaSeconds: null, since: stored!.generatorPausedAt!.toISOString(), until: null, cause: 'ALLOWANCE', stopsAfterDay: true });
         // A restarted worker cannot take it again before the wait is over, and the old lease cannot fail it.
         // (Other suites may leave waiting jobs of other owners in the shared test database.)
         const early = await next();

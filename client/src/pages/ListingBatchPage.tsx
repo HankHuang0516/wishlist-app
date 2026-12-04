@@ -8,7 +8,8 @@ import PrivatePhoto from '../components/PrivateMarketplacePhoto';
 import MarketingAssistantWeb from '../components/MarketingAssistantWeb';
 import { useAuth } from '../context/AuthContext';
 import { buildPublishedListing, emptyListingDraft, firstListingPublishIssue, isUuid, listingCategories, mergeAiDraft, parseAiState, parseSellerDraft, prepareListingUploadFile, sameSellerContent } from '../lib/listingBatch';
-import { aiQueueText, photoAiFailedText, type AiQueue } from '../../../mobile/shared/aiQueueCopy';
+import { aiNoticeText, aiQueueText, photoAiFailedText, type AiQueue } from '../../../mobile/shared/aiQueueCopy';
+import { useAiStatus } from '../lib/aiStatusWeb';
 import type { AiDraft, AiState, AiStatus, ListingDraftForm, ListingField, ListingPublishField, ListingTouched, PublishDetails, SellerDraft } from '../lib/listingBatch';
 import { loadPrivateMediaPages } from '../lib/listingUploadJournal';
 import { API_URL } from '../config';
@@ -62,6 +63,9 @@ function ListingBatchSession({ token, userId }: { token: string; userId: number 
   const [cards, setCards] = useState<Card[]>([]);
   const [details, setDetails] = useState<PublishDetails>(emptyDetails);
   const [ready, setReady] = useState(false);
+  // Read once for the page, after its private records are confirmed: the photo AI notice at the top and every
+  // card's marketing assistant.
+  const aiStatus = useAiStatus(token, ready);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState('');
   const [pending, setPending] = useState('');
@@ -97,6 +101,8 @@ function ListingBatchSession({ token, userId }: { token: string; userId: number 
   const pendingRef = useRef(pending);
   pendingRef.current = pending || photoPending || removalPending || (!draftInFlight ? draftPending : '') || (photoLegacy ? 'legacy-photo' : '') || (legacy && !legacyVerified ? legacy : '') || (storageError ? 'unavailable' : '');
   const [aiAvailable, setAiAvailable] = useState<boolean | null>(null);
+  // Uploads wait for the AI status only where AI reads the photos; without AI for this account there is nothing to wait for.
+  const aiStatusPending = aiAvailable !== false && !aiStatus.loaded;
   const [invalid, setInvalid] = useState<{ cardId: string; field: ListingPublishField | 'review' } | null>(null);
   const fieldNodes = useRef(new Map<string, HTMLElement>());
   const busyRef = useRef(false);
@@ -678,12 +684,14 @@ function ListingBatchSession({ token, userId }: { token: string; userId: number 
       <h1 className="mt-2 text-3xl font-semibold">連拍上架，逐件確認再發布</h1>
       <p className="mt-3 text-sm leading-6 text-stone-600">一次上傳多張商品照，先存成私人草稿；AI 開放時會逐件產生商品資訊與參考價。請確認真實狀況及售價後才公開刊登。</p>
       {aiAvailable === false && <p role="status" className="mt-3 rounded-xl bg-amber-50 p-3 text-sm text-amber-900">此帳號的 AI 辨識尚未開放。照片仍可私密上傳、手動填寫並刊登；不會進入 AI 隊列。</p>}
+      {/* Told before uploading: the photo AI is overloaded or unreachable, and the photos are still kept. */}
+      {aiAvailable !== false && aiStatus.listingPhoto && <p role="alert" className="mt-3 rounded-xl border border-amber-300 bg-amber-50 p-3 text-sm font-semibold text-amber-900">{aiNoticeText('listingPhoto', aiStatus.listingPhoto)}</p>}
       <div className="mt-5 flex flex-wrap gap-3">
         <Link to="/sell/manual" className="inline-flex min-h-11 items-center rounded-2xl border border-stone-300 px-5 py-3 text-sm font-semibold">手動填寫／儲存商品草稿</Link>
         <label className="inline-flex min-h-11 cursor-pointer items-center gap-2 rounded-2xl bg-stone-900 px-5 py-3 text-sm font-semibold text-white"><Camera size={18} />拍一件
-          <input aria-label="拍一件商品" className="sr-only" type="file" accept="image/*" capture="environment" disabled={actionsLocked || cards.filter(card => !card.published).length >= 12} onChange={event => { void uploadFiles(event.target.files); event.target.value = ''; }} /></label>
+          <input aria-label="拍一件商品" className="sr-only" type="file" accept="image/*" capture="environment" disabled={actionsLocked || aiStatusPending || cards.filter(card => !card.published).length >= 12} onChange={event => { void uploadFiles(event.target.files); event.target.value = ''; }} /></label>
         <label className="inline-flex min-h-11 cursor-pointer items-center gap-2 rounded-2xl border border-stone-300 px-5 py-3 text-sm font-semibold"><ImagePlus size={18} />批次選照片
-          <input aria-label="批次選擇商品照片" className="sr-only" type="file" accept="image/*" multiple disabled={actionsLocked || cards.filter(card => !card.published).length >= 12} onChange={event => { void uploadFiles(event.target.files); event.target.value = ''; }} /></label>
+          <input aria-label="批次選擇商品照片" className="sr-only" type="file" accept="image/*" multiple disabled={actionsLocked || aiStatusPending || cards.filter(card => !card.published).length >= 12} onChange={event => { void uploadFiles(event.target.files); event.target.value = ''; }} /></label>
       </div>
       <p className="mt-3 text-xs text-stone-500">可重複拍照；單次最多 12 件。大張照片會先在瀏覽器縮放至 5MB 以下；支援的相片格式依瀏覽器而定。上傳後仍保持私人狀態。</p>
       {cards.filter(card => !card.published).length >= 12 && <p role="status" className="mt-2 text-sm text-amber-800">目前有 {cards.filter(card => !card.published).length} 件私人草稿；請先確認刊登或移除部分照片，再新增商品。</p>}
@@ -799,7 +807,7 @@ function ListingBatchSession({ token, userId }: { token: string; userId: number 
               await localDrafts.acknowledge(card.id,restored.version,restored.serverDraft,'server');
               if(epoch!==lifetime.current)return;
               replace(card.id, current => current.dirty ? current : restored);
-            }} pageLocked={actionsLocked}/>}
+            }} pageLocked={actionsLocked} aiNotice={aiStatus.marketing}/>}
           <label data-batch-review className="mt-5 flex min-h-11 items-start gap-3 rounded-xl border border-stone-300 bg-stone-50 p-3 text-sm"><input {...fieldProps(card.id, 'review')} type="checkbox" checked={card.confirmed} disabled={actionsLocked || !!localDrafts.get(card.id)?.conflict || card.unavailable || card.saving} onChange={() => confirmCard(card)} />我已逐欄確認第 {index + 1} 件商品的照片、內容及售價</label>
           {card.error && <p id={`listing-error-${card.id}`} role="alert" className="mt-4 text-sm text-red-700">{card.error}</p>}
           <div className="mt-6 flex flex-wrap gap-3">

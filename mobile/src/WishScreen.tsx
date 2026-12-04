@@ -18,6 +18,8 @@ import { PendingStoreError } from './pendingStore';
 import { WISH_CURRENCIES, ManagedList, ManagedWish, parseManagedList, parseManagedWish, parseManagementPage, parseWishJournal, WishDraft, WishManagementError, wishDraftBody } from './wishManagement';
 import { iosColors, iosRadius, iosShadow, iosSpacing, iosType, minimumTapSize } from './iosTheme';
 import { useBackLayer } from './backLayers';
+import { aiNoticeText } from './aiQueueCopy';
+import { useAiStatus } from './useAiStatus';
 type Editor = { kind: 'LIST'; list?: ManagedList } | { kind: 'ITEM'; wish?: ManagedWish };
 type WishPhoto = { key: string; uri: string; record?: PhotoRecord; failed?: boolean };
 const root = '/native-wishes';
@@ -31,6 +33,7 @@ function WishImage({ wish, compact = false }: { wish: ManagedWish; compact?: boo
   return <View accessible accessibilityLabel={`${wish.name} 商品圖片${loaded ? '已載入' : '載入中'}`} style={[s.wishImage, compact && s.wishImageCompact, s.imagePlaceholder]}>{!loaded && !compact && <Text style={s.placeholderText}>{message}</Text>}<Image accessible={false} source={{ uri: wish.imageUrl }} style={s.imageContent} resizeMode="cover" resizeMethod="resize" onLoad={() => setLoaded(true)} onError={() => setFailed(true)} /></View>;
 }
 export function WishScreen({ api, apiUrl, userId, onExplore }: { api: ReturnType<typeof createApi>; apiUrl: string; userId: number; onExplore: (id: number) => void }) {
+  const aiStatus = useAiStatus(api);
   const { width, fontScale } = useWindowDimensions();
   const compactListHeader = width < 360 || fontScale >= 1.3;
   const [menuWishId,setMenuWishId]=useState<number|null>(null),[editorMode,setEditorMode]=useState<'PHOTO'|'MANUAL'>('PHOTO'),[currencyOpen,setCurrencyOpen]=useState(false);
@@ -232,6 +235,8 @@ export function WishScreen({ api, apiUrl, userId, onExplore }: { api: ReturnType
   const status = <>{busy && <ActivityIndicator accessibilityLabel="處理願望中" />}{!!error && <Text accessibilityRole="alert" style={s.error}>{error}</Text>}{!ready && button('重試安全恢復', () => void initialize(), busy)}{pending && <View style={s.card}><Text style={s.text}>有上次待確認建立。重試使用相同識別碼，不會建立重複願望。</Text>{button('確認上次建立', () => void retryCreate(), busy || !ready, 'primary')}</View>}</>;
   return <View style={s.flex}><ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={s.content}>
     {!selected && <Text style={s.title}>我的願望</Text>}{!editor && status}
+    {/* Wish photo recognition runs on the AI worker for some accounts; when it is overloaded they are told here. */}
+    {!!aiStatus.wishPhoto && <Text accessibilityRole="alert" style={s.overload}>{aiNoticeText('wishPhoto', aiStatus.wishPhoto)}</Text>}
     {selected ? <>
       <View style={s.listHeader}><View style={s.headerActions}><Pressable accessibilityRole="button" accessibilityLabel="返回清單" disabled={busy} style={[s.button,busy&&s.disabled]} onPress={() => { selectedId.current = null; setSelected(null); setWishes([]); }}><Text style={s.buttonText}>{compactListHeader?'返回':'返回清單'}</Text></Pressable><Pressable accessibilityRole="button" accessibilityLabel="編輯清單與公開設定" disabled={blocked} style={[s.button, s.listSettings, blocked && s.disabled]} onPress={() => openEditor({ kind: 'LIST', list: selected })}><Ionicons name="settings-outline" size={19} color={iosColors.tint}/><Text style={s.buttonText}>清單設定</Text></Pressable></View>
         <View style={[s.headerRow,compactListHeader&&s.headerRowStacked]}><View style={[s.headerTitle,compactListHeader&&s.headerTitleStacked]}><Text numberOfLines={1} style={s.listTitle}>{selected.title}</Text><Text style={s.muted}>{selected.isPublic ? '公開清單：未隱藏願望與備註可供他人查看' : '私人清單：只有自己可查看'} · {selected.count}/{selected.maxItems}</Text></View>{button('新增願望', () => openEditor({ kind: 'ITEM' }), blocked, 'primary')}</View></View>
@@ -270,7 +275,10 @@ export function WishScreen({ api, apiUrl, userId, onExplore }: { api: ReturnType
       {currencyOpen&&<NativeActionMenu title="選擇預算幣別" onClose={()=>setCurrencyOpen(false)} actions={WISH_CURRENCIES.map(value=>({label:value,selected:draft.currency===value,onPress:()=>{setDraft(old=>({...old,currency:value}));setCurrencyOpen(false);}}))}/>}
       <Text style={s.muted}>{editor?.wish ? '編輯會更新願望名稱、預算、備註與連結，不會重新執行 AI 辨識。' : editorMode==='MANUAL' ? '手動輸入將儲存你填寫的名稱、預算與選填資訊，不會上傳照片或啟動 AI 辨識。' : '照片或公開圖片網址擇一；儲存後 AI 會更新名稱、參考價格與詳細描述。照片會去除位置資訊並縮小後上傳，但知道圖片網址的人仍可查看照片。'}</Text>
     </>}
-  </ScrollView><View style={s.editorFooter}>{button(editor?.kind === 'ITEM' && !editor.wish && (photo || draft.imageUrl) ? '儲存後開始 AI 辨識' : '儲存', () => void save(), blocked, 'primary')}{pending && button('稍後確認', () => void closeEditor(), busy)}</View></KeyboardAvoidingView></SafeAreaView></SafeAreaProvider></Modal></View>;
+  </ScrollView><View style={s.editorFooter}>
+    {/* Beside the save button: wish photo recognition is overloaded, and the wish is still saved. */}
+    {editor?.kind === 'ITEM' && !editor.wish && (photo || draft.imageUrl) && !!aiStatus.wishPhoto && <Text accessibilityRole="alert" style={s.overload}>{aiNoticeText('wishPhoto', aiStatus.wishPhoto)}</Text>}
+    {button(editor?.kind === 'ITEM' && !editor.wish && (photo || draft.imageUrl) ? '儲存後開始 AI 辨識' : '儲存', () => void save(), blocked || editor?.kind === 'ITEM' && !editor.wish && !!(photo || draft.imageUrl) && !aiStatus.loaded, 'primary')}{pending && button('稍後確認', () => void closeEditor(), busy)}</View></KeyboardAvoidingView></SafeAreaView></SafeAreaProvider></Modal></View>;
 }
 const s = StyleSheet.create({
   flex: { flex: 1, backgroundColor: iosColors.background },
@@ -322,6 +330,7 @@ const s = StyleSheet.create({
   imagePlaceholder: { justifyContent: 'center', alignItems: 'center', gap: iosSpacing.xs },
   placeholderText: { ...iosType.footnote, color: iosColors.secondaryLabel },
   aiStatus: { ...iosType.footnote, color: iosColors.secondaryLabel },
+  overload: { ...iosType.footnote, color: iosColors.label, fontWeight: '600' },
   aiPrice: { ...iosType.headline, color: iosColors.tint },
   aiFailed: { color: iosColors.danger },
 });

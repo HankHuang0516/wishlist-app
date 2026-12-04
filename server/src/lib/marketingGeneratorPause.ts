@@ -16,6 +16,24 @@ export const claimableNow = (now = Date.now()): Prisma.MarketingJobWhereInput =>
         { generatorPausedAt: { gte: new Date(now - PAUSED_GIVE_UP_MS) } }] },
 ] });
 
+// When the marketing generator pause began, as recorded in the database: the earliest job still waiting for it.
+// Every page (the account notice and each job's own status) uses this one start, so the times always agree.
+export async function marketingPauseStart(now = Date.now()) {
+    const first = await prisma.marketingJob.findFirst({ where: { status: 'PENDING', failureCode: 'GENERATOR_PAUSED',
+        generatorPausedAt: { gte: new Date(now - PAUSED_GIVE_UP_MS) } }, orderBy: { generatorPausedAt: 'asc' }, select: { generatorPausedAt: true } });
+    return first?.generatorPausedAt ?? null;
+}
+
+// The same for the vision lane: the earliest listing photo the worker put back for an AI refusal. Only photos still
+// waiting for the worker count (a photo listed by hand meanwhile is never claimed), and only a recent marker: the
+// worker retries every five minutes and clears it on the next claim.
+export async function visionPauseStart(now = Date.now()): Promise<{ at: Date; cause: 'ALLOWANCE' | 'RATE_LIMIT' } | null> {
+    const first = await prisma.listingMedia.findFirst({ where: { aiDraftStatus: 'PENDING', aiDraftError: { in: ['MINIMAX_QUOTA', 'MINIMAX_RATE_LIMIT'] },
+        listingId: null, wishItemId: null, aiDraftUpdatedAt: { gte: new Date(now - PAUSED_GIVE_UP_MS) } },
+        orderBy: { aiDraftUpdatedAt: 'asc' }, select: { aiDraftUpdatedAt: true, aiDraftError: true } });
+    return first?.aiDraftUpdatedAt ? { at: first.aiDraftUpdatedAt, cause: first.aiDraftError === 'MINIMAX_RATE_LIMIT' ? 'RATE_LIMIT' : 'ALLOWANCE' } : null;
+}
+
 export function expirePausedMarketingJobs(where: Prisma.MarketingJobWhereInput = {}, now = Date.now()) {
     return prisma.marketingJob.updateMany({ where: { ...where, status: 'PENDING', failureCode: 'GENERATOR_PAUSED',
         generatorPausedAt: { lt: new Date(now - PAUSED_GIVE_UP_MS) } },

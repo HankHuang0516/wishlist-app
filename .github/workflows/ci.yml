@@ -110,6 +110,9 @@ jobs:
     - name: Test marketing worker pauses on MiniMax credit shortage without failing jobs
       run: node --test ../tools/minimax-vision-bridge/marketing-outcome.test.mjs
 
+    - name: Test vision worker pauses on MiniMax allowance refusals without failing jobs
+      run: node --test ../tools/minimax-vision-bridge/vision-outcome.test.mjs
+
     - name: Test authorized private feed bridge without partner access
       run: node --test ../tools/authorized-feed-bridge/poller.test.mjs
 

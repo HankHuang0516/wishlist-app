@@ -18,7 +18,9 @@ import ItemDetailModal from "../components/ItemDetailModal";
 import { API_URL } from '../config';
 import { formatPriceWithConversion } from "../utils/currency";
 import { getImageUrl } from "../utils/image";
-import { t } from "../utils/localization";
+import { t, getUserLocale } from "../utils/localization";
+import { aiNoticeText } from "../../../mobile/shared/aiQueueCopy";
+import { useAiStatus } from "../lib/aiStatusWeb";
 import { legacyPageText as pageText } from "../lib/legacyPageText";
 import { Analytics } from "../utils/analytics";
 
@@ -101,6 +103,9 @@ export function WishlistDetailSession() {
     const [urlInput, setUrlInput] = useState("");
     const [isSubmittingUrl, setIsSubmittingUrl] = useState(false);
     const [createKind,setCreateKind]=useState<'LINK'|'PHOTO'>('LINK');
+    // Wish photo recognition runs on the AI worker for some accounts; when it is overloaded, the photo form says so
+    // beside its submit button (read only while that form is open).
+    const aiStatus=useAiStatus(token, isUrlModalOpen && createKind==='PHOTO');
     const emptyDraft:DetailItemDraft={name:'',notes:'',link:'',price:'',currency:'TWD',budget:'',budgetCurrency:'TWD'};
     const [createDraft,setCreateDraft]=useState<DetailItemDraft>(emptyDraft);
     const [createIssue,setCreateIssue]=useState('');
@@ -534,6 +539,7 @@ export function WishlistDetailSession() {
             {photo.usable() && !isUrlModalOpen && isOwner && <Button className="min-h-11" disabled={!operation.allowed() || !!readError} onClick={()=>openCreate('PHOTO')}>{createText('photoTitle')}</Button>}
             {isUrlModalOpen && <MarketplaceDialog title={createText(createKind==='PHOTO'?'photoTitle':'title')} onClose={()=>setIsUrlModalOpen(false)} closeDisabled={isSubmittingUrl || operation.busy || photo.busy} closeLabel={t('common.close')}>
                 <form onSubmit={handleUrlSubmit} className="space-y-4">
+                    {createKind==='PHOTO' && aiStatus.wishPhoto && <p role="alert" className="rounded-xl border border-amber-300 bg-amber-50 p-3 text-sm font-semibold text-amber-900">{aiNoticeText('wishPhoto', aiStatus.wishPhoto, Date.now(), getUserLocale().startsWith('zh') ? 'zh' : 'en')}</p>}
                     {createKind==='LINK'?<div className="space-y-1"><label htmlFor="legacy-create-source">{createText('input')}</label><Input className="min-h-11 text-base md:text-sm" id="legacy-create-source" aria-describedby="legacy-create-tip" type="text" maxLength={2000} value={urlInput} onChange={e=>setUrlInput(e.target.value)} required disabled={!canCreate()}/><p id="legacy-create-tip" className="text-sm text-muji-secondary">{createText('tip')}</p></div>:<>
                         <p className="text-sm text-muji-secondary">{createText('photoHelp')}</p>
                         {photo.mediaId && token && <PrivatePhoto id={photo.mediaId} token={token} label={createText('photoNew')} />}
@@ -545,7 +551,7 @@ export function WishlistDetailSession() {
                     <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">{(['price','currency','budget','budgetCurrency'] as const).map(field=><label key={field} className="block space-y-1"><span>{detailItemText(field)}</span><Input className="min-h-11 text-base md:text-sm" value={createDraft[field]} inputMode={field==='price' || field==='budget'?'decimal':'text'} maxLength={field==='currency' || field==='budgetCurrency'?3:64} onChange={e=>setCreateDraft(old=>({...old,[field]:e.target.value}))} disabled={isSubmittingUrl || operation.busy || !!operation.pending || photo.busy}/></label>)}</div>
                     <label className="block space-y-1"><span>{detailItemText('notes')}</span><textarea className="min-h-24 w-full rounded-xl border p-3" value={createDraft.notes} maxLength={1000} onChange={e=>setCreateDraft(old=>({...old,notes:e.target.value}))} disabled={isSubmittingUrl || operation.busy || !!operation.pending || photo.busy}/></label>
                     {createIssue && <p role="alert">{createIssue}</p>}{operation.issue && <p role="alert">{operation.issue}</p>}{photo.issue && <p role="alert">{photo.issue}</p>}{photo.notice && createKind==='PHOTO' && <p role="status">{photo.notice}</p>}
-                    <div className="flex flex-wrap justify-end gap-3"><Button className="min-h-11" variant="secondary" type="button" disabled={isSubmittingUrl || operation.busy || photo.busy} onClick={()=>setIsUrlModalOpen(false)}>{t('common.cancel')}</Button><Button className="min-h-11" type="submit" disabled={!canCreate() || isSubmittingUrl}>{createText('submit')}</Button></div>
+                    <div className="flex flex-wrap justify-end gap-3"><Button className="min-h-11" variant="secondary" type="button" disabled={isSubmittingUrl || operation.busy || photo.busy} onClick={()=>setIsUrlModalOpen(false)}>{t('common.cancel')}</Button><Button className="min-h-11" type="submit" disabled={!canCreate() || isSubmittingUrl || createKind==='PHOTO' && !aiStatus.loaded}>{createText('submit')}</Button></div>
                 </form>
             </MarketplaceDialog>}
 

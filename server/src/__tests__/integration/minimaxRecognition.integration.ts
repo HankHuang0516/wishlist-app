@@ -7,15 +7,23 @@ import { getApiUrl } from '../../config/constants';
 import { expireExternalCandidates } from '../../lib/externalCandidateExpiry';
 import { EXTERNAL_OBSERVATION_MAX_AGE_MS } from '../../lib/externalListingIntake';
 import { createExternalIntakeRoutes } from '../../routes/externalIntakeRoutes';
+import aiStatusRoutes from '../../routes/aiStatusRoutes';
+import listingMediaRoutes from '../../routes/listingMediaRoutes';
+import { resetAiQueueSignals } from '../../lib/aiQueueStatus';
+import jwt from 'jsonwebtoken';
 
 require('../../../../scripts/assert-test-database.cjs').assertTestDatabase(process.env.TEST_DATABASE_URL);
 if (process.env.DATABASE_URL !== process.env.TEST_DATABASE_URL) throw new Error('Isolated matching test database required');
 
+const savedJwt = process.env.JWT_SECRET;
+process.env.JWT_SECRET = 'isolated-minimax-status-jwt-only';
 const app = express(); app.use(express.json()); app.use('/api/internal/minimax-vision', route);
 const isolatedHttp=createLoopbackRequest(app);
 const token = 'synthetic-minimax-pilot-token-at-least-32-chars';
 const adminKey = 'synthetic-minimax-external-review-key';
 app.use('/api/external-intake', createExternalIntakeRoutes(() => adminKey));
+app.use('/api/ai', aiStatusRoutes); app.use('/api/listing-media', listingMediaRoutes);
+const defer = (jobId: string, body: object = {}) => isolatedHttp.post(`/api/internal/minimax-vision/${jobId}/defer`).set('Authorization', `Bearer ${token}`).send(body);
 const previous = { user: process.env.MINIMAX_PILOT_USER_ID, token: process.env.WISHLIST_MINIMAX_CALLBACK_TOKEN,
     listingEnabled: process.env.MINIMAX_LISTING_AI_ENABLED, listingPilot: process.env.MINIMAX_LISTING_AI_PILOT_USER_ID,
     externalEnabled: process.env.MINIMAX_EXTERNAL_CANDIDATE_AI_ENABLED };
@@ -50,6 +58,7 @@ afterAll(async () => {
     await prisma.externalListingSource.deleteMany({ where: { id: { in: sourceIds } } });
     if (userId) await prisma.user.delete({ where: { id: userId } });
     await prisma.$disconnect();
+    if (savedJwt === undefined) delete process.env.JWT_SECRET; else process.env.JWT_SECRET = savedJwt;
     if (previous.user === undefined) delete process.env.MINIMAX_PILOT_USER_ID; else process.env.MINIMAX_PILOT_USER_ID = previous.user;
     if (previous.token === undefined) delete process.env.WISHLIST_MINIMAX_CALLBACK_TOKEN; else process.env.WISHLIST_MINIMAX_CALLBACK_TOKEN = previous.token;
     if (previous.listingEnabled === undefined) delete process.env.MINIMAX_LISTING_AI_ENABLED; else process.env.MINIMAX_LISTING_AI_ENABLED = previous.listingEnabled;
@@ -113,6 +122,52 @@ describe('isolated MiniMax Code pull queue', () => {
         expect((await callback(claimed.body.jobId, { status: 'COMPLETED', result: { name: '白糖粿招牌', category: '招牌',
             visibleText: ['白糖粿 40元'], listedPriceTwd: 40, evidence: ['可見品名', '可見標價'], confidence: 0.9 } })).status).toBe(204);
         expect(await prisma.item.findUnique({ where: { id: itemId } })).toMatchObject({ name: '白糖粿招牌', price: '40', aiStatus: 'COMPLETED' });
+    });
+    it('an AI allowance refusal puts wishes and listing photos back in the queue, paused, instead of failing them', async () => {
+        resetAiQueueSignals();
+        const itemId = await wish();
+        const claimed = await auth('/api/internal/minimax-vision/next'); expect(claimed.status).toBe(200);
+        expect((await defer(randomUUID())).status).toBe(409);
+        expect((await defer(claimed.body.jobId, { reason: 'x' })).status).toBe(400);
+        expect((await defer(claimed.body.jobId)).status).toBe(204);
+        // MINIMAX_RETRY: the daily allowance the claim counted is not counted again on the next claim.
+        expect(await prisma.item.findUnique({ where: { id: itemId }, select: { aiStatus: true, aiError: true } })).toEqual({ aiStatus: 'PENDING', aiError: 'MINIMAX_RETRY' });
+        expect((await callback(claimed.body.jobId, { status: 'FAILED' })).status).toBe(409);
+        const again = await auth('/api/internal/minimax-vision/next'); expect(again.status).toBe(200);
+        expect((await callback(again.body.jobId, { status: 'FAILED' })).status).toBe(204);
+        const id = randomUUID();
+        const imageUrl = `${getApiUrl().replace(/\/$/, '')}/listing-media/${id}/image`;
+        await prisma.listingMedia.create({ data: { id, ownerUserId: userId, imageUrl,
+            thumbnailUrl: `${getApiUrl().replace(/\/$/, '')}/listing-media/${id}/thumbnail`, contentHash: 'synthetic',
+            aiDraftStatus: 'PENDING', aiDraftAttempts: 1, aiDraftUpdatedAt: new Date() } });
+        const photo = await auth('/api/internal/minimax-vision/next');
+        expect(photo.body).toMatchObject({ kind: 'LISTING_DRAFT' });
+        expect((await defer(photo.body.jobId)).status).toBe(204);
+        const media = await prisma.listingMedia.findUniqueOrThrow({ where: { id } });
+        expect(media).toMatchObject({ aiDraftStatus: 'PENDING', aiDraftJobId: null, aiDraftError: 'MINIMAX_QUOTA', aiDraftAttempts: 1 });
+        // The account sees the pause before sending anything else, for each feature open to it.
+        const status = await isolatedHttp.get('/api/ai/status').set('Authorization', `Bearer ${jwt.sign({ id: userId, authVersion: 0 }, process.env.JWT_SECRET!)}`);
+        expect(status.status).toBe(200);
+        expect(status.body.listingPhoto).toMatchObject({ state: 'PAUSED', until: null });
+        expect(status.body.wishPhoto).toMatchObject({ state: 'PAUSED' });
+        expect(Number.isFinite(Date.parse(status.body.listingPhoto.since))).toBe(true);
+        // Another waiting photo the worker has not reached waits on the same pause, so its card says what the notice says.
+        const otherId = randomUUID();
+        await prisma.listingMedia.create({ data: { id: otherId, ownerUserId: userId, imageUrl: `${getApiUrl().replace(/\/$/, '')}/listing-media/${otherId}/image`,
+            thumbnailUrl: `${getApiUrl().replace(/\/$/, '')}/listing-media/${otherId}/thumbnail`, contentHash: 'synthetic',
+            aiDraftStatus: 'PENDING', aiDraftAttempts: 1, aiDraftUpdatedAt: new Date() } });
+        const seller = `Bearer ${jwt.sign({ id: userId, authVersion: 0 }, process.env.JWT_SECRET!)}`;
+        const other = await isolatedHttp.get(`/api/listing-media/${otherId}/ai-draft`).set('Authorization', seller);
+        expect(other.body.queue).toMatchObject({ state: 'PAUSED', since: status.body.listingPhoto.since, cause: 'ALLOWANCE' });
+        // After an API restart the database marker still shows the pause, on the notice and on both cards.
+        resetAiQueueSignals();
+        const later = await isolatedHttp.get('/api/ai/status').set('Authorization', seller);
+        expect(later.body.listingPhoto).toMatchObject({ state: 'PAUSED', since: media.aiDraftUpdatedAt!.toISOString() });
+        for (const photoId of [id, otherId])
+            expect((await isolatedHttp.get(`/api/listing-media/${photoId}/ai-draft`).set('Authorization', seller)).body.queue)
+                .toMatchObject({ state: 'PAUSED', since: media.aiDraftUpdatedAt!.toISOString() });
+        await prisma.listingMedia.deleteMany({ where: { id: { in: [id, otherId] } } });
+        resetAiQueueSignals();
     });
     it('reclaims an expired job but rejects a stale callback', async () => {
         const itemId = await wish();

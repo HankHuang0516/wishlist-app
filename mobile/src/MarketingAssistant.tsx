@@ -3,7 +3,8 @@ import { ActivityIndicator, Animated, PanResponder, Pressable, StyleSheet, Text,
 import * as Crypto from 'expo-crypto';
 import { ApiError, createApi } from './api';
 import { PrivateListingPhoto } from './PrivateListingPhoto';
-import { aiQueueText, marketingFailureText, parseAiQueue } from './aiQueueCopy';
+import { aiNoticeText, aiQueueText, marketingFailureText, parseAiQueue, type AiNotice } from './aiQueueCopy';
+import { useAiStatus } from './useAiStatus';
 import { iosColors, iosRadius, iosSpacing, iosType, minimumTapSize } from './iosTheme';
 
 type MarketingMedia = { id: string; thumbnailUrl: string; marketingSlot: number; marketingSelected: boolean };
@@ -11,7 +12,9 @@ type Job = { id: string; status: 'PENDING' | 'PROCESSING' | 'REVIEW' | 'COMPLETE
   parentJobId: string | null; deliveredAt: string | null; copy: string | null; generatedMedia: MarketingMedia[];
   previousMedia?: MarketingMedia[]; selectedMediaIds?: string[]; failureCode: string | null; queue?: unknown };
 type Props = { api: ReturnType<typeof createApi>; apiUrl: string; token: string; sourceMediaId: string;
-  listingId?: string; beforeStart?: () => Promise<boolean>; onApproved?: () => Promise<void> | void };
+  listingId?: string; beforeStart?: () => Promise<boolean>; onApproved?: () => Promise<void> | void;
+  // A screen with several assistants reads the AI status once and passes it in; otherwise this reads it itself.
+  aiNotice?: AiNotice | null };
 
 function SortablePhoto({ id, index, length, slot, thumbnailUrl, apiUrl, token, onMove }: {
   id: string; index: number; length: number; slot: number | undefined; thumbnailUrl: string; apiUrl: string; token: string;
@@ -36,7 +39,7 @@ function SortablePhoto({ id, index, length, slot, thumbnailUrl, apiUrl, token, o
   </Animated.View>;
 }
 
-export function MarketingAssistant({ api, apiUrl, token, sourceMediaId, listingId, beforeStart, onApproved }: Props) {
+export function MarketingAssistant({ api, apiUrl, token, sourceMediaId, listingId, beforeStart, onApproved, aiNotice }: Props) {
   const [available, setAvailable] = useState(false), [job, setJob] = useState<Job | null>(null);
   const [expanded, setExpanded] = useState(false);
   const [loading, setLoading] = useState(false), [error, setError] = useState(''), [message, setMessage] = useState('');
@@ -44,6 +47,10 @@ export function MarketingAssistant({ api, apiUrl, token, sourceMediaId, listingI
   const [gridWidth, setGridWidth] = useState(0);
   const [revisionText, setRevisionText] = useState(''), [revisionSlots, setRevisionSlots] = useState<number[]>([]);
   const [now, setNow] = useState(Date.now());
+  const ownStatus = useAiStatus(api, available && aiNotice === undefined);
+  const overload = aiNotice === undefined ? ownStatus.marketing : aiNotice;
+  // Sending waits for the first reading, so the notice cannot appear only after the press.
+  const statusPending = aiNotice === undefined && !ownStatus.loaded;
   useEffect(() => {
     let active = true;
     void Promise.all([api<{ available: boolean }>('/marketing/availability'),
@@ -119,7 +126,7 @@ export function MarketingAssistant({ api, apiUrl, token, sourceMediaId, listingI
   if (!expanded) return <Pressable accessibilityRole="button" accessibilityLabel="開啟行銷小助手 Beta" accessibilityState={{ expanded: false }}
     onPress={() => setExpanded(true)} style={s.entry}>
     <View style={s.entryIcon}><Text style={s.entryGlyph}>✦</Text></View>
-    <View style={s.entryText}><Text style={s.title}>行銷小助手 · Beta</Text><Text style={s.small}>生成商品圖與文案，提升曝光</Text></View>
+    <View style={s.entryText}><Text style={s.title}>行銷小助手 · Beta</Text><Text style={overload ? s.overload : s.small}>{overload ? overload.state === 'PAUSED' ? '目前滿載（AI 生圖額度用完）' : '目前連不上 AI 服務' : '生成商品圖與文案，提升曝光'}</Text></View>
     <Text style={s.entryChevron}>›</Text>
   </Pressable>;
   return <View style={s.box}>
@@ -128,7 +135,9 @@ export function MarketingAssistant({ api, apiUrl, token, sourceMediaId, listingI
     <Text style={s.small}>原始實拍照保留；以下 AI 圖僅為行銷示意，確認前不公開。</Text>
     {!job || job.status === 'FAILED' ? <>
       {job?.status === 'FAILED' && <Text accessibilityRole="alert" style={s.small}>{marketingFailureText(job.failureCode)}</Text>}
-      <Pressable accessibilityRole="button" disabled={loading} style={s.button} onPress={() => void begin()}>
+      {/* Told before pressing: the generator is overloaded, and what happens to a request sent now. */}
+      {!!overload && <Text accessibilityRole="alert" style={s.overload}>{aiNoticeText('marketing', overload)}</Text>}
+      <Pressable accessibilityRole="button" disabled={loading || statusPending} style={s.button} onPress={() => void begin()}>
       <Text style={s.buttonText}>{job?.status === 'FAILED' ? '重新排隊生成四圖' : '生成四張行銷圖'}</Text></Pressable></>
       : job.status === 'PENDING' || job.status === 'PROCESSING' ? <View>
         {/* A paused or unreachable service is not working on it, so no spinner. */}
@@ -166,7 +175,8 @@ export function MarketingAssistant({ api, apiUrl, token, sourceMediaId, listingI
               <Text>{revisionSlots.includes(slot) ? '☑' : '☐'} 圖 {slot}</Text></Pressable>)}</View>
             <TextInput placeholderTextColor={iosColors.secondaryLabel} accessibilityLabel="描述要調整的地方" placeholder="例如：改成更明亮的背景" maxLength={500}
               value={revisionText} onChangeText={setRevisionText} style={s.input} />
-            <Pressable accessibilityRole="button" disabled={loading} style={s.chip} onPress={() => void revise()}><Text>免費調整一次</Text></Pressable>
+            {!!overload && <Text accessibilityRole="alert" style={s.overload}>{aiNoticeText('marketing', overload, now, 'zh', true)}</Text>}
+            <Pressable accessibilityRole="button" disabled={loading || statusPending} style={s.chip} onPress={() => void revise()}><Text>免費調整一次</Text></Pressable>
           </View>}
         </>}
     {!!message && <Text accessibilityLiveRegion="polite" style={s.small}>{message}</Text>}
@@ -199,6 +209,7 @@ const s = StyleSheet.create({
   row: { flexDirection: 'row', flexWrap: 'wrap', gap: iosSpacing.xs }, chip: { minHeight: minimumTapSize,
     borderRadius: iosRadius.control, backgroundColor: iosColors.surface, paddingHorizontal: iosSpacing.sm, justifyContent: 'center' },
   error: { ...iosType.footnote, color: iosColors.danger },
+  overload: { ...iosType.footnote, color: iosColors.label, fontWeight: '600' },
   sortRow: { height: 70, flexDirection: 'row', alignItems: 'center', gap: iosSpacing.sm, padding: iosSpacing.xs, backgroundColor: iosColors.surface, borderRadius: iosRadius.control },
   sortImage: { width: 54, height: 54, borderRadius: iosRadius.small }, sortLabel: { ...iosType.subheadline, color: iosColors.label, flex: 1, fontWeight: '600' },
   dragGrip: { minWidth: 112, minHeight: minimumTapSize, alignItems: 'center', justifyContent: 'center', backgroundColor: iosColors.tintSoft, borderRadius: iosRadius.control },

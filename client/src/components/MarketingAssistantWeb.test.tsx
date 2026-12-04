@@ -16,7 +16,8 @@ const releaseApproval = vi.fn();
 const props = { token: 'fixture-session',userId:42,getExpectedVersion:()=>1, sourceMediaId: source, listingId, beforeStart: vi.fn(async () => true), beforeApprove: vi.fn(async () => releaseApproval), onApproved: vi.fn(async () => undefined) };
 beforeEach(() => {localStorage.setItem('user-locale','zh-TW');vi.stubGlobal('crypto',webcrypto);queueStore.get.mockReset().mockResolvedValue(null);queueStore.save.mockReset().mockResolvedValue(undefined);queueStore.clear.mockReset().mockResolvedValue(true); props.beforeStart.mockClear(); props.beforeApprove.mockClear(); props.onApproved.mockClear(); releaseApproval.mockClear(); });
 afterEach(() => { localStorage.removeItem('user-locale'); vi.useRealTimers(); vi.restoreAllMocks(); vi.unstubAllGlobals(); });
-const open = async () => fireEvent.click(await screen.findByRole('button', { name: '開啟行銷小助手 Beta' }));
+// Opening reads the AI status (sending waits for that first reading); let the mocked answer arrive.
+const open = async () => { fireEvent.click(await screen.findByRole('button', { name: '開啟行銷小助手 Beta' })); await act(async () => { await new Promise(r => setTimeout(r, 0)); }); };
 const approvalBody=()=>({kind:'APPROVE' as const,jobId,sourceMediaId:source,listingId,expectedVersion:1,selectedMediaIds:media.map(m=>m.id),copy:job.copy});
 async function proof(clientActionId:string,body=approvalBody()) {return {receipt:{clientActionId,jobId:body.jobId,sourceMediaId:body.sourceMediaId,listingId:body.listingId,requestHash:await sha256(JSON.stringify(body)),state:'APPLIED',reason:null,appliedVersion:body.expectedVersion+1,selectedMediaIds:body.selectedMediaIds,copy:body.copy,createdAt:new Date().toISOString()}};}
 const successNotice='已核對原確認回執（當時版本 2）；沒有再次套用。商品目前內容可能已有後續更新。';
@@ -24,6 +25,7 @@ function install(latest: unknown = { job: { id: jobId } },available=true,view:Om
   let applied:ReturnType<typeof approvalBody>|null=null;
   const fetch = vi.fn(async (url: string, init?: RequestInit) => {
     if (url.endsWith('/availability')) return ok({ available });
+    if (url.endsWith('/ai/status')) return ok({ wishPhoto: null, listingPhoto: null, marketing: null });
     if (url.includes('?sourceMediaId')) return ok(latest);
     if (url.endsWith(`/jobs/${jobId}`)) return ok(applied?{...view,status:'COMPLETED',copy:applied.copy,selectedMediaIds:applied.selectedMediaIds}:view);
     if (init?.method==='POST'&&url.includes('/approvals/')){applied=JSON.parse(String(init.body));return ok(await proof(url.split('/').at(-1)!,applied!));}
@@ -62,6 +64,14 @@ describe('shared web marketing entry for drafts and published products', () => {
     expect(await screen.findByText('AI 生圖服務一天內沒有恢復，這次沒有完成行銷圖與文案，沒有扣次數。按下方按鈕可以重新排隊。')).toBeInTheDocument();
     expect(screen.getByRole('button',{name:'重新排隊生成四圖'})).toBeEnabled();
   });
+  it('says before pressing that the generator is overloaded and what happens to a request sent now',async()=>{
+    install({job:null});
+    render(<MarketingAssistantWeb {...props} aiNotice={{state:'PAUSED',since:'2026-12-04T13:51:03.000Z',until:null}}/>);
+    expect(await screen.findByText('目前滿載（AI 生圖額度用完）')).toBeInTheDocument();
+    await open();
+    expect(screen.getByText(/行銷小助手滿載（AI 生圖額度用完），恢復時間還不確定。現在送出會先排隊並先算入本月次數，恢復後會自動生成；一天內沒有恢復就停止，這次不算。/)).toBeInTheDocument();
+    expect(screen.getByRole('button',{name:'生成四張行銷圖'})).toBeEnabled();
+  });
   it('generation shows disabled while the batch page is saving another draft',async()=>{
     install({job:null});render(<MarketingAssistantWeb {...props} pageLocked/>);await open();
     expect(await screen.findByRole('button',{name:'生成四張行銷圖'})).toBeDisabled();
@@ -75,7 +85,7 @@ describe('shared web marketing entry for drafts and published products', () => {
     install(undefined,true,{...job,status:'PENDING',copy:null,generatedMedia:[],deliveredAt:null,queue:{state:'PAUSED',ahead:0,etaSeconds:null,since:'2026-12-04T11:28:43.000Z'}} as never);
     localStorage.setItem('user-locale','en');
     render(<MarketingAssistantWeb {...props}/>);fireEvent.click(await screen.findByRole('button',{name:/marketing assistant/i}));
-    expect(await screen.findByText(/AI image generation paused since 19:28 \(Taipei\); no restart time yet/)).toBeInTheDocument();
+    expect(await screen.findByText(/The marketing assistant is overloaded \(the AI image allowance is used up\) since 19:28 \(Taipei\); no recovery time yet/)).toBeInTheDocument();
   });
   it('does not offer a usable regeneration for failed history when generation is paused',async()=>{
     const fetch=install(undefined,false,{...job,status:'FAILED',copy:null,generatedMedia:[],deliveredAt:null});
@@ -439,6 +449,7 @@ describe('shared web marketing entry for drafts and published products', () => {
     localStorage.setItem('user-locale','en-US');const fetch=install({job:null}),original=fetch.getMockImplementation()!;
     fetch.mockImplementation(async(url,init)=>url.includes('/requests/')&&init?.method==='POST'?{ok:false,status:429,json:async()=>({errorCode:'MONTHLY_LIMIT',error:'private billing detail'})}:original(url,init));
     render(<MarketingAssistantWeb {...props}/>);fireEvent.click(await screen.findByRole('button',{name:'Open marketing assistant Beta'}));
+    await waitFor(()=>expect(screen.getByRole('button',{name:'Generate four marketing images'})).toBeEnabled());
     fireEvent.click(screen.getByRole('button',{name:'Generate four marketing images'}));
     await screen.findByText('Your current marketing allowance and permanent credits are exhausted. Check Support and upgrade.');
     expect(screen.getByRole('region',{name:'Original marketing queue request needs verification'})).toBeInTheDocument();

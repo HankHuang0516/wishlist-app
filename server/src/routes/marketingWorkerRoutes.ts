@@ -10,7 +10,7 @@ import { ListingFlickrStorage, FlickrOrphanedUpload } from '../lib/listingFlickr
 import { isMinimaxWorker } from '../lib/minimaxWorkerAuth';
 import { marketingDeliveryComplete } from '../lib/marketingAssistantRules';
 import { forbiddenListingField, privateContactField } from '../lib/listingPolicy';
-import { noteLanePaused, noteWorkDuration, noteWorkerPoll } from '../lib/aiQueueStatus';
+import { deferCause, noteLanePaused, noteLaneRecovered, noteWorkDuration, noteWorkerPoll } from '../lib/aiQueueStatus';
 import { claimableNow, expirePausedMarketingJobs, GENERATOR_RETRY_MS } from '../lib/marketingGeneratorPause';
 
 const router = Router();
@@ -169,6 +169,7 @@ router.post('/:id/complete', async (req, res) => {
             data: { status: 'REVIEW', workerLeaseId: null, copy: copy.trim(), deliveredAt: new Date(), failureCode: null,
                 generatorPausedAt: null, claimableAfter: null } });
         const started = claimedAt.get(leaseId);
+        if (changed.count) noteLaneRecovered('marketing');
         if (changed.count && started) noteWorkDuration('marketing', Date.now() - started);
         claimedAt.delete(leaseId);
         return changed.count ? res.status(204).send() : res.status(409).json({ error: 'LEASE_EXPIRED' });
@@ -176,9 +177,8 @@ router.post('/:id/complete', async (req, res) => {
 });
 
 router.post('/:id/defer', async (req, res) => {
-    const { id } = req.params, leaseId = req.headers['x-marketing-lease'];
-    if (!isListingId(id) || !isListingId(leaseId) || req.body && Object.keys(req.body).length)
-        return res.status(400).json({ error: 'INVALID_JOB' });
+    const { id } = req.params, leaseId = req.headers['x-marketing-lease'], cause = deferCause(req.body);
+    if (!isListingId(id) || !isListingId(leaseId) || !cause) return res.status(400).json({ error: 'INVALID_JOB' });
     try {
         const job = await prisma.marketingJob.findFirst({ where: { id, workerLeaseId: leaseId, status: 'PROCESSING' },
             select: { generatorPausedAt: true } });
@@ -189,7 +189,7 @@ router.post('/:id/defer', async (req, res) => {
             data: { status: 'PENDING', workerLeaseId: null, failureCode: 'GENERATOR_PAUSED', attempts: { decrement: 1 },
                 generatorPausedAt: job.generatorPausedAt ?? new Date(now), claimableAfter: new Date(now + GENERATOR_RETRY_MS) } });
         claimedAt.delete(leaseId);
-        if (changed.count) noteLanePaused('marketing', now + PAUSE_SHOWN_MS);
+        if (changed.count) noteLanePaused('marketing', now + PAUSE_SHOWN_MS, now, cause);
         return changed.count ? res.status(204).send() : res.status(409).json({ error: 'LEASE_EXPIRED' });
     } catch { return res.status(503).json({ error: 'MARKETING_QUEUE_UNAVAILABLE' }); }
 });

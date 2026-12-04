@@ -7,6 +7,7 @@ WORKDIR /app
 # the web server and omit source URLs, credentials, and application databases.
 COPY --chown=node:node tools/authorized-feed-bridge/poller.mjs tools/authorized-feed-bridge/poller.mjs
 COPY --chown=node:node tools/minimax-vision-bridge/server.mjs tools/minimax-vision-bridge/server.mjs
+COPY --chown=node:node tools/minimax-vision-bridge/ai-quota.mjs tools/minimax-vision-bridge/ai-quota.mjs
 
 USER node
 CMD ["node", "tools/authorized-feed-bridge/poller.mjs", "--once"]

@@ -3,22 +3,31 @@ import { api, ApiFailure } from '../lib/marketplaceApi';
 import PrivatePhoto from './PrivateMarketplacePhoto';
 import { API_URL } from '../config';
 import { marketingText as mt, marketingMessage, marketingLocale } from '../lib/marketingCopy';
-import { aiQueueText, marketingFailureText } from '../../../mobile/shared/aiQueueCopy';
+import { aiNoticeText, aiQueueText, marketingFailureText, type AiNotice } from '../../../mobile/shared/aiQueueCopy';
+import { useAiStatus } from '../lib/aiStatusWeb';
 import { pendingRequestKey, privatePendingStore } from '../lib/webPendingStore';
 import { abandonMarketingQueue, marketingQueueJournal, parseMarketingQueueJournal, parseMarketingJob, readMarketingQueue, sendMarketingQueue, type MarketingJob, type MarketingQueueBody, type MarketingQueueResult } from '../lib/marketingQueueWeb';
 import { abandonMarketingApproval,marketingApprovalJournal,parseMarketingApprovalJournal,readMarketingApproval,sendMarketingApproval,type MarketingApprovalBody,type MarketingApprovalResult } from '../lib/marketingApprovalWeb';
 
 type Props={token:string;userId:number;sourceMediaId:string;listingId?:string;getExpectedVersion:()=>number;beforeStart:()=>Promise<boolean>;beforeApprove:()=>Promise<(()=>void)|null>;onApproved:()=>Promise<void>;
   // The batch page saves one draft at a time; while it does, starting generation would be refused, so it shows disabled.
-  pageLocked?:boolean};
+  pageLocked?:boolean;
+  // A page with several assistants reads the AI status once and passes it in; otherwise this reads it itself.
+  aiNotice?:AiNotice|null};
 export default function MarketingAssistantWeb(props:Props){return <MarketingAssistantSession key={`${props.userId}:${props.token}:${props.sourceMediaId}:${props.listingId??''}`} {...props} />;}
-function MarketingAssistantSession({ token, userId, sourceMediaId, listingId, getExpectedVersion, beforeStart, beforeApprove, onApproved, pageLocked=false }:Props) {
+function MarketingAssistantSession({ token, userId, sourceMediaId, listingId, getExpectedVersion, beforeStart, beforeApprove, onApproved, pageLocked=false, aiNotice }:Props) {
   const [enabled, setEnabled] = useState(false), [job, setJob] = useState<MarketingJob | null>(null);
   const [generationAccess,setGenerationAccess]=useState<'unknown'|'available'|'paused'>('unknown');
   const [copy, setCopy] = useState(''), [selected, setSelected] = useState<string[]>([]);
   const [adjustment, setAdjustment] = useState(''), [slots, setSlots] = useState<number[]>([]);
   const [busy, setBusy] = useState(false), [error, setError] = useState(''), [notice, setNotice] = useState('');
   const [expanded, setExpanded] = useState(false);
+  // Read only once generation is open to this account and the panel is open (where the button is); a page with
+  // several assistants passes its own reading in.
+  const ownStatus = useAiStatus(token, aiNotice === undefined && expanded && generationAccess === 'available');
+  const overload = aiNotice === undefined ? ownStatus.marketing : aiNotice;
+  // Sending waits for the first reading, so the notice cannot appear only after the press.
+  const statusPending = aiNotice === undefined && !ownStatus.loaded;
   const [dragging, setDragging] = useState<string | null>(null);
   const [refreshNeeded, setRefreshNeeded] = useState(false);
   const approvalOriginal=useRef(''),approvalConfirmed=useRef<MarketingApprovalResult|null>(null);
@@ -88,7 +97,7 @@ function MarketingAssistantSession({ token, userId, sourceMediaId, listingId, ge
   const remaining = Math.max(0, deadline - now);
   const mayAdjust = !!job && !job.parentJobId && ['REVIEW', 'COMPLETED'].includes(job.status) && remaining > 0;
   const selectionLocked = busy || refreshNeeded || !!queuePending || !queueReady || job?.status === 'COMPLETED';
-  const generationLocked = generationAccess!=='available'||busy||refreshNeeded||!!queuePending||!queueReady||pageLocked;
+  const generationLocked = generationAccess!=='available'||busy||refreshNeeded||!!queuePending||!queueReady||pageLocked||(expanded&&statusPending);
   async function settleQueue(result:MarketingQueueResult,raw:string,isActive:()=>boolean){
     if(!isActive())return;queueConfirmed.current=result;
     if(result.job){const value=await api<unknown>(token,`/marketing/jobs/${result.job.id}`);if(!isActive())return;const restored=parseMarketingJob(value,sourceMediaId,listingId??null,result.job.id);
@@ -206,7 +215,7 @@ function MarketingAssistantSession({ token, userId, sourceMediaId, listingId, ge
   }); }
   if (!expanded) return <button type="button" aria-expanded={false} aria-label={mt("開啟行銷小助手 Beta")}
     className="mt-4 flex w-full items-center gap-3 rounded-2xl border border-orange-200 bg-orange-50 p-4 text-left" onClick={() => setExpanded(true)}>
-    <span className="rounded-xl bg-orange-600 p-3 text-white" aria-hidden>✦</span><span><span className="block font-semibold">{mt("行銷小助手 · Beta")}</span><span className="text-sm text-stone-600">{generationAccess==='available'?mt("生成商品圖與文案，提升曝光"):generationAccess==='paused'?mt("新增生成暫停；仍可查看與確認既有結果"):mt("生成服務待查核；仍可查看既有工作")}</span></span><span aria-hidden className="ml-auto">›</span>
+    <span className="rounded-xl bg-orange-600 p-3 text-white" aria-hidden>✦</span><span><span className="block font-semibold">{mt("行銷小助手 · Beta")}</span><span className={overload?"text-sm font-semibold text-orange-900":"text-sm text-stone-600"}>{overload&&generationAccess==='available'?(marketingLocale()==='en'?(overload.state==='PAUSED'?'Overloaded (AI image allowance used up)':'Cannot reach the AI service'):(overload.state==='PAUSED'?'目前滿載（AI 生圖額度用完）':'目前連不上 AI 服務')):generationAccess==='available'?mt("生成商品圖與文案，提升曝光"):generationAccess==='paused'?mt("新增生成暫停；仍可查看與確認既有結果"):mt("生成服務待查核；仍可查看既有工作")}</span></span><span aria-hidden className="ml-auto">›</span>
   </button>;
   return <section aria-label={mt("行銷小助手 Beta")} className="mt-5 rounded-2xl bg-orange-50 p-4 text-sm">
     <button type="button" aria-expanded={true} aria-label={mt("收合行銷小助手 Beta")} onClick={() => setExpanded(false)} className="flex w-full justify-between min-h-11 font-semibold">{mt("行銷小助手 · Beta")}<span aria-hidden>⌃</span></button>
@@ -224,6 +233,8 @@ function MarketingAssistantSession({ token, userId, sourceMediaId, listingId, ge
     </div>}
     {!job || job.status === 'FAILED' ? <>
       {job?.status === 'FAILED' && <p role="alert" className="mt-3 text-orange-900">{marketingFailureText(job.failureCode, marketingLocale(), !generationLocked)}</p>}
+      {/* Told before pressing: the generator is overloaded, and what happens to a request sent now. */}
+      {!!overload && generationAccess==='available' && <p role="alert" className="mt-3 rounded-xl border border-orange-300 bg-white p-3 font-semibold text-orange-900">{aiNoticeText('marketing', overload, Date.now(), marketingLocale())}</p>}
       <button type="button" disabled={generationLocked} onClick={() => void start()}
       className="mt-3 min-h-11 rounded-xl bg-orange-600 px-4 font-semibold text-white">{job ? mt("重新排隊生成四圖") : mt("生成四張行銷圖")}</button></>
       : job.status === 'PENDING' || job.status === 'PROCESSING' ? <p role="status" className="mt-3 text-orange-900">
@@ -265,6 +276,7 @@ function MarketingAssistantSession({ token, userId, sourceMediaId, listingId, ge
             <p className="mt-2">{mt("勾選要重新生成的圖片（最多一次）")}</p><div className="mt-2 flex gap-3">{[1, 2, 3, 4].map(slot => <label key={slot}>
               <input type="checkbox" disabled={generationLocked} checked={slots.includes(slot)} onChange={event => setSlots(old => event.target.checked ? [...old, slot] : old.filter(value => value !== slot))} /> {mt("圖")} {slot}</label>)}</div>
             <input aria-label={mt("描述要調整的地方")} disabled={generationLocked} className="mt-3 w-full rounded-xl border p-3" maxLength={500} placeholder={mt("例如：改成更明亮的背景")} value={adjustment} onChange={event => setAdjustment(event.target.value)} />
+            {!!overload && <p role="alert" className="mt-3 rounded-xl border border-orange-300 bg-white p-3 font-semibold text-orange-900">{aiNoticeText('marketing', overload, Date.now(), marketingLocale(), true)}</p>}
             <button type="button" disabled={generationLocked} onClick={() => void revise()} className="mt-3 min-h-11 rounded-xl border px-4">{mt("免費調整一次")}</button>
           </div>}
         </>}

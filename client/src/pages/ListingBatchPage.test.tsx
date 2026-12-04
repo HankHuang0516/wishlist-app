@@ -47,6 +47,7 @@ describe('web private batch listing flow', () => {
   let showUploadedPrivatePhoto = false;
   let showPendingPrivatePhoto = false;
   let failedPhotoAttempts: number | null = null;
+  let aiStatusReply: unknown = { wishPhoto: null, listingPhoto: null, marketing: null };
   let holdSellerSave = false;
   let loseSellerSave = false;
   let releaseSellerSave: (() => void) | undefined;
@@ -75,6 +76,7 @@ describe('web private batch listing flow', () => {
     showUploadedPrivatePhoto = false;
     showPendingPrivatePhoto = false;
     failedPhotoAttempts = null;
+    aiStatusReply = { wishPhoto: null, listingPhoto: null, marketing: null };
     holdSellerSave = false;
     loseSellerSave = false;
     releaseSellerSave = undefined;
@@ -89,6 +91,7 @@ describe('web private batch listing flow', () => {
     vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
       const path = String(input), method = init?.method ?? 'GET';
       calls.push({ path, method, body: typeof init?.body === 'string' ? init.body : undefined });
+      if (path.endsWith('/ai/status')) return { ok: true, status: 200, json: async () => aiStatusReply };
       if (path.includes('/listing-media/unused?purpose=BATCH_ITEM')) {
         if (holdOldAccountList && (init?.headers as Record<string, string>)?.Authorization === 'Bearer test-session') {
           await new Promise<void>(resolve => { releaseOldAccountList = resolve; });
@@ -263,6 +266,12 @@ describe('web private batch listing flow', () => {
     expect(review).not.toBeChecked();
     expect(screen.getByLabelText(/自訂失效日期/,{selector:"input"})).toHaveValue('');
     expect(calls.some(call => call.path.endsWith('/listings'))).toBe(false);
+  });
+
+  it('says before any upload that the photo AI is overloaded, and that photos are still kept', async () => {
+    aiStatusReply = { wishPhoto: null, listingPhoto: { state: 'PAUSED', since: '2026-12-04T13:51:03.000Z', until: null }, marketing: null };
+    render(<MemoryRouter><AuthContext.Provider value={auth}><ListingBatchPage /></AuthContext.Provider></MemoryRouter>);
+    expect(await screen.findByText(/AI 辨識滿載（AI 額度用完），恢復時間還不確定。照片可以先拍先存，恢復後會自動接著辨識，不會多算辨識次數。/)).toBeInTheDocument();
   });
 
   it('offers 重新辨識 for a failed photo only while the server still allows another recognition', async () => {

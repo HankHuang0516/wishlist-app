@@ -1,12 +1,12 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { aiQueueText, etaText, marketingFailureText, parseAiQueue, taipeiTime, type AiQueue } from '../aiQueueCopy';
+import { aiNoticeText, aiQueueText, etaText, marketingFailureText, parseAiQueue, parseAiStatus, taipeiTime, type AiQueue } from '../aiQueueCopy';
 import { parseListingAiState } from '../listingAiDraft';
 
 // 2026-12-04 (owner): the AI queue only said "AI 排隊中"; a marketing job whose image generator ran out of MiniMax
 // credits ended with no images and no reason; 「重試 AI」 stayed on finished photos and did nothing when pressed.
 const now = Date.parse('2026-12-04T11:40:00Z'); // 19:40 in Taipei
-const q = (value: Partial<AiQueue>): AiQueue => ({ state: 'WAITING', ahead: 0, etaSeconds: 35, since: null, ...value });
+const q = (value: Partial<AiQueue>): AiQueue => ({ state: 'WAITING', ahead: 0, etaSeconds: 35, since: null, until: null, ...value });
 
 describe('AI queue wording', () => {
   it('names the place in line and a rough wait', () => {
@@ -19,9 +19,27 @@ describe('AI queue wording', () => {
   });
   it('a pause or outage says since when, that the end is unknown, and that it continues by itself', () => {
     const paused = aiQueueText('marketing', 'PENDING', q({ state: 'PAUSED', etaSeconds: null, since: '2026-12-04T11:28:43Z' }), now);
-    expect(paused).toBe('19:28 起 AI 生圖暫停，恢復時間還不確定。恢復後會自動接著生成，不用重新按。超過一天沒有恢復，這次會停止，不扣次數。');
+    expect(paused).toBe('19:28 起行銷小助手滿載（AI 生圖額度用完），恢復時間還不確定。恢復後會自動接著生成，不用重新按。超過一天沒有恢復，這次會停止，不扣次數。');
+    expect(aiQueueText('photo', 'PENDING', q({ state: 'PAUSED', etaSeconds: null, since: '2026-12-04T11:28:43Z' }), now))
+      .toBe('19:28 起 AI 辨識滿載（AI 額度用完），恢復時間還不確定。恢復後會自動接著辨識，不用重新按。');
+    // A known recovery time is shown; it is never made up.
+    expect(aiQueueText('marketing', 'PENDING', q({ state: 'PAUSED', etaSeconds: null, since: '2026-12-04T11:28:43Z', until: '2026-12-04T16:30:00Z' }), now))
+      .toMatch(/^19:28 起行銷小助手滿載（AI 生圖額度用完），預計 12\/5 00:30 恢復。/);
     const offline = aiQueueText('photo', 'PENDING', q({ state: 'OFFLINE', etaSeconds: null, since: '2026-12-03T15:05:00Z' }), now);
     expect(offline).toBe('12/3 23:05 起連不上 AI 辨識服務，恢復時間還不確定。恢復後會自動接著辨識，不用重新按。');
+  });
+  it("a marketing job's one-day limit follows the job, not the state shown", () => {
+    const since = '2026-12-04T11:28:43Z', day = '超過一天沒有恢復，這次會停止，不扣次數。';
+    // Deferred, then the Mac stopped answering: the day still runs, so it is still said.
+    expect(aiQueueText('marketing', 'PENDING', q({ state: 'OFFLINE', etaSeconds: null, since, stopsAfterDay: true }), now))
+      .toBe(`19:28 起行銷小助手連不上 AI 服務，恢復時間還不確定。恢復後會自動接著生成，不用重新按。${day}`);
+    // Waiting behind the pause but never deferred: nothing ends it, so no limit is promised.
+    expect(aiQueueText('marketing', 'PENDING', q({ state: 'PAUSED', etaSeconds: null, since, stopsAfterDay: false }), now)).not.toContain('一天');
+    // An older server leaves the field out and only reported PAUSED for deferred jobs.
+    expect(aiQueueText('marketing', 'PENDING', q({ state: 'PAUSED', etaSeconds: null, since }), now)).toContain(day);
+    expect(aiQueueText('marketing', 'PENDING', q({ state: 'OFFLINE', etaSeconds: null, since }), now)).not.toContain('一天');
+    expect(parseAiQueue({ state: 'OFFLINE', ahead: 0, etaSeconds: null, since, until: null, stopsAfterDay: true })?.stopsAfterDay).toBe(true);
+    expect(parseAiQueue({ state: 'OFFLINE', ahead: 0, etaSeconds: null, since, until: null, stopsAfterDay: 'yes' })).not.toHaveProperty('stopsAfterDay');
   });
   it('an older server without a queue keeps the plain status', () => {
     expect(aiQueueText('photo', 'PENDING', null, now)).toBe('AI 排隊中');
@@ -30,7 +48,7 @@ describe('AI queue wording', () => {
   it('English for the web page', () => {
     expect(aiQueueText('marketing', 'PENDING', q({ ahead: 3, etaSeconds: 600 }), now, 'en')).toBe('Queued, 3 ahead, done in about 10 minutes');
     expect(aiQueueText('marketing', 'PENDING', q({ state: 'PAUSED', etaSeconds: null, since: '2026-12-04T11:28:43Z' }), now, 'en'))
-      .toBe('AI image generation paused since 19:28 (Taipei); no restart time yet. It continues by itself when the service is back, no need to press again. If it is not back within a day, this request stops and no use is counted.');
+      .toBe('The marketing assistant is overloaded (the AI image allowance is used up) since 19:28 (Taipei); no recovery time yet. It continues by itself when the service is back, no need to press again. If it is not back within a day, this request stops and no use is counted.');
     expect(marketingFailureText('GENERATOR_UNAVAILABLE', 'en')).toMatch(/no use was counted/);
   });
   it('a failed marketing job says why and that no use was counted', () => {
@@ -63,7 +81,7 @@ describe('AI queue wording', () => {
   it('photo AI states carry the queue only while waiting', () => {
     const id = '41fe5714-b31f-475d-b040-01e2a5c2e1cb';
     expect(parseListingAiState({ mediaId: id, status: 'PENDING', draft: null, queue: { state: 'WAITING', ahead: 2, etaSeconds: 105, since: null } }, id).queue)
-      .toEqual({ state: 'WAITING', ahead: 2, etaSeconds: 105, since: null });
+      .toEqual({ state: 'WAITING', ahead: 2, etaSeconds: 105, since: null, until: null });
     expect(parseListingAiState({ mediaId: id, status: 'PENDING', draft: null, queue: { state: 'WAITING' } }, id).queue).toBeNull();
     expect(parseListingAiState({ mediaId: id, status: 'FAILED', draft: null, queue: { state: 'WAITING', ahead: 0, etaSeconds: 1, since: null } }, id).queue).toBeNull();
     // After three recognitions the button goes away, from a status read or from a restored draft.
@@ -73,8 +91,46 @@ describe('AI queue wording', () => {
   });
 });
 
+describe('overload notices before anything is sent', () => {
+  const paused = { state: 'PAUSED' as const, since: '2026-12-04T11:51:03Z', until: null };
+  it('says what is overloaded, since when, that recovery time is unknown, and what happens to what is sent now', () => {
+    expect(aiNoticeText('marketing', paused, now)).toBe('19:51 起行銷小助手滿載（AI 生圖額度用完），恢復時間還不確定。現在送出會先排隊並先算入本月次數，恢復後會自動生成；一天內沒有恢復就停止，這次不算。');
+    expect(aiNoticeText('listingPhoto', paused, now)).toBe('19:51 起 AI 辨識滿載（AI 額度用完），恢復時間還不確定。照片可以先拍先存，恢復後會自動接著辨識，不會多算辨識次數。');
+    expect(aiNoticeText('wishPhoto', paused, now)).toBe('19:51 起 AI 辨識滿載（AI 額度用完），恢復時間還不確定。願望會先存好，恢復後會自動接著辨識，不會重複扣辨識次數。');
+    expect(aiNoticeText('listingPhoto', { state: 'OFFLINE', since: '2026-12-04T11:51:03Z', until: null }, now))
+      .toBe('19:51 起連不上 AI 辨識服務，恢復時間還不確定。照片可以先拍先存，恢復後會自動接著辨識，不會多算辨識次數。');
+    // The one-day limit belongs to a real pause only; an unreachable service has none (Codex review).
+    expect(aiNoticeText('marketing', { state: 'OFFLINE', since: '2026-12-04T11:51:03Z', until: null }, now))
+      .toBe('19:51 起行銷小助手連不上 AI 服務，恢復時間還不確定。現在送出會先排隊並先算入本月次數，恢復後會自動生成。');
+    // A rate limit is 「忙線」, not 「額度用完」.
+    expect(aiNoticeText('listingPhoto', { ...paused, cause: 'RATE_LIMIT' }, now)).toMatch(/^19:51 起 AI 辨識滿載（AI 服務忙線），/);
+    // The free adjustment: sending it uses it.
+    expect(aiNoticeText('marketing', paused, now, 'zh', true)).toBe('19:51 起行銷小助手滿載（AI 生圖額度用完），恢復時間還不確定。現在送出會先排隊，恢復後會自動重新生成；送出就會用掉這次免費調整，一天內沒有恢復就停止。');
+    expect(aiNoticeText('marketing', { ...paused, until: '2026-12-04T15:00:00Z' }, now)).toMatch(/預計 23:00 恢復。/);
+    expect(aiNoticeText('marketing', paused, now, 'en')).toMatch(/^The marketing assistant is overloaded \(the AI image allowance is used up\) since 19:51 \(Taipei\); no recovery time yet\./);
+    for (const feature of ['marketing', 'listingPhoto', 'wishPhoto'] as const) for (const state of ['PAUSED', 'OFFLINE'] as const)
+      expect(aiNoticeText(feature, { ...paused, state }, now)).not.toMatch(/重試|稍後再試|再試一次/);
+  });
+  it('a missing or malformed status shows no notice', () => {
+    expect(parseAiStatus(undefined)).toEqual({ wishPhoto: null, listingPhoto: null, marketing: null });
+    expect(parseAiStatus({ marketing: { state: 'BUSY' }, listingPhoto: { state: 'PAUSED', since: 'x', until: null } }))
+      .toEqual({ wishPhoto: null, listingPhoto: { state: 'PAUSED', since: null, until: null, cause: 'ALLOWANCE' }, marketing: null });
+  });
+});
+
 describe('photo cards and the marketing assistant', () => {
   const read = (file: string) => readFileSync(new URL(`../${file}`, import.meta.url), 'utf8');
+  it('every App entry that uses the AI worker shows the overload notice before anything is sent', () => {
+    const composer = read('ListingBatchComposer.tsx'), marketing = read('MarketingAssistant.tsx'), wish = read('WishScreen.tsx');
+    expect(composer).toMatch(/const aiStatus = useAiStatus\(api\)/);
+    expect(composer).toMatch(/aiNoticeText\('listingPhoto', aiStatus\.listingPhoto\)/);
+    expect(composer).toMatch(/aiNotice=\{aiStatus\.marketing\}/);
+    expect(marketing).toMatch(/aiNoticeText\('marketing', overload\)/);
+    expect(marketing).toMatch(/aiNoticeText\('marketing', overload, now, 'zh', true\)/);
+    expect(wish).toMatch(/editorFooter[\s\S]{0,400}aiNoticeText\('wishPhoto', aiStatus\.wishPhoto\)/);
+    expect(marketing).toMatch(/目前滿載（AI 生圖額度用完）/);
+    expect(wish).toMatch(/aiNoticeText\('wishPhoto', aiStatus\.wishPhoto\)/);
+  });
   const composer = read('ListingBatchComposer.tsx'), marketing = read('MarketingAssistant.tsx');
   it('the recognize button appears only where pressing it does something, and is named by what it does', () => {
     const button = composer.slice(composer.indexOf('{!card.published && (!card.record ||'), composer.indexOf("'開始 AI 辨識'") + 20);

@@ -25,7 +25,6 @@ const labels: Record<ManagedListing['status'], string> = {
 type Props = { api: ReturnType<typeof createApi>; apiUrl: string; userId: number; token: string; onClose: () => void; closeRequestRef?: {current:(()=>void)|null} };
 
 export function MyListingsScreen({ api, apiUrl, userId, token, onClose, closeRequestRef }: Props) {
-  const [mapTouch, setMapTouch] = useState(false);   // a finger on the place map stops the list scrolling (Android)
   const { width, fontScale } = useWindowDimensions();
   const compactCardActions = width >= 390 && fontScale < 1.3;
   const [menuId,setMenuId]=useState<string|null>(null);
@@ -167,7 +166,7 @@ export function MyListingsScreen({ api, apiUrl, userId, token, onClose, closeReq
  add('移除商品',()=>askStatus(item,'remove','REMOVED'),true);
  }
  return <NativeActionMenu title={item.title} actions={actions} onClose={()=>setMenuId(null)}/>;})()}
-    <FlatList data={visible} keyExtractor={item => item.id} scrollEnabled={!mapTouch} keyboardShouldPersistTaps="handled" keyboardDismissMode={Platform.OS==='ios'?'interactive':'on-drag'} contentContainerStyle={s.list}
+    <FlatList data={visible} keyExtractor={item => item.id} keyboardShouldPersistTaps="handled" keyboardDismissMode={Platform.OS==='ios'?'interactive':'on-drag'} contentContainerStyle={s.list}
       ListEmptyComponent={!loading ? <Text style={s.muted}>這個狀態目前沒有已載入商品{cursor ? '；可繼續載入更多。' : '。'}</Text> : null}
       renderItem={({ item }) => <View style={s.card}>
         <View style={s.cardTop}><View style={s.photoShell}>{item.media[0] ? <PrivateListingPhoto thumbnailUrl={item.media[0].thumbnailUrl} apiUrl={apiUrl} token={token}
@@ -193,7 +192,7 @@ export function MyListingsScreen({ api, apiUrl, userId, token, onClose, closeReq
           <Text style={s.fieldLabel}>商品說明</Text><TextInput placeholderTextColor={iosColors.secondaryLabel} accessibilityLabel="編輯商品說明" value={description} onChangeText={setDescription} multiline scrollEnabled maxLength={3000} style={[s.input, s.description]} />
           <Text style={s.fieldLabel}>售價（NT$，0 代表免費贈送）</Text><TextInput placeholderTextColor={iosColors.secondaryLabel} accessibilityLabel="編輯商品售價，新臺幣" value={price} onChangeText={setPrice} keyboardType="decimal-pad" style={s.input} />
           <Text style={s.fieldLabel}>商品地點</Text>
-          <ListingLocationPicker api={api} value={place} disabled={loading} onMapTouch={setMapTouch} onChange={next => { setPlace(next); setPlaceOnMap(false); }} />
+          <ListingLocationPicker api={api} value={place} disabled={loading} onChange={next => { setPlace(next); setPlaceOnMap(false); }} />
           {!samePlace(place, placeOf(item)) && ['ACTIVE', 'RESERVED'].includes(item.status) && managementTab(item, now) !== '已失效' &&
             <Pressable accessibilityRole="checkbox" accessibilityState={{ checked: placeOnMap }} disabled={loading} onPress={() => setPlaceOnMap(on => !on)} style={s.check}>
               <Text style={s.body}>{placeOnMap ? '☑' : '☐'} 在地圖顯示新的大約位置（到這次刊登結束）</Text></Pressable>}

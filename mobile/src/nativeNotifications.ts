@@ -21,6 +21,7 @@ export function parseNotificationTarget(value:unknown):NotificationTarget{
  throw Error('Untrusted notification route');
 }
 const PENDING_TARGET_MS=30*60_000;
+const freshPending=(at:number)=>{const age=Date.now()-at;return age>=-60000&&age<=PENDING_TARGET_MS;};
 let serialized:Promise<unknown>=Promise.resolve();
 function exclusive<T>(run:()=>Promise<T>):Promise<T>{const next=serialized.then(run,run);serialized=next.catch(()=>undefined);return next;}
 type Installation={id:string;version:number};
@@ -38,7 +39,7 @@ async function installation(scope:string):Promise<Installation>{const saved=awai
 export type AuthorizedNotificationTarget={kind:'chat';roomId:string}|{kind:'source';context:SourceChatContext}|{kind:'gift';type:GiftType;product:DiscoveryProduct|null};
 export function useNativeNotifications(api:ReturnType<typeof createApi>,apiUrl:string,userId:number|undefined,activeRoom:string|null,onOpen:(target:AuthorizedNotificationTarget)=>void){
  const [permission,setPermission]=useState('unknown'),[registered,setRegistered]=useState(false),[busy,setBusy]=useState(false),[issue,setIssue]=useState('');
- const owner=useRef({userId,apiUrl,api}),callback=useRef(onOpen),opening=useRef(false),lastSync=useRef(0),roomRef=useRef(activeRoom),queuedTarget=useRef<{value:unknown;at:number}|null>(null),latestTap=useRef<{target:NotificationTarget;at:number}|null>(null),tapSeq=useRef(0),handled=useRef(new Set<string>()),openLatest=useRef<(value:unknown,at?:number)=>Promise<void>>(async()=>{});owner.current={userId,apiUrl,api};callback.current=onOpen;roomRef.current=activeRoom;
+ const owner=useRef({userId,apiUrl,api}),callback=useRef(onOpen),opening=useRef(false),lastSync=useRef(0),roomRef=useRef(activeRoom),queuedTarget=useRef<{value:unknown;at:number;retry:boolean}|null>(null),latestTap=useRef<{target:NotificationTarget;at:number}|null>(null),tapSeq=useRef(0),handled=useRef(new Set<string>()),openLatest=useRef<(value:unknown,at?:number,retry?:boolean)=>Promise<void>>(async()=>{});owner.current={userId,apiUrl,api};callback.current=onOpen;roomRef.current=activeRoom;
  const same=(expected:number|undefined)=>owner.current.userId===expected&&owner.current.apiUrl===apiUrl&&owner.current.api===api;
  const connecting=useRef<{api:typeof api;userId:number;ask:boolean;task:Promise<void>}|null>(null),latestNativeToken=useRef<{api:typeof api;userId:number;token:Notifications.DevicePushToken}|null>(null),syncedNativeToken=useRef<{api:typeof api;userId:number;token:Notifications.DevicePushToken}|null>(null);
  async function disconnectInstallation(){let restoreFailure:unknown,restoreFailed=false;try{const scope=await prefix(apiUrl),consent=userId===undefined?null:await SecureStore.getItemAsync(scope+'.enabled.'+userId);if(consent!==null&&consent!=='0'&&consent!=='1')throw Error('Push consent cannot be restored');const device=consent===null?null:await knownInstallation(scope);if(device)try{await api('/notifications/devices',{method:'DELETE',body:JSON.stringify({deviceId:device.id,registrationVersion:device.version}),timeoutMs:8000});}catch{/* Still unregister the provider when the API is unavailable. */}}catch(failure){restoreFailed=true;restoreFailure=failure;}
@@ -81,16 +82,18 @@ export function useNativeNotifications(api:ReturnType<typeof createApi>,apiUrl:s
  connecting.current={api,userId:expected,ask,task};return task;
  }
  async function disable(){if(!userId)return;setBusy(true);setIssue('');try{await exclusive(async()=>{try{const scope=await prefix(apiUrl),key=scope+'.enabled.'+userId;if(await SecureStore.getItemAsync(key)!==null)await SecureStore.setItemAsync(key,'0',{keychainAccessible:SecureStore.WHEN_UNLOCKED_THIS_DEVICE_ONLY});}finally{await disconnectInstallation();}});}catch{if(same(userId))setIssue('registration');}finally{if(same(userId))setBusy(false);}}
- // The notification tapped last stays in memory, with the time it was first tapped, until it opens; the saved copy only stands in
- // when the app closed before it could open. Retrying the saved copy instead sent a 12/5 tap on a freezer gift to a washing machine
- // tapped four hours earlier. A notice for another signed-in account never replaces this account's own.
- async function dropSaved(scope:string,eventId:string){const saved=await SecureStore.getItemAsync(scope+'.target');if(!saved)return;let id:unknown;try{const r=JSON.parse(saved);id=r?.target?.eventId;}catch{}if(id===undefined||id===eventId)await SecureStore.deleteItemAsync(scope+'.target');}
- async function openTarget(value:unknown,at=Date.now()){let target:NotificationTarget;try{target=parseNotificationTarget(value);}catch{return;}
- if(handled.current.has(target.eventId)){if(latestTap.current?.target.eventId===target.eventId)latestTap.current=null;void prefix(apiUrl).then(scope=>dropSaved(scope,target.eventId)).catch(()=>undefined);return;}
+ // The notification tapped last stays in memory until it opens; a saved copy, kept per account, only stands in when the app closed
+ // before it could open. Retrying a saved copy instead sent a 12/5 tap on a freezer gift to a washing machine tapped four hours
+ // earlier. Only a real tap counts as newer; a retry keeps the time of the tap it retries.
+ const targetKey=(scope:string,recipient:number)=>scope+'.target.'+recipient;
+ async function dropSaved(scope:string,target:NotificationTarget){const key=targetKey(scope,target.userId),saved=await SecureStore.getItemAsync(key);if(!saved)return;let id:unknown;try{const r=JSON.parse(saved);id=r?.target?.eventId;}catch{}if(id===undefined||id===target.eventId)await SecureStore.deleteItemAsync(key);}
+ async function openTarget(value:unknown,at=Date.now(),retry=false){let target:NotificationTarget;try{target=parseNotificationTarget(value);}catch{return;}
+ if(handled.current.has(target.eventId)){if(latestTap.current?.target.eventId===target.eventId)latestTap.current=null;void prefix(apiUrl).then(scope=>dropSaved(scope,target)).catch(()=>undefined);return;}
+ // Before sign-in finishes every tap is kept (under its own account); once signed in, a notice for another account is not.
  const mine=!userId||target.userId===userId;
- if(mine){if(latestTap.current?.target.eventId===target.eventId)at=Math.min(at,latestTap.current.at);else tapSeq.current++;latestTap.current={target,at};}
- if(opening.current){if(mine||!queuedTarget.current)queuedTarget.current={value,at};return;}opening.current=true;try{
- const scope=await prefix(apiUrl);if(mine)await SecureStore.setItemAsync(scope+'.target',JSON.stringify({target,savedAt:at}),{keychainAccessible:SecureStore.WHEN_UNLOCKED_THIS_DEVICE_ONLY});
+ if(mine){if(!retry)tapSeq.current++;else if(latestTap.current?.target.eventId===target.eventId)at=Math.min(at,latestTap.current.at);latestTap.current={target,at};}
+ if(opening.current){if(mine||!queuedTarget.current)queuedTarget.current={value,at,retry};return;}opening.current=true;try{
+ const scope=await prefix(apiUrl);if(mine)await SecureStore.setItemAsync(targetKey(scope,target.userId),JSON.stringify({target,savedAt:at}),{keychainAccessible:SecureStore.WHEN_UNLOCKED_THIS_DEVICE_ONLY});
  // Clear only the matching OS response after its target is durable. A newer
  // notification response must remain available if it arrived during this write.
  const last=Notifications.getLastNotificationResponse();if(last?.notification.request.content.data?.eventId===target.eventId)Notifications.clearLastNotificationResponse();
@@ -104,18 +107,21 @@ export function useNativeNotifications(api:ReturnType<typeof createApi>,apiUrl:s
  try{const found=parseNativeDiscovery(await api<unknown>('/discovery/products/'+key.kind+'/'+key.id),apiUrl,__DEV__).items[0];if(found?.key.toLowerCase()===target.productKey.toLowerCase())product=found;}catch{}
  authorized={kind:'gift',type:target.type,product};}
  // The account can change while the saved copy is removed: only the account the notice was sent to may see it.
- if(!same(target.userId))return;await dropSaved(scope,target.eventId);if(!same(target.userId))return;
+ if(!same(target.userId))return;await dropSaved(scope,target);if(!same(target.userId))return;
  setIssue('');handled.current.add(target.eventId);if(handled.current.size>128)handled.current.delete(handled.current.values().next().value!);if(latestTap.current?.target.eventId===target.eventId)latestTap.current=null;callback.current(authorized);
- }catch(e){if(e instanceof ApiError&&[403,404].includes(e.status)){try{await dropSaved(await prefix(apiUrl),target.eventId);}catch{}if(latestTap.current?.target.eventId===target.eventId)latestTap.current=null;setIssue('unavailable');}else setIssue('target');}finally{opening.current=false;const queued=queuedTarget.current;queuedTarget.current=null;if(queued)void openLatest.current(queued.value,queued.at);}}
+ }catch(e){if(e instanceof ApiError&&[403,404].includes(e.status)){try{await dropSaved(await prefix(apiUrl),target);}catch{}handled.current.add(target.eventId);if(latestTap.current?.target.eventId===target.eventId)latestTap.current=null;setIssue('unavailable');}else setIssue('target');}
+ finally{opening.current=false;const queued=queuedTarget.current;queuedTarget.current=null;if(queued&&(!queued.retry||freshPending(queued.at)))void openLatest.current(queued.value,queued.at,queued.retry);}}
  openLatest.current=openTarget;
- // A pending open is retried for half an hour from its first tap. The tap in memory comes first; a saved copy (left when the app
- // closed) only when no tap arrived while it was read. Older ones, or ones saved without their time by older App versions, are dropped.
- async function retryPending(){try{const fresh=(at:number)=>{const age=Date.now()-at;return age>=-60000&&age<=PENDING_TARGET_MS;};
- const tap=latestTap.current;if(tap){if(fresh(tap.at))await openTarget(tap.target,tap.at);else latestTap.current=null;return;}
- const seq=tapSeq.current,scope=await prefix(apiUrl),saved=await SecureStore.getItemAsync(scope+'.target');if(!saved||tapSeq.current!==seq)return;
+ // A pending open is retried for half an hour from its tap: this account's tap in memory first, otherwise its saved copy, unless a
+ // tap arrived while that was read. Older copies, and the one shared copy older App versions saved without a time, are dropped.
+ async function retryPending(){try{const scope=await prefix(apiUrl);
+ if(await SecureStore.getItemAsync(scope+'.target')!==null)await SecureStore.deleteItemAsync(scope+'.target');
+ const tap=latestTap.current;if(tap&&tap.target.userId===userId){if(freshPending(tap.at))await openTarget(tap.target,tap.at,true);else latestTap.current=null;return;}
+ if(!userId)return;const seq=tapSeq.current;
+ const key=targetKey(scope,userId),saved=await SecureStore.getItemAsync(key);if(!saved||tapSeq.current!==seq)return;
  let record:{target?:unknown;savedAt?:unknown}|null=null;try{record=JSON.parse(saved);}catch{}const savedAt=record&&typeof record.savedAt==='number'?record.savedAt:NaN;
- if(!fresh(savedAt)){if(await SecureStore.getItemAsync(scope+'.target')===saved)await SecureStore.deleteItemAsync(scope+'.target');return;}
- if(tapSeq.current===seq)await openTarget(record!.target,savedAt);}catch{setIssue('target');}}
+ if(!freshPending(savedAt)){if(await SecureStore.getItemAsync(key)===saved)await SecureStore.deleteItemAsync(key);return;}
+ if(tapSeq.current===seq)await openTarget(record!.target,savedAt,true);}catch{setIssue('target');}}
  useEffect(()=>{setRegistered(false);lastSync.current=0;void Notifications.getPermissionsAsync().then(p=>{if(same(userId))setPermission(p.status);}).catch(()=>setPermission('unknown'));
  Notifications.setNotificationHandler({handleNotification:async notification=>{let owns=false;try{owns=parseNotificationTarget(notification.request.content.data).userId===owner.current.userId;}catch{}const data=notification.request.content.data;const alreadyOpen=owns&&AppState.currentState==='active'&&data?.kind==='chat'&&data?.roomId===roomRef.current;return {shouldShowBanner:owns&&!alreadyOpen,shouldShowList:owns&&!alreadyOpen,shouldPlaySound:owns&&!alreadyOpen,shouldSetBadge:owns};}});
  const received=Notifications.addNotificationReceivedListener(()=>DeviceEventEmitter.emit('wishlist:chat-read'));

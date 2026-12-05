@@ -17,8 +17,8 @@ vi.mock('react',()=>({
 vi.mock('react-native',()=>({Platform:{OS:'android'},AppState:{currentState:'active',addEventListener:()=>({remove:vi.fn()})},DeviceEventEmitter:{emit:vi.fn()}}));
 vi.mock('expo-crypto',()=>({CryptoDigestAlgorithm:{SHA256:'SHA256'},digestStringAsync:async()=>'synthetic-scope',randomUUID:vi.fn()}));
 vi.mock('expo-secure-store',()=>({WHEN_UNLOCKED_THIS_DEVICE_ONLY:'device-only',getItemAsync:async(key:string)=>state.storage.get(key)??null,
- setItemAsync:async(key:string,value:string)=>{if(key.endsWith('.target')&&state.writeDelay)await new Promise(r=>setTimeout(r,state.writeDelay));state.storage.set(key,value);},
- deleteItemAsync:async(key:string)=>{if(key.endsWith('.target')&&state.deleteDelay)await new Promise(r=>setTimeout(r,state.deleteDelay));state.storage.delete(key);}}));
+ setItemAsync:async(key:string,value:string)=>{if(key.includes('.target')&&state.writeDelay)await new Promise(r=>setTimeout(r,state.writeDelay));state.storage.set(key,value);},
+ deleteItemAsync:async(key:string)=>{if(key.includes('.target')&&state.deleteDelay)await new Promise(r=>setTimeout(r,state.deleteDelay));state.storage.delete(key);}}));
 vi.mock('expo-constants',()=>({default:{expoConfig:{extra:{eas:{projectId:'36cff414-22d4-4c30-9c34-9cd5788d0452'}}}}}));
 vi.mock('expo-notifications',()=>({getPermissionsAsync:async()=>({granted:false,canAskAgain:false,status:'denied'}),unregisterForNotificationsAsync:async()=>undefined,
  setNotificationHandler:vi.fn(),addNotificationReceivedListener:()=>({remove:vi.fn()}),
@@ -26,9 +26,10 @@ vi.mock('expo-notifications',()=>({getPermissionsAsync:async()=>({granted:false,
  getLastNotificationResponse:()=>state.last,clearLastNotificationResponse:()=>{state.last=null;},addPushTokenListener:()=>({remove:vi.fn()}),
  setNotificationChannelAsync:vi.fn(),AndroidImportance:{DEFAULT:3},AndroidNotificationVisibility:{PRIVATE:0}}));
 import {useNativeNotifications} from '../nativeNotifications';
-import type {createApi} from '../api';
+import {ApiError,type createApi} from '../api';
 
-const SCOPE='wishlist.push.v1.synthetic-scope.target';
+const LEGACY='wishlist.push.v1.synthetic-scope.target',SAVED='wishlist.push.v1.synthetic-scope.target.42';
+const anySaved=()=>[...state.storage.keys()].some(k=>k.includes('.target'));
 const freezer='a47921e9-0dd9-4c13-858b-a996637c8811',washer='43585d6d-fbf0-4bf8-8873-a6ecf7ac4ed5';
 const tap=(id:string,eventId:string,type='other')=>({eventId,userId:42,kind:'gift',productKey:'source:'+id,type});
 const product=(id:string,title:string)=>({kind:'source',id,key:'source:'+id,title,description:'可自取',mainId:'gifts',subId:'other',price:0,priceText:'免費',currency:'TWD',priceUnitVerified:true,thumbnailUrl:null,photos:[],county:null,district:null,condition:'USED',sourceLabel:'社團',stockStatus:'UNKNOWN',date:'2026-12-05T05:01:00Z',dateBasis:'COLLECTED',dateEarliest:null});
@@ -49,7 +50,7 @@ beforeEach(()=>{api.mockImplementation(read);vi.stubGlobal('__DEV__',false);stat
 describe('a tapped notification opens what was tapped',()=>{
  it('opens the new tap, not an earlier saved one, when the app starts from the tap before sign-in finishes',async()=>{
   // Left from the washing machine tap at 11:39 in the form older versions saved.
-  state.storage.set(SCOPE,JSON.stringify(tap(washer,'3c4c52b0-e628-4ce7-9417-5622b0628615','appliances')));
+  state.storage.set(LEGACY,JSON.stringify(tap(washer,'3c4c52b0-e628-4ce7-9417-5622b0628615','appliances')));
   state.writeDelay=40;state.last={notification:{request:{content:{data:tap(freezer,'7c4c52b0-e628-4ce7-9417-5622b0628615')}}}};
   render(undefined);   // launched by the tap; the account is still loading
   render(42);          // signed in
@@ -57,19 +58,19 @@ describe('a tapped notification opens what was tapped',()=>{
   await new Promise(r=>setTimeout(r,100));
   expect(opened()).toEqual(['贈送冷凍庫與庫板3塊']);
   expect(api).not.toHaveBeenCalledWith('/discovery/products/source/'+washer);
-  expect(state.storage.has(SCOPE)).toBe(false);
+  expect(anySaved()).toBe(false);
  });
  it('never opens a saved target from hours ago on its own',async()=>{
-  state.storage.set(SCOPE,JSON.stringify({target:tap(washer,'3c4c52b0-e628-4ce7-9417-5622b0628615','appliances'),savedAt:Date.now()-4*3_600_000}));
+  state.storage.set(SAVED,JSON.stringify({target:tap(washer,'3c4c52b0-e628-4ce7-9417-5622b0628615','appliances'),savedAt:Date.now()-4*3_600_000}));
   render(42);
   await new Promise(r=>setTimeout(r,100));
-  expect(onOpen).not.toHaveBeenCalled();expect(api).not.toHaveBeenCalled();expect(state.storage.has(SCOPE)).toBe(false);
+  expect(onOpen).not.toHaveBeenCalled();expect(api).not.toHaveBeenCalled();expect(anySaved()).toBe(false);
  });
  it('still opens a recent tap that could not open before the app closed',async()=>{
-  state.storage.set(SCOPE,JSON.stringify({target:tap(freezer,'7c4c52b0-e628-4ce7-9417-5622b0628615'),savedAt:Date.now()-60_000}));
+  state.storage.set(SAVED,JSON.stringify({target:tap(freezer,'7c4c52b0-e628-4ce7-9417-5622b0628615'),savedAt:Date.now()-60_000}));
   render(42);
   await vi.waitFor(()=>expect(onOpen).toHaveBeenCalledTimes(1));
-  expect(opened()).toEqual(['贈送冷凍庫與庫板3塊']);expect(state.storage.has(SCOPE)).toBe(false);
+  expect(opened()).toEqual(['贈送冷凍庫與庫板3塊']);expect(anySaved()).toBe(false);
  });
  it('opens each tap once, the later tap last, while the app is open',async()=>{
   render(42);
@@ -82,7 +83,7 @@ describe('a tapped notification opens what was tapped',()=>{
  });
  it('never opens a recent saved target over the tap that launched the app, when already signed in',async()=>{
   // A washing machine tapped a minute ago and left saved; the app now starts, signed in, from a tap on the freezer.
-  state.storage.set(SCOPE,JSON.stringify({target:tap(washer,'3c4c52b0-e628-4ce7-9417-5622b0628615','appliances'),savedAt:Date.now()-60_000}));
+  state.storage.set(SAVED,JSON.stringify({target:tap(washer,'3c4c52b0-e628-4ce7-9417-5622b0628615','appliances'),savedAt:Date.now()-60_000}));
   state.writeDelay=40;state.last={notification:{request:{content:{data:tap(freezer,'7c4c52b0-e628-4ce7-9417-5622b0628615')}}}};
   render(42);   // saving the new tap takes a moment, as the device keychain does
   await vi.waitFor(()=>expect(onOpen).toHaveBeenCalledTimes(1));
@@ -94,10 +95,10 @@ describe('a tapped notification opens what was tapped',()=>{
   api.mockImplementation(async()=>{throw new TypeError('offline');});
   render(42);
   state.respond!({notification:{request:{content:{data:ask(leadA,'7c4c52b0-e628-4ce7-9417-5622b0628615')}}}});
-  await vi.waitFor(()=>expect(api).toHaveBeenCalledTimes(1));await new Promise(r=>setTimeout(r,20));
+  await vi.waitFor(()=>expect(api).toHaveBeenCalled());await new Promise(r=>setTimeout(r,50));   // offline: this tap stays pending
   state.respond!({notification:{request:{content:{data:ask(leadB,'3c4c52b0-e628-4ce7-9417-5622b0628615',43)}}}});
   await new Promise(r=>setTimeout(r,50));
-  expect(api).toHaveBeenCalledTimes(1);   // the other account's notice is not looked up
+  expect(api).not.toHaveBeenCalledWith('/notifications/source-target/'+leadB);   // the other account's notice is not looked up
   api.mockImplementation(read);render(42,vi.fn(read));   // back online: a new client reruns the effects
   await vi.waitFor(()=>expect(onOpen).toHaveBeenCalledTimes(1));
   expect(onOpen.mock.calls[0][0]).toMatchObject({kind:'source',context:{id:leadA}});
@@ -110,5 +111,30 @@ describe('a tapped notification opens what was tapped',()=>{
   await new Promise(r=>setTimeout(r,500));
   expect(onOpen).not.toHaveBeenCalled();
  });
+ it('looks up and opens a tap once when it arrives from both the listener and the launch response',async()=>{
+  const data=tap(freezer,'7c4c52b0-e628-4ce7-9417-5622b0628615');state.last={notification:{request:{content:{data}}}};
+  render(42);state.respond!({notification:{request:{content:{data}}}});
+  await vi.waitFor(()=>expect(onOpen).toHaveBeenCalledTimes(1));await new Promise(r=>setTimeout(r,100));
+  expect(api.mock.calls.filter(([path])=>path==='/discovery/products/source/'+freezer)).toHaveLength(1);expect(onOpen).toHaveBeenCalledTimes(1);
+ });
+ it('asks once when the notice is no longer available (403/404)',async()=>{
+  api.mockImplementation(async()=>{throw new ApiError(404);});
+  state.last={notification:{request:{content:{data:ask(leadA,'7c4c52b0-e628-4ce7-9417-5622b0628615')}}}};
+  render(42);await new Promise(r=>setTimeout(r,150));
+  expect(api).toHaveBeenCalledTimes(1);expect(onOpen).not.toHaveBeenCalled();
+ });
+ it('still opens a pending tap when the client changes while it is retried (token refresh at launch)',async()=>{
+  state.storage.set(SAVED,JSON.stringify({target:tap(freezer,'7c4c52b0-e628-4ce7-9417-5622b0628615'),savedAt:Date.now()-60_000}));
+  render(42);render(42,vi.fn(read));   // the first client is replaced before its retry finishes
+  await vi.waitFor(()=>expect(onOpen).toHaveBeenCalledTimes(1));await new Promise(r=>setTimeout(r,100));
+  expect(opened()).toEqual(['贈送冷凍庫與庫板3塊']);
+ });
+ it("keeps this account's saved tap when another account's notice is tapped before sign-in finishes",async()=>{
+  state.storage.set(SAVED,JSON.stringify({target:ask(leadA,'7c4c52b0-e628-4ce7-9417-5622b0628615'),savedAt:Date.now()-60_000}));
+  state.last={notification:{request:{content:{data:ask(leadB,'3c4c52b0-e628-4ce7-9417-5622b0628615',43)}}}};
+  render(undefined);await new Promise(r=>setTimeout(r,50));
+  render(42);
+  await vi.waitFor(()=>expect(onOpen).toHaveBeenCalledTimes(1));
+  expect(onOpen.mock.calls[0][0]).toMatchObject({kind:'source',context:{id:leadA}});
+ });
 });
-

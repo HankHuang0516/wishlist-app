@@ -138,7 +138,9 @@ export function ListingLocationPicker({ value, onChange, disabled, api }: Props)
         disabled={disabled || !TAIWAN_DISTRICTS[value.county]} onPress={() => setChoice('district')}><Text style={s.menuText}>{value.district || '選擇行政區'} ▾</Text></Pressable>
     </View>
     {!disabled && <View style={s.mapShell}>
-      <NativeMap key={attempt} style={s.map} mapStyle={libertyZhHantStyle} attribution onDidFailLoadingMap={() => setFailed(true)} onDidFinishLoadingMap={() => setFailed(false)}
+      {/* dragPan is passed on purpose: only then does MapLibre on Android keep a scrolling screen from taking the drag, so the
+          map moves up and down too (without it, the 2.0.27 walk on 12/5 showed vertical drags scrolling the screen). */}
+      <NativeMap key={attempt} style={s.map} mapStyle={libertyZhHantStyle} attribution dragPan onDidFailLoadingMap={() => setFailed(true)} onDidFinishLoadingMap={() => setFailed(false)}
         onPress={event => { const [longitude, latitude] = event.nativeEvent.lngLat; pointTo([longitude, latitude]); }}
         onRegionDidChange={event => { if (pin && event.nativeEvent.userInteraction) pointTo(event.nativeEvent.center as Point, true); }}>
         <Camera ref={camera} initialViewState={{ center: pin ?? [120.9, 23.7], zoom: pin ? 13 : 6 }} />

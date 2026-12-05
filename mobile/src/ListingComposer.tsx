@@ -11,6 +11,7 @@ import { jpegPhotoUploadForm } from './photoUploadForm';
 import { uploadPhotoRecord } from './photoUploadRecovery';
 import { buildListingBody, CATEGORIES, emptyListingForm, ListingForm, ListingFormError, parsePhotoRecord, PhotoRecord, uuid } from './listingForm';
 import { ListingExpiryPicker } from './ListingExpiryPicker';
+import { chooseCondition, conditionChoice, giftPrice, GIFT_CHOICE_LABEL, GIFT_PRICE_TEXT, type ConditionChoice } from '../shared/listingGiftChoice';
 import { PendingStoreError } from './pendingStore';
 import { pendingRequestKey, privatePendingStore } from './nativePendingStore';
 import { iosColors, iosRadius, iosShadow, iosSpacing, iosType, minimumTapSize } from './iosTheme';
@@ -33,6 +34,9 @@ export function ListingComposer({ api, apiUrl, userId, onClose, onSaved }: { api
   const end = () => { busyRef.current = false; setBusy(false); };
   const locked = busy || pending !== null || !ready;
   const change = <K extends keyof ListingForm>(key: K, value: ListingForm[K]) => setForm(old => ({ ...old, [key]: value }));
+  // 新舊狀態的「贈物」選項（Hank 2026-12-05）：選了售價變 0，可議價對贈物沒有意義，一起關掉。
+  const choose = (value: ConditionChoice) => setForm(old => ({ ...chooseCondition(old, value), ...(value === 'GIFT' ? { negotiable: false } : {}) }));
+  const gift = giftPrice(form.price);
 
   async function restore() {
     setError(''); setReady(false);
@@ -109,7 +113,7 @@ export function ListingComposer({ api, apiUrl, userId, onClose, onSaved }: { api
     let candidate: string | undefined;
     try {
       if (!pending && photos.some(p => !p.record)) throw new ListingFormError('請先重試或移除尚未上傳的照片');
-      const body = pending ?? JSON.stringify(buildListingBody(form, clientId, photos.map(p => p.record!.id), publish));
+      const body = pending ?? JSON.stringify(buildListingBody({ ...form, negotiable: form.negotiable && !giftPrice(form.price) }, clientId, photos.map(p => p.record!.id), publish));
       candidate = body;
       await privatePendingStore.save(requestKey.current, body);
       setPending(body);
@@ -157,21 +161,21 @@ export function ListingComposer({ api, apiUrl, userId, onClose, onSaved }: { api
       <Text style={s.text}>個人二手與新品。不處理付款，請以站內聯絡預約面交。</Text>
       {pending && <Text style={s.text}>已恢復上次待確認刊登。重試使用原識別碼與完整資料；也可稍後返回確認，不會重新建立商品。</Text>}
       {!ready && <Pressable accessibilityRole="button" disabled={busy} style={s.chip} onPress={() => void restore()}><Text style={s.text}>重試恢復待確認刊登</Text></Pressable>}
-      {step===0&&<>{input('title', '商品名稱')}{input('description', '商品狀況與說明', false, true)}{input('brand', '品牌（可留空）')}{input('price', '售價 TWD（0為贈送）', true)}
-      <View style={s.wrap}>{(['USED', 'NEW'] as const).map(value => <Pressable key={value} accessibilityRole="radio" accessibilityState={{ selected: form.condition === value }} disabled={locked} style={[s.chip, form.condition === value && s.selected]} onPress={() => change('condition', value)}><Text style={s.text}>{value === 'USED' ? '二手' : '新品'}</Text></Pressable>)}</View>
+      {step===0&&<>{input('title', '商品名稱')}{input('description', '商品狀況與說明', false, true)}{input('brand', '品牌（可留空）')}{gift ? <View style={s.fieldGroup}><Text style={s.fieldLabel}>售價</Text><View accessible accessibilityLabel={`售價：${GIFT_PRICE_TEXT}`} style={[s.input, s.giftPrice]}><Text style={s.small}>{GIFT_PRICE_TEXT}</Text></View><Text style={s.small}>選了贈物就是免費送；要收錢請改回二手或新品。</Text></View> : input('price', '售價 TWD（0為贈送）', true)}
+      <View style={s.wrap}>{(['USED', 'NEW', 'GIFT'] as const).map(value => <Pressable key={value} accessibilityRole="radio" accessibilityState={{ selected: conditionChoice(form) === value }} disabled={locked} style={[s.chip, conditionChoice(form) === value && s.selected]} onPress={() => choose(value)}><Text style={s.text}>{value === 'USED' ? '二手' : value === 'NEW' ? '新品' : GIFT_CHOICE_LABEL}</Text></Pressable>)}</View>
       <View style={s.wrap}>{CATEGORIES.map(([value, label]) => <Pressable key={value} accessibilityRole="radio" accessibilityState={{ selected: form.category === value }} disabled={locked} style={[s.chip, form.category === value && s.selected]} onPress={() => change('category', value)}><Text style={s.text}>{label}</Text></Pressable>)}</View>
       <Text style={s.section}>實拍照片 {photos.length}/8</Text>
       <View style={s.wrap}>{photos.map(photo => <View key={photo.key} style={s.photo}><Image source={{ uri: photo.uri }} style={s.preview} accessibilityLabel="選取的商品照片" /><Text style={s.small}>{photo.record ? '已上傳' : '尚未上傳'}</Text>{photo.failed && <Pressable accessibilityRole="button" disabled={locked} style={s.option} onPress={() => void retry(photo)}><Text style={s.text}>重試</Text></Pressable>}<Pressable accessibilityRole="button" disabled={locked} style={s.option} onPress={() => void removePhoto(photo)}><Text style={s.text}>移除</Text></Pressable></View>)}</View>
       <View style={s.wrap}><Pressable accessibilityRole="button" disabled={locked || photos.length >= 8} style={s.chip} onPress={() => void choosePhoto(false)}><Text style={s.text}>從相簿選擇</Text></Pressable><Pressable accessibilityRole="button" disabled={locked || photos.length >= 8} style={s.chip} onPress={() => void choosePhoto(true)}><Text style={s.text}>拍攝照片</Text></Pressable></View>
       </>}{step===1&&<><Text style={s.section}>商品所在行政區</Text><ListingLocationPicker api={api} value={form} disabled={locked} onChange={value=>setForm(old=>({...old,...value,consent:false}))}/>
-      {toggle('meetup', '可面交')}{toggle('shipping', '可寄送')}{toggle('negotiable', '可議價')}
+      {toggle('meetup', '可面交')}{toggle('shipping', '可寄送')}{!gift && toggle('negotiable', '可議價')}
       <Text style={s.section}>失效日期（選填）</Text><Text style={s.text}>{form.expiryDate || '預設：發布後 30 天'}</Text>
       <Pressable accessibilityRole="button" disabled={locked} style={s.chip} onPress={() => setPicker(true)}><Text style={s.text}>自訂失效日期 · 選用</Text></Pressable>
       {!!form.expiryDate && <Pressable accessibilityRole="button" disabled={locked} style={s.option} onPress={() => change('expiryDate', '')}><Text style={s.text}>清除，使用預設30天</Text></Pressable>}
       {picker && !locked && <ListingExpiryPicker value={form.expiryDate} onApply={date => { change('expiryDate', date); setPicker(false); }} onCancel={() => setPicker(false)} />}
       {toggle('consent', '在地圖顯示商品的大約位置（約 2 公里範圍），到這次刊登結束為止（選填）')}
       <Text style={s.small}>不勾選也能刊登，商品會保留在我的商品與分享連結。隨時可以在「我的商品」停止顯示；不是你的即時定位。</Text>
-      </>}{step===2&&<View style={{padding:16,gap:12,borderRadius:16,backgroundColor:iosColors.surface}}><Text style={s.section}>確認商品與交易方式</Text><Text style={s.title}>{form.title||'商品名稱未填'}</Text><Text style={s.text}>{form.price?'NT$'+form.price:'售價未填'} · {form.condition==='USED'?'二手':'全新'}</Text><Text style={s.text}>實拍照片 {photos.length}/8</Text><Text style={s.text}>{form.county&&form.district?form.county+' '+form.district:'地點尚未設定'} · {form.latitude&&form.longitude?'已選約略位置':'尚未選位'}</Text><Text style={s.text}>{form.meetup?'可面交 ':''}{form.shipping?'可寄送':''}</Text><Text style={s.small}>{form.consent?'會在地圖顯示大約位置，到這次刊登結束為止。':'這次不在地圖顯示；仍可刊登及分享。'}</Text><Text style={s.small}>確認內容後才會發布。草稿不會公開；目前不提供商品付款服務。</Text></View>}
+      </>}{step===2&&<View style={{padding:16,gap:12,borderRadius:16,backgroundColor:iosColors.surface}}><Text style={s.section}>確認商品與交易方式</Text><Text style={s.title}>{form.title||'商品名稱未填'}</Text><Text style={s.text}>{gift?GIFT_PRICE_TEXT:form.price?'NT$'+form.price:'售價未填'} · {form.condition==='USED'?'二手':'全新'}</Text><Text style={s.text}>實拍照片 {photos.length}/8</Text><Text style={s.text}>{form.county&&form.district?form.county+' '+form.district:'地點尚未設定'} · {form.latitude&&form.longitude?'已選約略位置':'尚未選位'}</Text><Text style={s.text}>{form.meetup?'可面交 ':''}{form.shipping?'可寄送':''}</Text><Text style={s.small}>{form.consent?'會在地圖顯示大約位置，到這次刊登結束為止。':'這次不在地圖顯示；仍可刊登及分享。'}</Text><Text style={s.small}>確認內容後才會發布。草稿不會公開；目前不提供商品付款服務。</Text></View>}
       {!!error && <Text accessibilityRole="alert" style={s.error}>{error}</Text>}{busy && <ActivityIndicator accessibilityLabel="處理照片或刊登中" />}
     </ScrollView><View style={{padding:12,gap:8,borderTopWidth:StyleSheet.hairlineWidth,borderTopColor:iosColors.separator,backgroundColor:iosColors.surface}}>{!pending&&<View style={s.wrap}>{step>0&&<Pressable accessibilityRole="button" disabled={busy} style={s.chip} onPress={()=>setStep(n=>n-1)}><Text style={s.text}>上一步</Text></Pressable>}{step<2&&<Pressable accessibilityRole="button" disabled={locked} style={s.button} onPress={()=>setStep(n=>n+1)}><Text style={s.white}>下一步：{step===0?'交易與地點':'確認刊登'}</Text></Pressable>}</View>}{pending||step===2?<>
       {pending ? <Pressable accessibilityRole="button" disabled={busy || !ready} style={s.button} onPress={() => void save(true)}><Text style={s.white}>重試相同刊登</Text></Pressable> : <><Pressable accessibilityRole="button" disabled={busy || !ready} style={s.button} onPress={() => void save(true)}><Text style={s.white}>發布商品</Text></Pressable><Pressable accessibilityRole="button" disabled={busy || !ready} style={s.option} onPress={() => void save(false)}><Text style={s.text}>儲存草稿</Text></Pressable></>}
@@ -181,6 +185,7 @@ export function ListingComposer({ api, apiUrl, userId, onClose, onSaved }: { api
 const s = StyleSheet.create({ screen: { flex: 1, backgroundColor: iosColors.background }, flex: { flex: 1 }, header: { minHeight: 56, paddingHorizontal: iosSpacing.md, paddingVertical: iosSpacing.xs, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: iosColors.separator }, content: { padding: iosSpacing.lg, gap: iosSpacing.md, paddingBottom: 48 },
   title: { ...iosType.title, color: iosColors.label }, text: { ...iosType.body, color: iosColors.label }, small: { ...iosType.subheadline, color: iosColors.secondaryLabel }, section: { ...iosType.headline, color: iosColors.label, marginTop: iosSpacing.sm }, fieldGroup: { gap: iosSpacing.xs }, fieldLabel: { ...iosType.subheadline, color: iosColors.label, fontWeight: '600' }, input: { minHeight: 52, borderWidth: StyleSheet.hairlineWidth, borderColor: iosColors.separator, padding: iosSpacing.md, borderRadius: iosRadius.control, fontSize: 17, color: iosColors.label, backgroundColor: iosColors.surface, ...iosShadow }, multiline: { minHeight: 116, textAlignVertical: 'top' },
   progress: { flexDirection: 'row', gap: 8, paddingHorizontal: 12, paddingVertical: 8 },
+  giftPrice: { justifyContent: 'center', backgroundColor: iosColors.background },
   progressStep: { flex: 1, minWidth: 0, paddingHorizontal: 6, alignItems: 'center' },
   stepText: { ...iosType.footnote, color: iosColors.label, textAlign: 'center', fontWeight: '600' },
   wrap: { flexDirection: 'row', flexWrap: 'wrap', gap: iosSpacing.xs }, chip: { minHeight: minimumTapSize, paddingHorizontal: iosSpacing.md, paddingVertical: iosSpacing.sm, borderWidth: StyleSheet.hairlineWidth, borderColor: iosColors.separator, backgroundColor: iosColors.surface, borderRadius: iosRadius.pill, justifyContent: 'center' }, selected: { backgroundColor: iosColors.tintSoft, borderColor: iosColors.tint }, option: { minHeight: minimumTapSize, padding: iosSpacing.sm, justifyContent: 'center', alignItems: 'center' }, button: { minHeight: 52, padding: iosSpacing.md, borderRadius: iosRadius.control, backgroundColor: iosColors.tint, alignItems: 'center', justifyContent: 'center' }, white: { color: iosColors.white, ...iosType.headline }, error: { color: iosColors.danger, ...iosType.subheadline, backgroundColor: iosColors.dangerSoft, borderRadius: iosRadius.control, padding: iosSpacing.sm }, photo: { width: 124, gap: iosSpacing.xs }, preview: { width: 124, height: 104, borderRadius: iosRadius.control, backgroundColor: iosColors.surfaceSecondary },

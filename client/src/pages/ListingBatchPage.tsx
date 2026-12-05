@@ -12,6 +12,7 @@ import { aiNoticeText, aiQueueText, photoAiFailedText, type AiQueue } from '../.
 import { useAiStatus } from '../lib/aiStatusWeb';
 import type { AiDraft, AiState, AiStatus, ListingDraftForm, ListingField, ListingPublishField, ListingTouched, PublishDetails, SellerDraft } from '../lib/listingBatch';
 import { loadPrivateMediaPages } from '../lib/listingUploadJournal';
+import { chooseCondition, conditionChoice, giftPrice, isConditionChoice, GIFT_CHOICE_LABEL, GIFT_PRICE_TEXT } from '../../../mobile/shared/listingGiftChoice';
 import { API_URL } from '../config';
 import { pendingRequestKey, privatePendingStore } from '../lib/webPendingStore';
 import { abandonListingCreation, listingCreationJournal, parseListingCreationJournal, readListingCreation, sendListingCreation, type ListingCreationResult } from '../lib/listingCreationWeb';
@@ -261,6 +262,12 @@ function ListingBatchSession({ token, userId }: { token: string; userId: number 
     if (busyRef.current || pendingRef.current || localDrafts.failed) return;
     setInvalid(null);
     replace(id, card => ({ ...card, form: { ...card.form, [field]: value }, touched: { ...card.touched, [field]: true }, dirty: true, confirmed: false, error: '' }));
+  }
+  // 新舊狀態的「贈物」選項（Hank 2026-12-05）：選了售價變 0（算賣家改過，AI 的建議價不會蓋掉），換回二手或全新時售價清空重填。
+  function chooseCardCondition(id: string, value: string) {
+    if (busyRef.current || pendingRef.current || localDrafts.failed || !isConditionChoice(value)) return;
+    setInvalid(null);
+    replace(id, card => ({ ...card, form: chooseCondition(card.form, value), touched: { ...card.touched, condition: true, price: true }, dirty: true, confirmed: false, error: '' }));
   }
   function updateDetails(change: Partial<PublishDetails>) {
     if (busyRef.current || pendingRef.current || localDrafts.failed) return;
@@ -764,8 +771,8 @@ function ListingBatchSession({ token, userId }: { token: string; userId: number 
           <label className="text-sm">商品名稱<input {...fieldProps(card.id, 'title')} className="mt-1 w-full rounded-xl border p-3" disabled={locked} readOnly={card.unavailable || localFailed} maxLength={100} value={card.form.title} onChange={event => updateField(card.id, 'title', event.target.value)} onBlur={event => saveOnBlur(card, event)} /></label>
           <label className="text-sm">品牌（選填）<input {...fieldProps(card.id, 'brand')} className="mt-1 w-full rounded-xl border p-3" disabled={locked} readOnly={card.unavailable || localFailed} maxLength={60} value={card.form.brand} onChange={event => updateField(card.id, 'brand', event.target.value)} onBlur={event => saveOnBlur(card, event)} /></label>
           <label className="text-sm">分類<select {...fieldProps(card.id, 'category')} className="mt-1 w-full rounded-xl border p-3" disabled={locked || card.unavailable || localFailed} value={card.form.category} onChange={event => updateField(card.id, 'category', event.target.value)} onBlur={event => saveOnBlur(card, event)}>{listingCategories.map(([key, label]) => <option key={key} value={key}>{label}</option>)}</select></label>
-          <label className="text-sm">新舊狀態<select {...fieldProps(card.id, 'condition')} className="mt-1 w-full rounded-xl border p-3" disabled={locked || card.unavailable || localFailed} value={card.form.condition} onChange={event => updateField(card.id, 'condition', event.target.value)} onBlur={event => saveOnBlur(card, event)}><option value="USED">二手</option><option value="NEW">全新</option></select></label>
-          <div className="text-sm"><label>賣家售價（TWD）<input {...fieldProps(card.id, 'price')} className="mt-1 w-full rounded-xl border p-3" disabled={locked} readOnly={card.unavailable || localFailed} inputMode="decimal" maxLength={128} value={card.form.price} onChange={event => updateField(card.id, 'price', event.target.value)} onBlur={event => saveOnBlur(card, event)} placeholder="請填寫或確認售價" /></label>
+          <label className="text-sm">新舊狀態<select {...fieldProps(card.id, 'condition')} className="mt-1 w-full rounded-xl border p-3" disabled={locked || card.unavailable || localFailed} value={conditionChoice(card.form)} onChange={event => chooseCardCondition(card.id, event.target.value)} onBlur={event => saveOnBlur(card, event)}><option value="USED">二手</option><option value="NEW">全新</option><option value="GIFT">{GIFT_CHOICE_LABEL}</option></select></label>
+          <div className="text-sm">{giftPrice(card.form.price) ? <><label>賣家售價<input {...fieldProps(card.id, 'price')} className="mt-1 w-full rounded-xl border bg-stone-100 p-3 text-stone-500" readOnly aria-readonly="true" value={GIFT_PRICE_TEXT} /></label><p className="mt-1 text-xs text-stone-500">選了贈物就是免費送；要收錢請把新舊狀態改回二手或全新。</p></> : <label>賣家售價（TWD）<input {...fieldProps(card.id, 'price')} className="mt-1 w-full rounded-xl border p-3" disabled={locked} readOnly={card.unavailable || localFailed} inputMode="decimal" maxLength={128} value={card.form.price} onChange={event => updateField(card.id, 'price', event.target.value)} onBlur={event => saveOnBlur(card, event)} placeholder="請填寫或確認售價" /></label>}
             {card.draft && !card.touched.price && card.draft.estimatedPriceLowTwd !== null && <p className="mt-1 text-xs text-amber-800">此售價由 AI 參考區間中間值預填，不是已驗證行情；發布前請確認或修改。</p>}
           </div>
           <label className="text-sm sm:col-span-2">商品說明<textarea {...fieldProps(card.id, 'description')} className="mt-1 min-h-32 w-full rounded-xl border p-3" disabled={locked} readOnly={card.unavailable || localFailed} maxLength={3000} value={card.form.description} onChange={event => updateField(card.id, 'description', event.target.value)} onBlur={event => saveOnBlur(card, event)} /></label>

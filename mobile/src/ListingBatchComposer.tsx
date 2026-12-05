@@ -22,6 +22,7 @@ import { parseSellerDraft, restoreSellerForm, sellerDraftFromCard, SellerDraftSy
 import { PrivateListingPhoto } from './PrivateListingPhoto';
 import { ListingExpiryPicker } from './ListingExpiryPicker';
 import { MarketingAssistant } from './MarketingAssistant';
+import { chooseCondition, conditionChoice, giftPrice, GIFT_CHOICE_LABEL, GIFT_PRICE_TEXT, type ConditionChoice } from '../shared/listingGiftChoice';
 
 type Card = { key: string; clientListingId: string; uri: string; local: boolean; record?: PhotoRecord;
   ai: ListingAiState['status']; draft: ListingAiDraft | null; queue: AiQueue | null; aiRetryLimit?: boolean; form: ListingForm; touched: ListingAiTouched; error: string; confirmed: boolean; published: boolean };
@@ -75,6 +76,12 @@ export function ListingBatchComposer({ api, apiUrl, userId, token, onClose, onAd
   const changeCard = <K extends ListingAiField>(key: string, field: K, value: ListingForm[K]) => {
     setCards(old => old.map(card => card.key === key ? { ...card, touched: { ...card.touched, [field]: true },
       form: { ...card.form, [field]: value }, confirmed: false, error: '' } : card));
+    setFieldIssue(null);
+  };
+  // 新舊狀態的「贈物」選項（Hank 2026-12-05）：選了售價變 0（算賣家改過，AI 的建議價不會蓋掉），換回二手或新品時售價清空重填。
+  const chooseCardCondition = (key: string, value: ConditionChoice) => {
+    setCards(old => old.map(card => card.key === key ? { ...card, touched: { ...card.touched, condition: true, price: true },
+      form: chooseCondition(card.form, value), confirmed: false, error: '' } : card));
     setFieldIssue(null);
   };
   useEffect(() => () => flashTimers.current.forEach(clearTimeout), []);
@@ -504,12 +511,14 @@ export function ListingBatchComposer({ api, apiUrl, userId, token, onClose, onAd
         {issueText(`${card.key}:description`)}
         <View onLayout={event => { offsets.current[`${card.key}:brand`] = event.nativeEvent.layout.y; offsets.current[`${card.key}:price`] = event.nativeEvent.layout.y; }} style={s.row}>
           {input(card.form.brand, `第${index + 1}件品牌（可留空）`, value => changeCard(card.key, 'brand', value), false, false, `${card.key}:brand`)}
-          {input(card.form.price, `第${index + 1}件售價 TWD`, value => changeCard(card.key, 'price', value), true, false, `${card.key}:price`)}
+          {giftPrice(card.form.price) ? <View style={s.inputGroup}><Text style={s.fieldLabel}>{`第${index + 1}件售價`}</Text><View accessible accessibilityLabel={`第${index + 1}件售價：${GIFT_PRICE_TEXT}`} style={[s.input, s.giftPrice]}><Text style={s.small}>{GIFT_PRICE_TEXT}</Text></View></View>
+            : input(card.form.price, `第${index + 1}件售價 TWD`, value => changeCard(card.key, 'price', value), true, false, `${card.key}:price`)}
         </View>
         {issueText(`${card.key}:brand`)}{issueText(`${card.key}:price`)}
         {!!card.draft && !card.touched.price && card.draft.estimatedPriceLowTwd !== null &&
           <Text style={s.small}>目前售價由 AI 參考區間中間值預填，不是已驗證行情；刊登前請確認或修改。</Text>}
-        <View onLayout={event => { offsets.current[`${card.key}:condition`] = event.nativeEvent.layout.y; }} style={[s.row, highlightKey === `${card.key}:condition` && s.highlight]}>{(['USED', 'NEW'] as const).map(value => <Pressable key={value} accessibilityRole="radio" accessibilityState={{ selected: card.form.condition === value }} disabled={busy || !!pending||!!removalRaw} style={[s.chip, card.form.condition === value && s.selected]} onPress={() => changeCard(card.key, 'condition', value)}><Text style={s.text}>{value === 'USED' ? '二手' : '新品'}</Text></Pressable>)}</View>
+        <View onLayout={event => { offsets.current[`${card.key}:condition`] = event.nativeEvent.layout.y; }} style={[s.row, highlightKey === `${card.key}:condition` && s.highlight]}>{(['USED', 'NEW', 'GIFT'] as const).map(value => <Pressable key={value} accessibilityRole="radio" accessibilityState={{ selected: conditionChoice(card.form) === value }} disabled={busy || !!pending||!!removalRaw} style={[s.chip, conditionChoice(card.form) === value && s.selected]} onPress={() => chooseCardCondition(card.key, value)}><Text style={s.text}>{value === 'USED' ? '二手' : value === 'NEW' ? '新品' : GIFT_CHOICE_LABEL}</Text></Pressable>)}</View>
+        {giftPrice(card.form.price) && <Text style={s.small}>選了贈物就是免費送；要收錢請改回二手或新品。</Text>}
         {issueText(`${card.key}:condition`)}
         <View onLayout={event => { offsets.current[`${card.key}:category`] = event.nativeEvent.layout.y; }} style={[s.wrap, highlightKey === `${card.key}:category` && s.highlight]}>{CATEGORIES.map(([value, label]) => <Pressable key={value} accessibilityRole="radio" accessibilityState={{ selected: card.form.category === value }} disabled={busy || !!pending||!!removalRaw} style={[s.chip, card.form.category === value && s.selected]} onPress={() => changeCard(card.key, 'category', value)}><Text style={s.small}>{label}</Text></Pressable>)}</View>
         {issueText(`${card.key}:category`)}
@@ -561,7 +570,7 @@ const s = StyleSheet.create({ screen: { flex: 1, backgroundColor: iosColors.back
   section: { ...iosType.headline, color: iosColors.label, marginTop: iosSpacing.md }, row: { flexDirection: 'row', alignItems: 'center', gap: iosSpacing.sm }, wrap: { flexDirection: 'row', flexWrap: 'wrap', gap: iosSpacing.xs }, grow: { flex: 1 },
   button: { flex: 1, minHeight: minimumTapSize, backgroundColor: iosColors.tint, borderRadius: iosRadius.control, alignItems: 'center', justifyContent: 'center', padding: iosSpacing.sm },
   white: { ...iosType.headline, color: iosColors.white }, chip: { minHeight: minimumTapSize, borderRadius: iosRadius.control, backgroundColor: iosColors.surface, padding: iosSpacing.sm, justifyContent: 'center', borderWidth: StyleSheet.hairlineWidth, borderColor: iosColors.separator }, selected: { borderColor: iosColors.tint, backgroundColor: iosColors.tintSoft },
-  inputGroup: { flex: 1, gap: iosSpacing.xs }, fieldLabel: { ...iosType.subheadline, color: iosColors.label, fontWeight: '600' },
+  inputGroup: { flex: 1, gap: iosSpacing.xs }, giftPrice: { justifyContent: 'center', backgroundColor: iosColors.background }, fieldLabel: { ...iosType.subheadline, color: iosColors.label, fontWeight: '600' },
   input: { minWidth: 100, minHeight: 50, borderWidth: StyleSheet.hairlineWidth, borderColor: iosColors.separator, borderRadius: iosRadius.control, backgroundColor: iosColors.surface, padding: iosSpacing.sm, fontSize: 16, color: iosColors.label, ...iosShadow }, multiline: { minHeight: 108, textAlignVertical: 'top' },
   card: { padding: iosSpacing.md, gap: iosSpacing.sm, backgroundColor: iosColors.surface, borderRadius: iosRadius.card, ...iosShadow }, cardTitle: { ...iosType.headline, color: iosColors.label }, image: { width: 100, height: 100, borderRadius: iosRadius.control, backgroundColor: iosColors.surfaceSecondary },
   error: { ...iosType.subheadline, color: iosColors.danger, backgroundColor: iosColors.dangerSoft, padding: iosSpacing.sm, borderRadius: iosRadius.control },

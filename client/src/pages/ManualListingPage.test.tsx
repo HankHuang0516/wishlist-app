@@ -24,6 +24,24 @@ function name(){fireEvent.change(screen.getByLabelText('商品名稱'),{target:{
 beforeEach(()=>{entries.clear();vi.clearAllMocks();vi.stubGlobal('crypto',webcrypto);localStorage.setItem('user-locale','zh-TW');});
 afterEach(()=>{vi.restoreAllMocks();vi.unstubAllGlobals();localStorage.removeItem('user-locale');});
 describe('manual listing real UI state transitions and original-operation recovery',()=>{
+  it('offers 贈物 beside 二手 and 全新: price becomes 0 and cannot be typed, 可議價 goes away, and the draft carries price 0 (Hank 2026-12-05)',async()=>{
+    const fetcher=vi.fn(async(url:string,init?:RequestInit)=>init?.method==='POST'?ok(listing(JSON.parse(String(init.body)))):url.includes('/creation-receipts/')?ok(await receipt([...entries.values()][0])):ok({items:[],nextCursor:null}));vi.stubGlobal('fetch',fetcher);
+    render(view());await ready();name();
+    fireEvent.change(screen.getByLabelText('賣家售價（TWD，草稿可留白）'),{target:{value:'500'}});
+    const condition=screen.getByLabelText('新舊狀態');expect(screen.getByRole('option',{name:'贈物（免費送）'})).toBeInTheDocument();
+    fireEvent.change(condition,{target:{value:'GIFT'}});expect(condition).toHaveValue('GIFT');
+    const price=screen.getByDisplayValue('免費贈送');expect(price).toHaveAttribute('readonly');expect(screen.queryByLabelText('賣家售價（TWD，草稿可留白）')).toBeNull();
+    fireEvent.click(screen.getByRole('tab',{name:'2 交易與地點'}));expect(screen.queryByLabelText('可議價')).toBeNull();
+    fireEvent.click(screen.getByRole('tab',{name:'3 確認刊登'}));expect(screen.getByText(/^免費贈送 · 二手/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button',{name:'儲存商品草稿（不公開）'}));await screen.findByText('商品草稿已儲存，尚未公開');
+    const post=fetcher.mock.calls.find(([,i])=>i?.method==='POST');expect(JSON.parse(String(post![1]!.body))).toMatchObject({price:0,condition:'USED',negotiable:false});
+  });
+  it('switching from 贈物 back to 全新 clears the price for the seller to fill in',async()=>{
+    vi.stubGlobal('fetch',vi.fn(async()=>ok({items:[],nextCursor:null})));render(view());await ready();
+    const condition=screen.getByLabelText('新舊狀態');fireEvent.change(condition,{target:{value:'GIFT'}});fireEvent.change(condition,{target:{value:'NEW'}});
+    expect(condition).toHaveValue('NEW');expect(screen.getByLabelText('賣家售價（TWD，草稿可留白）')).toHaveValue('');
+    fireEvent.change(screen.getByLabelText('賣家售價（TWD，草稿可留白）'),{target:{value:'0'}});expect(condition).toHaveValue('GIFT');
+  });
   it('gates private reads behind login with the manual-composer return path',()=>{const fetcher=vi.fn();vi.stubGlobal('fetch',fetcher);render(view({...auth,user:null,token:null,isAuthenticated:false} as unknown as typeof auth));expect(screen.getByRole('link',{name:'登入'})).toHaveAttribute('href','/login?next=%2Fsell%2Fmanual');expect(fetcher).not.toHaveBeenCalled();});
   it('saves a name-only server draft, and requires reading the result before starting a new item',async()=>{
     const fetcher=vi.fn(async(_url:string,init?:RequestInit)=>init?.method==='POST'?ok(listing(JSON.parse(String(init.body)))):_url.includes('/creation-receipts/')?ok(await receipt([...entries.values()][0])):ok({items:[],nextCursor:null}));vi.stubGlobal('fetch',fetcher);

@@ -526,6 +526,23 @@ describe('web private batch listing flow', () => {
     expect(await screen.findByText('商品刊登已確認。其他照片仍是私人草稿。')).toBeInTheDocument();
   });
 
+  it('offers 贈物 on each item: the AI price gives way to 免費贈送 and stays there while AI polls, and 全新 clears it (Hank 2026-12-05)', async () => {
+    render(<MemoryRouter><AuthContext.Provider value={auth}><ListingBatchPage /></AuthContext.Provider></MemoryRouter>);
+    const input = await uploadInput();
+    fireEvent.change(input, { target: { files: [new File(['photo'], 'lamp.jpg', { type: 'image/jpeg' })] } });
+    const price = await screen.findByLabelText('賣家售價（TWD）');
+    await waitFor(() => expect(price).toHaveValue('350'));
+    const condition = screen.getByLabelText('新舊狀態');
+    fireEvent.change(condition, { target: { value: 'GIFT' } });
+    expect(condition).toHaveValue('GIFT');
+    expect(screen.getByDisplayValue('免費贈送')).toHaveAttribute('readonly');
+    expect(screen.queryByText(/此售價由 AI 參考區間中間值預填/)).toBeNull();
+    await new Promise(resolve => setTimeout(resolve, 50));
+    expect(screen.getByLabelText('新舊狀態')).toHaveValue('GIFT');
+    fireEvent.change(screen.getByLabelText('新舊狀態'), { target: { value: 'NEW' } });
+    expect(screen.getByLabelText('賣家售價（TWD）')).toHaveValue('');
+    expect(calls.some(call => call.path.endsWith('/listings') && call.method === 'POST')).toBe(false);
+  });
   it('labels an AI-prefilled price as unverified and removes that label after seller edits it', async () => {
     render(<MemoryRouter><AuthContext.Provider value={auth}><ListingBatchPage /></AuthContext.Provider></MemoryRouter>);
     const input = await uploadInput();

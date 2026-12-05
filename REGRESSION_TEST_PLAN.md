@@ -70,6 +70,14 @@ Verify that the chat summary and open dialog agree immediately after confirm/can
 - Installed apps before the next app release show the push as a system notice when the app is in the background; it carries `kind:'gift'`, which they do not route yet.
 - The account deletion inventory counts a gift follow under 通知偏好 (its keys are unchanged for released apps).
 
+### A tapped notification opens what was tapped — App (next release)
+
+- Hank 2026-12-05 (Android, App 2.0.26): tapping the 贈送冷凍庫 gift notice at 15:59 opened the 輕型雙槽洗衣機 he had tapped at 11:39; production logs show the App asked only for the washing machine and never for the freezer. Cause: the App saves a tapped target so an open interrupted by sign-in or by the app closing can finish later; that saved copy could be read while a new tap was still being saved, or stay behind after its open, and was then opened instead of the new tap.
+- Now (`mobile/src/nativeNotifications.ts`): the target tapped last stays in memory until it opens and is retried first; the saved copy carries its time and only stands in when this process has no tap of its own, and only for 30 minutes (an older copy, or one saved by an older App without a time, is dropped unopened); a target already opened drops its saved copy. Applies to every notice kind (gift, chat, 代問).
+- Tests: `notificationTapNewestTarget.test.ts` (launch from the freezer tap before sign-in finishes with the washing machine saved earlier → freezer; a saved target from 4 hours ago → nothing opens and it is dropped; a recent interrupted tap → still opens; two taps while open → each once, a token-refresh rerun opens nothing). The first two fail on the old code (the first opens the washing machine).
+- iOS simulator (QA `gift-push-tap-20261205`): on 首頁, tap a gift notice → 探索 opens that product's details; tap the next notice while the details are open → the details change to the new product.
+- Not checked: Android device; tapping a notice while 通知設定 is open on iOS once stayed on 我的 (not reproduced a second time, not diagnosed).
+
 ### AI overload notices at every AI worker entry — Web 2.0.875 (App with the next release)
 
 - Owner rule 2026-12-04 (design skill 「AI 額度用完或滿載，一定要讓使用者看到」): 「maxmini code現在token用完要等5小時 但應該要有明確的行銷助手過載顯示給用戶 並加入探針到中樞警告」; 「worker因為token用完都要有負載過重的回饋警示 以避免用戶抱怨沒有反應！！」. The MiniMax Code plan allowance runs out and resets after a while; image generation was refused, image reading still worked.

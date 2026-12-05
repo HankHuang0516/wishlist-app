@@ -4,7 +4,7 @@ import {beforeEach,describe,expect,it,vi} from 'vitest';
 // A saved target from an earlier tap was read while the new tap was still being saved, and opened in its place.
 // This harness keeps refs and effects across renders the way React does, so a sign-in render can follow the launch render.
 const state=vi.hoisted(()=>({
- storage:new Map<string,string>(),writeDelay:0,deleteDelay:0,last:null as unknown,respond:null as null|((response:unknown)=>void),
+ storage:new Map<string,string>(),writeDelay:0,deleteDelay:0,readDelay:0,last:null as unknown,respond:null as null|((response:unknown)=>void),
  refs:[] as Array<{current:unknown}>,effects:[] as Array<{deps?:unknown[];cleanup?:void|(()=>void)}>,queued:[] as Array<()=>void>,ref:0,effect:0,
 }));
 vi.mock('react',()=>({
@@ -16,7 +16,7 @@ vi.mock('react',()=>({
 }));
 vi.mock('react-native',()=>({Platform:{OS:'android'},AppState:{currentState:'active',addEventListener:()=>({remove:vi.fn()})},DeviceEventEmitter:{emit:vi.fn()}}));
 vi.mock('expo-crypto',()=>({CryptoDigestAlgorithm:{SHA256:'SHA256'},digestStringAsync:async()=>'synthetic-scope',randomUUID:vi.fn()}));
-vi.mock('expo-secure-store',()=>({WHEN_UNLOCKED_THIS_DEVICE_ONLY:'device-only',getItemAsync:async(key:string)=>state.storage.get(key)??null,
+vi.mock('expo-secure-store',()=>({WHEN_UNLOCKED_THIS_DEVICE_ONLY:'device-only',getItemAsync:async(key:string)=>{if(key.includes('.target')&&state.readDelay)await new Promise(r=>setTimeout(r,state.readDelay));return state.storage.get(key)??null;},
  setItemAsync:async(key:string,value:string)=>{if(key.includes('.target')&&state.writeDelay)await new Promise(r=>setTimeout(r,state.writeDelay));state.storage.set(key,value);},
  deleteItemAsync:async(key:string)=>{if(key.includes('.target')&&state.deleteDelay)await new Promise(r=>setTimeout(r,state.deleteDelay));state.storage.delete(key);}}));
 vi.mock('expo-constants',()=>({default:{expoConfig:{extra:{eas:{projectId:'36cff414-22d4-4c30-9c34-9cd5788d0452'}}}}}));
@@ -45,7 +45,7 @@ const onOpen=vi.fn();
 function render(userId:number|undefined,client=api){state.ref=0;state.effect=0;useNativeNotifications(client as unknown as ReturnType<typeof createApi>,'https://owned.example.invalid/api',userId,null,onOpen);const run=state.queued;state.queued=[];for(const effect of run)effect();}
 const opened=()=>onOpen.mock.calls.map(([t])=>t.product?.title);
 
-beforeEach(()=>{api.mockImplementation(read);vi.stubGlobal('__DEV__',false);state.storage.clear();state.writeDelay=0;state.deleteDelay=0;state.last=null;state.respond=null;state.refs=[];state.effects=[];state.queued=[];api.mockClear();onOpen.mockClear();});
+beforeEach(()=>{api.mockImplementation(read);vi.stubGlobal('__DEV__',false);state.storage.clear();state.writeDelay=0;state.deleteDelay=0;state.readDelay=0;state.last=null;state.respond=null;state.refs=[];state.effects=[];state.queued=[];api.mockClear();onOpen.mockClear();});
 
 describe('a tapped notification opens what was tapped',()=>{
  it('opens the new tap, not an earlier saved one, when the app starts from the tap before sign-in finishes',async()=>{
@@ -136,5 +136,21 @@ describe('a tapped notification opens what was tapped',()=>{
   render(42);
   await vi.waitFor(()=>expect(onOpen).toHaveBeenCalledTimes(1));
   expect(onOpen.mock.calls[0][0]).toMatchObject({kind:'source',context:{id:leadA}});
+ });
+ it("does not let a replaced client's late 404 end the retry of the new client",async()=>{
+  state.storage.set(SAVED,JSON.stringify({target:ask(leadA,'7c4c52b0-e628-4ce7-9417-5622b0628615'),savedAt:Date.now()-60_000}));
+  render(42,vi.fn(async()=>{await new Promise(r=>setTimeout(r,120));throw new ApiError(404);}));   // the old client answers late
+  await new Promise(r=>setTimeout(r,40));render(42,vi.fn(read));   // a new client takes over meanwhile
+  await vi.waitFor(()=>expect(onOpen).toHaveBeenCalledTimes(1),{timeout:2000});
+  expect(onOpen.mock.calls[0][0]).toMatchObject({kind:'source',context:{id:leadA}});
+ });
+ it("stops a retry started for the previous account; the new account's own pending tap opens",async()=>{
+  state.storage.set(SAVED,JSON.stringify({target:ask(leadA,'7c4c52b0-e628-4ce7-9417-5622b0628615'),savedAt:Date.now()-60_000}));
+  state.storage.set('wishlist.push.v1.synthetic-scope.target.43',JSON.stringify({target:ask(leadB,'3c4c52b0-e628-4ce7-9417-5622b0628615',43),savedAt:Date.now()-60_000}));
+  state.readDelay=80;render(42);   // account 42's retry is still reading
+  await new Promise(r=>setTimeout(r,20));render(43);   // account 43 signs in
+  await vi.waitFor(()=>expect(onOpen).toHaveBeenCalledTimes(1),{timeout:2000});await new Promise(r=>setTimeout(r,150));
+  expect(api).not.toHaveBeenCalledWith('/notifications/source-target/'+leadA);
+  expect(onOpen.mock.calls.map(([t])=>t.context?.id)).toEqual([leadB]);
  });
 });

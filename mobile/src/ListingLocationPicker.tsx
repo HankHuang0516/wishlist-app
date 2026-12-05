@@ -10,7 +10,9 @@ import { approximateListingPoint, type ListingLocation } from './listingLocation
 import { areaAt, findPlaces, publicArea, type Area, type PlaceHit } from './listingPlace';
 import { iosColors, iosRadius, iosSpacing, iosType, minimumTapSize } from './iosTheme';
 
-type Props = { value: ListingLocation; onChange: (value: ListingLocation) => void; disabled: boolean; api: ReturnType<typeof createApi> };
+// onMapTouch: true while a finger is on the map, so the screen around it stops scrolling. On Android a scrolling parent
+// otherwise takes every vertical drag and the map only moves sideways (seen in the 2.0.27 walk on 12/5).
+type Props = { value: ListingLocation; onChange: (value: ListingLocation) => void; disabled: boolean; api: ReturnType<typeof createApi>; onMapTouch?: (touching: boolean) => void };
 type Point = [number, number];
 const EMPTY: ListingLocation = { county: '', district: '', latitude: '', longitude: '' };
 
@@ -18,7 +20,7 @@ const EMPTY: ListingLocation = { county: '', district: '', latitude: '', longitu
 // map. The pin stays at the centre of the map and the seller moves the map
 // under it (or taps a spot); every change fills the menus from the pin, so the
 // three can never disagree. Only the ~2 km grid point is saved.
-export function ListingLocationPicker({ value, onChange, disabled, api }: Props) {
+export function ListingLocationPicker({ value, onChange, disabled, api, onMapTouch }: Props) {
   const camera = useRef<CameraRef>(null), ticket = useRef(0), latest = useRef(value);
   latest.current = value;
   const saved: Point | null = value.latitude && value.longitude && Number.isFinite(Number(value.latitude)) && Number.isFinite(Number(value.longitude))
@@ -137,7 +139,7 @@ export function ListingLocationPicker({ value, onChange, disabled, api }: Props)
       <Pressable accessibilityRole="button" accessibilityLabel={`行政區：${value.district || '未選擇'}`} style={[s.menu, !TAIWAN_DISTRICTS[value.county] && s.dim]}
         disabled={disabled || !TAIWAN_DISTRICTS[value.county]} onPress={() => setChoice('district')}><Text style={s.menuText}>{value.district || '選擇行政區'} ▾</Text></Pressable>
     </View>
-    {!disabled && <View style={s.mapShell}>
+    {!disabled && <View style={s.mapShell} onTouchStart={() => onMapTouch?.(true)} onTouchEnd={() => onMapTouch?.(false)} onTouchCancel={() => onMapTouch?.(false)}>
       <NativeMap key={attempt} style={s.map} mapStyle={libertyZhHantStyle} attribution onDidFailLoadingMap={() => setFailed(true)} onDidFinishLoadingMap={() => setFailed(false)}
         onPress={event => { const [longitude, latitude] = event.nativeEvent.lngLat; pointTo([longitude, latitude]); }}
         onRegionDidChange={event => { if (pin && event.nativeEvent.userInteraction) pointTo(event.nativeEvent.center as Point, true); }}>

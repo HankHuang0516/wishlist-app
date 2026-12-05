@@ -18,6 +18,7 @@ import { iosColors, iosRadius, iosShadow, iosSpacing, iosType, minimumTapSize } 
 
 type Photo = { key: string; uri: string; record?: PhotoRecord; failed?: boolean };
 export function ListingComposer({ api, apiUrl, userId, onClose, onSaved }: { api: ReturnType<typeof createApi>; apiUrl: string; userId: number; onClose: () => void; onSaved: (status: string) => void }) {
+  const [mapTouch, setMapTouch] = useState(false);   // a finger on the place map stops this screen scrolling (Android)
   const [step,setStep]=useState(0);
   const { width, fontScale } = useWindowDimensions();
   const compactSteps = width < 360 || fontScale >= 1.3;
@@ -157,7 +158,7 @@ export function ListingComposer({ api, apiUrl, userId, onClose, onSaved }: { api
   return <Modal visible animationType="slide" onRequestClose={() => { if (step > 0 && !pending && !busyRef.current) { setStep(n => n - 1); return; } void close(); }}><SafeAreaView style={s.screen}><KeyboardAvoidingView style={s.flex} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
     <View style={s.header}><Text style={s.title}>刊登好物</Text><Pressable accessibilityRole="button" disabled={busy} onPress={() => void close()} style={s.option}><Text style={s.text}>{pending || !ready ? '稍後確認' : '取消'}</Text></Pressable></View>
     <View style={s.progress}>{['商品資料','交易與地點','確認刊登'].map((label,index)=><Pressable key={label} accessibilityLabel={`${index+1} ${label}`} accessibilityRole="tab" accessibilityState={{selected:step===index,disabled:locked}} disabled={locked} style={[s.chip,s.progressStep,step===index&&s.selected]} onPress={()=>setStep(index)}><Text style={s.stepText}>{index+1} {compactSteps ? ['商品','地點','確認'][index] : label}</Text></Pressable>)}</View>
-    <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={s.content}>
+    <ScrollView scrollEnabled={!mapTouch} keyboardShouldPersistTaps="handled" contentContainerStyle={s.content}>
       <Text style={s.text}>個人二手與新品。不處理付款，請以站內聯絡預約面交。</Text>
       {pending && <Text style={s.text}>已恢復上次待確認刊登。重試使用原識別碼與完整資料；也可稍後返回確認，不會重新建立商品。</Text>}
       {!ready && <Pressable accessibilityRole="button" disabled={busy} style={s.chip} onPress={() => void restore()}><Text style={s.text}>重試恢復待確認刊登</Text></Pressable>}
@@ -167,7 +168,7 @@ export function ListingComposer({ api, apiUrl, userId, onClose, onSaved }: { api
       <Text style={s.section}>實拍照片 {photos.length}/8</Text>
       <View style={s.wrap}>{photos.map(photo => <View key={photo.key} style={s.photo}><Image source={{ uri: photo.uri }} style={s.preview} accessibilityLabel="選取的商品照片" /><Text style={s.small}>{photo.record ? '已上傳' : '尚未上傳'}</Text>{photo.failed && <Pressable accessibilityRole="button" disabled={locked} style={s.option} onPress={() => void retry(photo)}><Text style={s.text}>重試</Text></Pressable>}<Pressable accessibilityRole="button" disabled={locked} style={s.option} onPress={() => void removePhoto(photo)}><Text style={s.text}>移除</Text></Pressable></View>)}</View>
       <View style={s.wrap}><Pressable accessibilityRole="button" disabled={locked || photos.length >= 8} style={s.chip} onPress={() => void choosePhoto(false)}><Text style={s.text}>從相簿選擇</Text></Pressable><Pressable accessibilityRole="button" disabled={locked || photos.length >= 8} style={s.chip} onPress={() => void choosePhoto(true)}><Text style={s.text}>拍攝照片</Text></Pressable></View>
-      </>}{step===1&&<><Text style={s.section}>商品所在行政區</Text><ListingLocationPicker api={api} value={form} disabled={locked} onChange={value=>setForm(old=>({...old,...value,consent:false}))}/>
+      </>}{step===1&&<><Text style={s.section}>商品所在行政區</Text><ListingLocationPicker api={api} value={form} disabled={locked} onMapTouch={setMapTouch} onChange={value=>setForm(old=>({...old,...value,consent:false}))}/>
       {toggle('meetup', '可面交')}{toggle('shipping', '可寄送')}{!gift && toggle('negotiable', '可議價')}
       <Text style={s.section}>失效日期（選填）</Text><Text style={s.text}>{form.expiryDate || '預設：發布後 30 天'}</Text>
       <Pressable accessibilityRole="button" disabled={locked} style={s.chip} onPress={() => setPicker(true)}><Text style={s.text}>自訂失效日期 · 選用</Text></Pressable>

@@ -62,6 +62,7 @@ export function ListingBatchComposer({ api, apiUrl, userId, token, onClose, onAd
   const removalRef=useRef<string|null>(null),removalKey=useRef<string|null>(null),scopeEpoch=useRef(0);
   const [expiryPicker, setExpiryPicker] = useState(false);
   const scrollRef = useRef<ScrollView>(null);
+  const [mapTouch, setMapTouch] = useState(false);   // a finger on the place map stops this screen scrolling (Android)
   const offsets = useRef<Record<string, number>>({});
   const flashTimers = useRef<ReturnType<typeof setTimeout>[]>([]);
   const [highlightKey, setHighlightKey] = useState<string | null>(null);
@@ -477,7 +478,7 @@ export function ListingBatchComposer({ api, apiUrl, userId, token, onClose, onAd
     </View>;
   return <Modal visible={!leaving} onDismiss={()=>{const action=exitAction.current;exitAction.current=null;action?.();}} animationType="slide" onRequestClose={() => { if (expiryPicker) { setExpiryPicker(false); return; } void leave(onClose); }}><SafeAreaProvider><SafeAreaView style={s.screen}><KeyboardAvoidingView style={s.flex} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
     <View style={[s.header,stackedControls&&s.stackedHeader]}><Text accessibilityRole="header" testID="listing-batch-title" style={[s.title,s.headerTitle]}>連續拍照刊登</Text><Pressable accessibilityRole="button" disabled={busy} onPress={() => void leave(onClose)} style={[s.chip,stackedControls&&s.stackedClose]}><Text style={s.text}>稍後繼續</Text></Pressable></View>
-    <ScrollView ref={scrollRef} keyboardShouldPersistTaps="handled" keyboardDismissMode={Platform.OS === 'ios' ? 'on-drag' : 'none'} contentContainerStyle={s.content}>
+    <ScrollView ref={scrollRef} scrollEnabled={!mapTouch} keyboardShouldPersistTaps="handled" keyboardDismissMode={Platform.OS === 'ios' ? 'on-drag' : 'none'} contentContainerStyle={s.content}>
       <View style={s.modeCurrent}><Text style={s.modeLabel}>目前模式 · 快速刊登</Text><Text style={s.small}>每張照片建立一件商品，AI 分別補齊資訊；刊登前仍要逐件確認。</Text></View>
       {/* Told before taking photos: the photo AI is overloaded or unreachable, and the photos are still kept. */}
       {!!aiStatus.listingPhoto && <View accessibilityRole="alert" style={s.overloadCard}><Text style={s.overloadText}>{aiNoticeText('listingPhoto', aiStatus.listingPhoto)}</Text></View>}
@@ -535,7 +536,7 @@ export function ListingBatchComposer({ api, apiUrl, userId, token, onClose, onAd
       </View>)}
       <View onLayout={event => { offsets.current['shared:location'] = event.nativeEvent.layout.y; }} style={[s.group, highlightKey === 'shared:location' && s.highlight]}>
         <Text style={s.section}>商品地點 · 刊登必要</Text>
-        <ListingLocationPicker api={api} value={shared} disabled={busy||!!pending||!!removalRaw} onChange={value=>{setShared(old=>({...old,...value,consent:false}));setCards(old=>old.map(card=>({...card,confirmed:false})));setFieldIssue(null);}}/>
+        <ListingLocationPicker api={api} value={shared} disabled={busy||!!pending||!!removalRaw} onMapTouch={setMapTouch} onChange={value=>{setShared(old=>({...old,...value,consent:false}));setCards(old=>old.map(card=>({...card,confirmed:false})));setFieldIssue(null);}}/>
         {issueText('shared:location')}
       </View>
       <View onLayout={event => { offsets.current['shared:delivery'] = event.nativeEvent.layout.y; }} style={[s.group, highlightKey === 'shared:delivery' && s.highlight]}>

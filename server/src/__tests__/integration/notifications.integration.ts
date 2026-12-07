@@ -87,6 +87,16 @@ it('does not count revoked history against the ten active-device slots',async()=
  expect((await call('post','/notifications/devices').send(device())).body.registered).toBe(true);
  expect(await prisma.pushDevice.count({where:{userId:seller,expoPushToken:{not:null}}})).toBe(1);
 });
+it('lets phones whose sign-in ended give up their device slots and tokens on the next registration',async()=>{
+ const ended=Array.from({length:10},()=>device());for(const d of ended)await call('post','/notifications/devices').send(d);
+ await prisma.pushDevice.updateMany({where:{userId:seller},data:{sessionExpiresAt:new Date(Date.now()-1000)}});
+ expect((await call('post','/notifications/devices').send(device())).body.registered).toBe(true);
+ expect(await prisma.pushDevice.count({where:{userId:seller,expoPushToken:{not:null}}})).toBe(1);
+ expect(await prisma.pushDevice.count({where:{userId:seller,expoPushToken:{in:ended.map(d=>d.expoPushToken)}}})).toBe(0);
+ // The same phone signing in again takes its slot back with a newer registration.
+ expect((await call('post','/notifications/devices').send({...ended[0],registrationVersion:2})).body.registered).toBe(true);
+ expect(await prisma.pushDevice.count({where:{userId:seller,expoPushToken:{not:null}}})).toBe(2);
+});
 it('bounds revocation history and safely releases old-session fences only after auth-version revocation',async()=>{
  await prisma.pushDevice.createMany({data:Array.from({length:100},()=>({id:randomUUID(),userId:seller,authVersion:0,registrationVersion:1,expoPushToken:null,bindingId:randomUUID(),platform:'revoked'}))});
  const a=device();expect((await call('post','/notifications/devices').send(a)).status).toBe(400);
@@ -104,6 +114,40 @@ it('erases a revoked-device fence with its owner and rejects the erased session'
   expect(await prisma.pushDevice.count({where:{userId:user.id}})).toBe(1);await prisma.user.delete({where:{id:user.id}});
   expect(await prisma.pushDevice.count({where:{id:a.deviceId}})).toBe(0);expect((await call('post','/notifications/devices',user.id).send(a)).status).toBe(401);
  }finally{await prisma.user.deleteMany({where:{id:user.id}});}
+});
+// Hank 2026-12-07: a phone whose App sign-in had ended (「登入已失效」) kept showing that account's notices.
+const sendOk=()=>jest.fn(async(_url:unknown,init?:RequestInit)=>new Response(JSON.stringify({data:JSON.parse(init!.body as string).map(()=>({status:'ok',id:'opaque-ticket-synthetic'}))}),{status:200}));
+const message=(text:string)=>call('post',`/chat/conversations/${roomId}/messages`,buyer).send({clientMessageId:randomUUID(),text});
+it('records when the registering sign-in ends and renews it with the next sign-in',async()=>{
+ const a=device(),short=jwt.sign({id:seller,authVersion:0},secret,{expiresIn:'1h'});
+ expect((await http.post('/api/notifications/devices').set('Authorization','Bearer '+short).set('X-Forwarded-For','198.51.100.251').send(a)).status).toBe(200);
+ const first=(await prisma.pushDevice.findUnique({where:{id:a.deviceId}}))!.sessionExpiresAt!.getTime();
+ expect(first).toBe((jwt.decode(short) as {exp:number}).exp*1000);
+ const week=jwt.sign({id:seller,authVersion:0},secret,{expiresIn:'7d'});
+ expect((await http.post('/api/notifications/devices').set('Authorization','Bearer '+week).set('X-Forwarded-For','198.51.100.252').send({...a,registrationVersion:2})).status).toBe(200);
+ const renewed=await prisma.pushDevice.findUnique({where:{id:a.deviceId}});
+ expect(renewed!.sessionExpiresAt!.getTime()).toBe((jwt.decode(week) as {exp:number}).exp*1000);
+});
+it('neither queues nor sends a notice to a phone whose sign-in has ended',async()=>{
+ const a=device();await call('post','/notifications/devices').send(a);
+ await prisma.pushDevice.update({where:{id:a.deviceId},data:{sessionExpiresAt:new Date(Date.now()-1000)}});
+ await message('登入失效後的合成訊息');
+ expect(await prisma.pushOutbox.count({where:{userId:seller}})).toBe(0);
+ const fetcher=sendOk();await processPushOutbox(fetcher as typeof fetch);expect(fetcher).not.toHaveBeenCalled();
+});
+it('drops a queued notice when the sign-in ends before it leaves, and sends to the phone still signed in',async()=>{
+ const ended=device(),live=device();await call('post','/notifications/devices').send(ended);await call('post','/notifications/devices').send(live);
+ await message('送出前登入失效的合成訊息');expect(await prisma.pushOutbox.count({where:{userId:seller}})).toBe(1);
+ await prisma.pushDevice.update({where:{id:ended.deviceId},data:{sessionExpiresAt:new Date(Date.now()-1000)}});
+ const fetcher=sendOk();await processPushOutbox(fetcher as typeof fetch);
+ expect(fetcher).toHaveBeenCalledTimes(1);const sent=JSON.parse((fetcher.mock.calls[0][1] as RequestInit).body as string);
+ expect(sent.map((p:{to:string})=>p.to)).toEqual([live.expoPushToken]);
+ expect(await prisma.pushDelivery.count({where:{deviceId:ended.deviceId}})).toBe(0);
+});
+it('treats a registration with no recorded end as signed out',async()=>{
+ const a=device();await call('post','/notifications/devices').send(a);
+ await prisma.pushDevice.update({where:{id:a.deviceId},data:{sessionExpiresAt:null}});
+ await message('沒有到期時間的合成訊息');expect(await prisma.pushOutbox.count({where:{userId:seller}})).toBe(0);
 });
 it('atomically queues a message once and sends a generic payload with real unread count',async()=>{await call('post','/notifications/devices').send(device());const id=randomUUID(),body={clientMessageId:id,text:'私密測試內容不能出現在預設推播'};await call('post',`/chat/conversations/${roomId}/messages`,buyer).send(body);await call('post',`/chat/conversations/${roomId}/messages`,buyer).send(body);expect(await prisma.pushOutbox.count({where:{userId:seller}})).toBe(1);
  const fetcher=jest.fn(async(_url:unknown,init?:RequestInit)=>{const payload=JSON.parse(init!.body as string);expect(JSON.stringify(payload)).not.toContain(body.text);expect(payload[0].badge).toBe(1);expect(payload[0].data).toMatchObject({userId:seller,kind:'chat',roomId});return new Response(JSON.stringify({data:[{status:'ok',id:'opaque-ticket-synthetic'}]}),{status:200});});await processPushOutbox(fetcher as typeof fetch);expect(fetcher).toHaveBeenCalledTimes(1);expect((await prisma.pushDelivery.findFirst({where:{outbox:{userId:seller}}}))?.state).toBe('TICKET_ACCEPTED');expect(await notificationUnreadCount(seller)).toBe(1);

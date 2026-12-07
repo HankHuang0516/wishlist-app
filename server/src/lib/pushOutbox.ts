@@ -1,13 +1,13 @@
 import {Prisma} from '@prisma/client';
 import prisma from './prisma';
 import {defaultNotificationPreferences} from './notificationRules';
-import {lockPushDeviceRegistry,revokePushBinding} from './pushDeviceRegistry';
+import {lockPushDeviceRegistry,revokePushBinding,liveDeviceWhere,deviceIsLive} from './pushDeviceRegistry';
 import {giftPushText,giftRoundText} from './giftNotice';
 const SEND='https://exp.host/--/api/v2/push/send',RECEIPTS='https://exp.host/--/api/v2/push/getReceipts';
 export async function queuePush(tx:Prisma.TransactionClient,userId:number,eventKey:string,kind:'CHAT'|'MEETUP'|'SOURCE_REPLY'|'GIFT'|'GIFT_ROUND',reference:{messageId?:string;meetupId?:string;inquiryId?:string;giftKey?:string;giftCount?:number;giftAsked?:number}){
  // No provider request inside a user transaction. A committed event is bound
  // to existing content; erasure cascades remove its pending deliveries too.
- if(!await tx.pushDevice.findFirst({where:{userId,expoPushToken:{not:null}},select:{id:true}}))return;
+ if(!await tx.pushDevice.findFirst({where:{userId,...liveDeviceWhere()},select:{id:true}}))return;
  await tx.pushOutbox.upsert({where:{eventKey},create:{userId,eventKey,kind,...reference},update:{}});
 }
 export async function notificationUnreadCount(userId:number){
@@ -32,11 +32,11 @@ export async function processPushOutbox(fetcher:typeof fetch=fetch){
    const member=claimed.kind==='GIFT'||(conversation?conversation.participants.some(p=>p.userId===claimed.userId):claimed.inquiry?.buyerUserId===claimed.userId);
    const blocked=conversation&&conversation.buyerUserId!==null&&conversation.sellerUserId!==null?!!await prisma.userBlock.findFirst({where:{OR:[{blockerUserId:conversation.buyerUserId,blockedUserId:conversation.sellerUserId},{blockerUserId:conversation.sellerUserId,blockedUserId:conversation.buyerUserId}]},select:{blockerUserId:true}}):false;
    if(!allowed||!member||blocked||now.getTime()-claimed.createdAt.getTime()>86400000){await prisma.pushOutbox.update({where:{id:claimed.id},data:{processedAt:now,lockedUntil:null}});return;}
-   const devices=await prisma.pushDevice.findMany({where:{userId:claimed.userId,authVersion:claimed.user.authVersion,expoPushToken:{not:null},registeredAt:{lte:claimed.createdAt}},take:10});
+   const devices=await prisma.pushDevice.findMany({where:{userId:claimed.userId,authVersion:claimed.user.authVersion,...liveDeviceWhere(now),registeredAt:{lte:claimed.createdAt}},take:10});
    for(const device of devices)await prisma.pushDelivery.upsert({where:{outboxId_deviceId:{outboxId:claimed.id,deviceId:device.id}},create:{outboxId:claimed.id,deviceId:device.id,bindingId:device.bindingId},update:{}});
    const deliveries=await prisma.pushDelivery.findMany({where:{outboxId:claimed.id,state:{in:['PENDING','RETRY']}},include:{device:true}});
-   for(const d of deliveries){if(!d.device.expoPushToken||d.bindingId!==d.device.bindingId||d.device.userId!==claimed.userId||d.device.authVersion!==claimed.user.authVersion)await prisma.pushDelivery.updateMany({where:{outboxId:d.outboxId,deviceId:d.deviceId,bindingId:d.bindingId},data:{state:'REVOKED',checkedAt:now}});}
-   const targets=deliveries.filter(d=>!!d.device.expoPushToken&&d.bindingId===d.device.bindingId&&d.device.userId===claimed.userId&&d.device.authVersion===claimed.user.authVersion);
+   for(const d of deliveries){if(!deviceIsLive(d.device,now)||d.bindingId!==d.device.bindingId||d.device.userId!==claimed.userId||d.device.authVersion!==claimed.user.authVersion)await prisma.pushDelivery.updateMany({where:{outboxId:d.outboxId,deviceId:d.deviceId,bindingId:d.bindingId},data:{state:'REVOKED',checkedAt:now}});}
+   const targets=deliveries.filter(d=>deviceIsLive(d.device,now)&&d.bindingId===d.device.bindingId&&d.device.userId===claimed.userId&&d.device.authVersion===claimed.user.authVersion);
    if(targets.length){
     const badge=await notificationUnreadCount(claimed.userId),roomId=claimed.message?.conversationId??claimed.meetup?.conversationId;
     // GIFT_ROUND (giftRound.ts): the room's place in a gift's round, said from its state when the notice leaves.

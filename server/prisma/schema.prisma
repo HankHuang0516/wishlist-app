@@ -1308,6 +1308,8 @@ model PushDevice {
  bindingId String
  platform String
  registeredAt DateTime @default(now())
+ // When the sign-in that registered this device ends; notices stop after it (pushDeviceRegistry.ts).
+ sessionExpiresAt DateTime?
  user User @relation(fields:[userId],references:[id],onDelete:Cascade)
  deliveries PushDelivery[]
  @@index([userId])

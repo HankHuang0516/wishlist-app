@@ -1,5 +1,5 @@
 import jwt from 'jsonwebtoken';
-import { getJwtSecret, JwtConfigurationError, verifyUserJwt, decodeUserSessionJwt, signUserJwt } from '../lib/jwtConfig';
+import { getJwtSecret, JwtConfigurationError, verifyUserJwt, decodeUserSessionJwt, signUserJwt, userSessionExpiresAt } from '../lib/jwtConfig';
 
 const old = process.env.JWT_SECRET;
 const secret = 'test-only-no-real-credential';
@@ -32,6 +32,13 @@ describe('configured JWT fail-closed verification', () => {
         expect(decodeUserSessionJwt(jwt.sign({ id: 2 }, secret))).toEqual({ id: 2, authVersion: 0 });
         expect(decodeUserSessionJwt(signUserJwt({ id: 2, authVersion: 3 }))).toEqual({ id: 2, authVersion: 3 });
         expect(verifyUserJwt(signUserJwt({ id: 2, authVersion: 3 }))).toEqual({ id: 2 });
+    });
+    it('reads when a verified sign-in ends, and refuses an ended one', () => {
+        const before = Date.now(), ends = userSessionExpiresAt(signUserJwt({ id: 2, authVersion: 0 }))!.getTime();
+        expect(ends).toBeGreaterThanOrEqual(Math.floor(before / 1000) * 1000 + 7 * 86400000);
+        expect(ends).toBeLessThanOrEqual(Date.now() + 7 * 86400000);
+        expect(userSessionExpiresAt(jwt.sign({ id: 2 }, secret))).toBeNull();
+        expect(() => userSessionExpiresAt(jwt.sign({ id: 2 }, secret, { expiresIn: -1 }))).toThrow(jwt.TokenExpiredError);
     });
     it.each([null, '0', -1, 1.5, 2147483648])('rejects invalid session version %p', authVersion => {
         expect(() => decodeUserSessionJwt(jwt.sign({ id: 2, authVersion }, secret))).toThrow(jwt.JsonWebTokenError);

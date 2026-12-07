@@ -49,6 +49,10 @@ export async function restoreSession(apiUrl: string, storage: Storage, getMe: (t
   try { return { kind: 'authenticated', token, user: parseSessionUser(profile) }; }
   catch { return { kind: 'invalid-response' }; }
 }
+// The saved sign-in can never be used again on this device (it ended, or its record is unreadable): the App then stops
+// this device's notices for it the way signing out does (Hank 2026-12-07). Reaching no server is not an ending; the
+// sign-in may still be valid and keeps its notices.
+export const sessionEndedOnDevice = (issue: SessionIssue) => issue === 'expired' || issue === 'expired-storage-unavailable' || issue === 'invalid-session';
 export function sessionIssueMessage(issue: SessionIssue) {
   const messages: Record<SessionIssue, string> = {
     'storage-unavailable': '無法存取裝置的安全儲存空間，請重試；登入資料不會改存成明文。',

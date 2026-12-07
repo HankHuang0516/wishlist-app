@@ -8,6 +8,7 @@ import prisma from './prisma';
 import { GIFT_ZONE, giftTypes } from './discoveryCatalog';
 import { giftTypeLabel, productPagePath } from './giftNotice';
 import { queuePush } from './pushOutbox';
+import { liveDeviceWhere } from './pushDeviceRegistry';
 import { sendEmail } from './emailService';
 import { getClientUrl } from '../config/constants';
 import { ChatInputError, chatObject } from './chatRules';
@@ -44,7 +45,7 @@ export async function giftWatchView(tx: Prisma.TransactionClient, userId: number
   const now = new Date(), [watch, user, devices] = await Promise.all([
     tx.giftWatch.findUnique({ where: { userId }, select: { types: true, email: true, updatedAt: true, autoAsk: true, askPerDay: true } }),
     tx.user.findUnique({ where: { id: userId }, select: { email: true, isEmailVerified: true } }),
-    tx.pushDevice.count({ where: { userId, expoPushToken: { not: null } } })]);
+    tx.pushDevice.count({ where: { userId, ...liveDeviceWhere(now) } })]);
   const view = { types: watch?.types.filter(t => giftTypes.includes(t)) ?? [], email: watch?.email ?? false, emailAvailable: !!user?.email && !!user.isEmailVerified,
     pushDevices: devices, updatedAt: watch?.updatedAt.toISOString() ?? null, autoAsk: watch?.autoAsk ?? false };
   if (v2) return view;

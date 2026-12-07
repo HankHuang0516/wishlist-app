@@ -3,20 +3,21 @@ import {Prisma} from '@prisma/client';
 import {randomUUID} from 'crypto';
 import prisma from '../lib/prisma';
 import {AuthRequest} from '../middleware/auth';
-import {decodeUserSessionJwt} from '../lib/jwtConfig';
+import {decodeUserSessionJwt,userSessionExpiresAt} from '../lib/jwtConfig';
 import {chatIdentity,chatObject,chatSequence,ChatInputError} from '../lib/chatRules';
 import {defaultNotificationPreferences,notificationDeviceInput,notificationPreferenceInput} from '../lib/notificationRules';
-import {lockPushDeviceRegistry,revokePushBinding,pruneExpiredPushSessions,MAX_PUSH_INSTALLATION_HISTORY} from '../lib/pushDeviceRegistry';
+import {lockPushDeviceRegistry,revokePushBinding,pruneExpiredPushSessions,MAX_PUSH_INSTALLATION_HISTORY,PUSH_SESSION_FALLBACK_MS} from '../lib/pushDeviceRegistry';
 import {giftWatchInput,giftWatchView,saveGiftWatch} from '../lib/giftWatch';
 class NotificationAccessError extends Error{constructor(public status=401){super();}}
 async function gate(tx:Prisma.TransactionClient,req:AuthRequest,userId:number){
  await tx.$executeRaw`SELECT pg_advisory_xact_lock(${4294967296+userId}::bigint)`;
  await tx.$queryRaw`SELECT "id" FROM "User" WHERE "id"=${userId} FOR NO KEY UPDATE`;
  const user=await tx.user.findUnique({where:{id:userId},select:{authVersion:true,apiKey:true}});if(!user)throw new NotificationAccessError();
- const key=req.headers['x-api-key'];
+ const key=req.headers['x-api-key'];let ends:Date|null=null;
  if(key){if(typeof key!=='string'||user.apiKey!==key)throw new NotificationAccessError();}
- else{try{const claims=decodeUserSessionJwt(req.headers.authorization?.split(' ')[1]??'');if(claims.id!==userId||claims.authVersion!==user.authVersion)throw Error();}catch{throw new NotificationAccessError();}}
- return user;
+ else{try{const bearer=req.headers.authorization?.split(' ')[1]??'',claims=decodeUserSessionJwt(bearer);if(claims.id!==userId||claims.authVersion!==user.authVersion)throw Error();ends=userSessionExpiresAt(bearer);}catch{throw new NotificationAccessError();}}
+ // sessionExpiresAt: when the sign-in making this request ends (pushDeviceRegistry.ts).
+ return {...user,sessionExpiresAt:ends??new Date(Date.now()+PUSH_SESSION_FALLBACK_MS)};
 }
 const preferenceSelect={chat:true,meetup:true,sourceReply:true,preview:true,version:true};
 const current=async(tx:Prisma.TransactionClient,userId:number)=>await tx.notificationPreference.findUnique({where:{userId},select:preferenceSelect})??defaultNotificationPreferences;
@@ -60,7 +61,7 @@ export const registerPushDevice=endpoint(async(req,userId)=>{
  if((!existing||existing.userId!==userId||existing.expoPushToken===null)&&await tx.pushDevice.count({where:{userId,expoPushToken:{not:null}}})>=10)throw new ChatInputError('裝置數量已達上限');
  const replaced=await tx.pushDevice.findMany({where:{expoPushToken:input.expoPushToken,id:{not:input.deviceId}},select:{id:true,bindingId:true}});
  for(const prior of replaced)await revokePushBinding(tx,prior.id,prior.bindingId);
- await tx.pushDevice.upsert({where:{id:input.deviceId},create:{id:input.deviceId,userId,registrationVersion:input.registrationVersion,authVersion:user.authVersion,expoPushToken:input.expoPushToken,platform:input.platform,bindingId:randomUUID()},update:{userId,registrationVersion:input.registrationVersion,authVersion:user.authVersion,expoPushToken:input.expoPushToken,platform:input.platform,...(!same?{bindingId:randomUUID(),registeredAt:new Date()}:{} )}});
+ await tx.pushDevice.upsert({where:{id:input.deviceId},create:{id:input.deviceId,userId,registrationVersion:input.registrationVersion,authVersion:user.authVersion,expoPushToken:input.expoPushToken,platform:input.platform,sessionExpiresAt:user.sessionExpiresAt,bindingId:randomUUID()},update:{userId,registrationVersion:input.registrationVersion,authVersion:user.authVersion,expoPushToken:input.expoPushToken,platform:input.platform,sessionExpiresAt:user.sessionExpiresAt,...(!same?{bindingId:randomUUID(),registeredAt:new Date()}:{} )}});
  return {registered:true,deviceId:input.deviceId,registrationVersion:input.registrationVersion};
  });
 });

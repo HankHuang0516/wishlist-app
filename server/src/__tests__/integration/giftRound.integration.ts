@@ -45,7 +45,7 @@ run('gift rounds: auto-ask, one comment for everyone, the draw (isolated DB)', (
     process.env.SOURCE_LEADS_PUBLIC_ENABLED = '1'; delete process.env.PUBLIC_CATALOG_DISABLED;
     for (const who of ['amy', 'ben', 'cat', 'dan', 'eve', 'plain']) { const key = randomUUID(); users[who] = { key, id: (await prisma.user.create({ data: { phoneNumber: 'synthetic-gift-' + who + '-' + randomUUID(), password: 'unused', apiKey: key, name: '合成' } })).id }; }
     for (const who of ['amy', 'ben']) await prisma.giftWatch.create({ data: { userId: users[who].id, types: ['home'], autoAsk: true, askPerDay: 1 } });
-    await prisma.pushDevice.create({ data: { id: randomUUID(), userId: users.cat.id, authVersion: 0, expoPushToken: 'ExpoPushToken[gift_round_' + randomUUID().slice(0, 8) + ']', bindingId: randomUUID(), platform: 'android', registeredAt: new Date(Date.now() - 60_000) } });
+    await prisma.pushDevice.create({ data: { id: randomUUID(), userId: users.cat.id, authVersion: 0, expoPushToken: 'ExpoPushToken[gift_round_' + randomUUID().slice(0, 8) + ']', bindingId: randomUUID(), platform: 'android', registeredAt: new Date(Date.now() - 60_000), sessionExpiresAt: new Date(Date.now() + 7 * 86_400_000) } });
     const app = express(); app.use(express.json()); app.use('/leads', createSourceLeadRoutes()); app.use('/admin', (_q, r, n) => { r.locals.verifiedAdminRequest = true; n(); }, createSourceLeadAdmin(() => admin)); server = createServer(app);
     await new Promise<void>((resolve, reject) => { server.once('error', reject); server.listen(0, '127.0.0.1', resolve); });
   }, 60_000);

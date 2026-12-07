@@ -133,7 +133,7 @@ it('prevents normal editing from stripping the explicit non-sale label', async (
 });
 
 it('retains private photo authorization without generating provider notifications for synthetic activity', async () => {
-    await prisma.pushDevice.create({ data: { id: randomUUID(), userId: seller, authVersion: 0, expoPushToken: 'ExponentPushToken[synthetic-review-only]', bindingId: randomUUID(), platform: 'android' } });
+    await prisma.pushDevice.create({ data: { id: randomUUID(), userId: seller, authVersion: 0, expoPushToken: 'ExponentPushToken[synthetic-review-only]', bindingId: randomUUID(), platform: 'android', sessionExpiresAt: new Date(Date.now() + 7 * 86_400_000) } });
     const bytes = await sharp({ create: { width: 32, height: 32, channels: 3, background: '#247a88' } }).jpeg().toBuffer();
     const photo = await call('post', '/chat/conversations/' + roomId + '/photo-messages').field('clientMessageId', randomUUID()).field('text', '合成照片').attach('photo', bytes, 'qa.jpg');
     expect(photo.status).toBe(201);

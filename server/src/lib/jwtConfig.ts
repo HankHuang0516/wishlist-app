@@ -21,6 +21,11 @@ export function decodeUserSessionJwt(token: string): { id: number; authVersion: 
     if (typeof authVersion !== 'number' || !Number.isInteger(authVersion) || authVersion < 0 || authVersion > 2147483647) throw new jwt.JsonWebTokenError('Invalid session version');
     return { id: decoded.id, authVersion };
 }
+// When a verified sign-in ends (its exp claim); null for a token signed without one.
+export function userSessionExpiresAt(token: string): Date | null {
+    const decoded = jwt.verify(token, getJwtSecret(), { algorithms: ['HS256'] });
+    return typeof decoded !== 'string' && typeof decoded.exp === 'number' && Number.isFinite(decoded.exp) ? new Date(decoded.exp * 1000) : null;
+}
 export function verifyUserJwt(token: string): { id: number } {
     // Keep the pure verifier's old public shape; only the middleware's DB check
     // may decide whether this version is current. Never propagate role claims.

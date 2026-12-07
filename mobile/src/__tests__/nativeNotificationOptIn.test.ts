@@ -144,3 +144,16 @@ describe('optional push identity and disconnect lifecycle',()=>{
   await runtime.enable();expect(api).toHaveBeenCalledOnce();expect(state.token).toHaveBeenCalledTimes(2);
  });
 });
+
+// Hank 2026-12-07: a phone whose sign-in had ended showed 「登入已失效」 yet kept showing that account's notices.
+// App.tsx releases the phone at launch, before any account is known, through the same disconnect as signing out.
+describe('a sign-in that ended while the App was closed',()=>{
+ it('releases this phone without any request and keeps the opt-in for the next sign-in',async()=>{
+  state.storage.set(scope+'.enabled.42','1');state.storage.set(scope+'.installation',JSON.stringify({id,version:3}));
+  const api=vi.fn(),runtime=useNativeNotifications(api as unknown as ReturnType<typeof createApi>,'https://owned.example.invalid/api',undefined,null,vi.fn());
+  await runtime.disconnect();
+  expect(api).not.toHaveBeenCalled();expect(state.randomUUID).not.toHaveBeenCalled();
+  expect(state.unregister).toHaveBeenCalledOnce();expect(state.dismiss).toHaveBeenCalledOnce();expect(state.badge).toHaveBeenCalledWith(0);
+  expect(state.storage.get(scope+'.enabled.42')).toBe('1');expect(state.set).not.toHaveBeenCalled();
+ });
+});

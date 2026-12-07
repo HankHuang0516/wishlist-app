@@ -38,7 +38,7 @@ beforeAll(async () => {
   const users = await Promise.all(['watcher', 'mailer', 'other', 'owner'].map(role => prisma.user.create({ data: { phoneNumber: 'gift-' + run + role, password: 'not-login', name: '合成' + role,
     ...(role === 'mailer' ? { email: 'gift-' + run + '@example.invalid', isEmailVerified: true } : {}) } })));
   [watcher, mailer, other, owner] = users.map(u => u.id);
-  await prisma.pushDevice.create({ data: { id: randomUUID(), userId: watcher, authVersion: 0, expoPushToken: 'ExpoPushToken[gift_' + run + ']', bindingId: randomUUID(), platform: 'android', registeredAt: new Date(Date.now() - 60_000) } });
+  await prisma.pushDevice.create({ data: { id: randomUUID(), userId: watcher, authVersion: 0, expoPushToken: 'ExpoPushToken[gift_' + run + ']', bindingId: randomUUID(), platform: 'android', registeredAt: new Date(Date.now() - 60_000), sessionExpiresAt: new Date(Date.now() + 7 * 86_400_000) } });
   await buildCatalog();
 }, 120_000);
 afterAll(async () => {
@@ -137,4 +137,12 @@ it('gives the gifts back to the next email when sending fails', async () => {
   await processGiftArrivals(new Date(later + 60_000), sent);
   expect(sent).toHaveBeenCalledTimes(1);
   expect((sent.mock.calls[0] as unknown as [string, string, string])[2]).toContain('/listings/' + lamp.slice(8));
+});
+
+// Hank 2026-12-07: a phone whose sign-in ended no longer receives notices, so it is not offered as a channel either.
+it('does not count a phone whose sign-in ended among the devices that can receive gift notices', async () => {
+  await prisma.pushDevice.updateMany({ where: { userId: watcher }, data: { sessionExpiresAt: new Date(Date.now() - 1000) } });
+  expect((await call('get', watcher, '?v=2')).body.pushDevices).toBe(0);
+  await prisma.pushDevice.updateMany({ where: { userId: watcher }, data: { sessionExpiresAt: new Date(Date.now() + 7 * 86_400_000) } });
+  expect((await call('get', watcher, '?v=2')).body.pushDevices).toBe(1);
 });

@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { ApiError } from '../api';
-import { encodeSession, parseSessionUser, restoreSession, SESSION_KEY, sessionIssueMessage } from '../session';
+import { readFileSync } from 'node:fs';
+import { encodeSession, parseSessionUser, restoreSession, SESSION_KEY, sessionEndedOnDevice, sessionIssueMessage } from '../session';
 const token = 'synthetic.header.signature';
 const origin = 'https://example.com';
 const profile = { id: 1, name: '合成使用者', phoneNumber: 'synthetic-only', password: 'never-keep', apiKey: 'never-keep' };
@@ -46,3 +47,14 @@ describe('encrypted session restoration and origin binding', () => {
 });
 
 it('admits an email-only account without mistaking the legacy account identifier for a real phone',()=>{expect(parseSessionUser({id:7,name:'Email QA',phoneNumber:'account:7',contactPhoneNumber:null,phoneNumberIsLegacyIdentifier:true})).toEqual({id:7,name:'Email QA',phoneNumber:null});});
+
+// Hank 2026-12-07: a signed-out phone kept showing an ended sign-in's notices. Only a sign-in that can never be used again
+// releases the phone; one the App merely could not check keeps its notices.
+describe('which launch results release this phone from the saved account notices', () => {
+  it.each(['expired', 'expired-storage-unavailable', 'invalid-session'] as const)('%s ends the sign-in on this device', issue => expect(sessionEndedOnDevice(issue)).toBe(true));
+  it.each(['service-unavailable', 'storage-unavailable', 'different-service', 'invalid-response'] as const)('%s keeps it', issue => expect(sessionEndedOnDevice(issue)).toBe(false));
+  it('App.tsx releases the phone at launch for an ended sign-in', () => {
+    const app = readFileSync(new URL('../../App.tsx', import.meta.url), 'utf8');
+    expect(app).toMatch(/if \(sessionEndedOnDevice\(result\.kind\)\) void notificationRuntime\.disconnect\(\)/);
+  });
+});

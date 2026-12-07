@@ -15,7 +15,7 @@ import * as Application from 'expo-application';
 import * as SecureStore from 'expo-secure-store';
 import { Ionicons } from '@expo/vector-icons';
 import { ApiError, createApi, registerVisualQaRuntimeApplicationId } from './src/api';
-import { parseSessionUser, restoreSession, SESSION_KEY, sessionIssueMessage } from './src/session';
+import { parseSessionUser, restoreSession, SESSION_KEY, sessionEndedOnDevice, sessionIssueMessage } from './src/session';
 import type { SessionUser, SessionIssue } from './src/session';
 import { ListingComposer } from './src/ListingComposer';
 import { ListingBatchComposer } from './src/ListingBatchComposer';
@@ -154,7 +154,12 @@ function NativeApp({ apiUrl }: { apiUrl: string }) {
       const result = checked.session;
       if (active) {
         if (result.kind === 'authenticated') { authEpoch.current++; setToken(result.token); setUser(result.user); }
-        else if (result.kind !== 'anonymous') { setSessionIssue(result.kind); setError(sessionIssueMessage(result.kind)); }
+        else if (result.kind !== 'anonymous') {
+          setSessionIssue(result.kind); setError(sessionIssueMessage(result.kind));
+          // A sign-in that ended while the App was closed still had this phone registered for its notices: release it
+          // here as signing out does, so a signed-out phone stops showing that account's chats (no account yet, so no request).
+          if (sessionEndedOnDevice(result.kind)) void notificationRuntime.disconnect().catch(() => undefined);
+        }
         setBooting(false);
       }
     })();

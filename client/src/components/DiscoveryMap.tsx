@@ -64,7 +64,8 @@ export default function DiscoveryMap({page,loadStack,onOpen,onSearchBounds,onSel
  // Reads the opened stack's next batch (the first when it has none). A newer opening or a new result drops an older answer.
  const readPile=(stack:Stack)=>{
   const current=pileRef.current?.stack===stack.key?pileRef.current:null;
-  if(current&&(current.busy||!current.nextCursor))return;
+  // Nothing to read while a read is out or after the last batch; a stack whose first batch failed reads it again.
+  if(current&&(current.busy||!current.nextCursor&&current.batches.length))return;
   if(stack.places.length>MAP_STACK_POINTS){setPile({stack:stack.key,batches:[],total:stack.count,nextCursor:null,busy:false,error:say('這一堆的位置太多，請放大地圖後再展開。','This stack covers too many places. Zoom in, then expand it.')});return;}
   pileRead.current?.abort();const c=new AbortController();pileRead.current=c;
   setPile({stack:stack.key,batches:current?.batches??[],total:current?.total??stack.count,nextCursor:current?.nextCursor??null,busy:true,error:''});

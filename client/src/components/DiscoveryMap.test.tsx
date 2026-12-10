@@ -121,3 +121,11 @@ it('drops a stack answer that arrives after the result changed',async()=>{
  const signal=load.mock.calls[0][2] as AbortSignal;expect(signal.aborted).toBe(true);
  await act(async()=>answer(stackPage(items)));expect(view.container.querySelectorAll('.discovery-map-thumbnail')).toHaveLength(0);
 });
+it('reads a stack again after its first batch failed',async()=>{
+ let fail=true;load=vi.fn(async(places:[number,number][])=>{if(fail){fail=false;throw Error('offline');}return stackPage(at(places));});
+ const view=render(<DiscoveryMap loadStack={load as any} page={page} onOpen={vi.fn()} onSearchBounds={vi.fn()}/>);enter();await expand();
+ expect(screen.getByRole('alert')).toHaveTextContent('這一堆的商品沒有讀到');expect(view.container.querySelectorAll('.discovery-map-thumbnail')).toHaveLength(0);
+ fireEvent.click(screen.getByRole('button',{name:'重試'}));await flush();
+ expect(load).toHaveBeenCalledTimes(2);expect(load).toHaveBeenLastCalledWith(expect.any(Array),'',expect.any(AbortSignal));
+ expect(view.container.querySelectorAll('.discovery-map-thumbnail')).toHaveLength(36);expect(screen.queryByRole('alert')).toBeNull();
+});

@@ -2,6 +2,7 @@ import {act,fireEvent,render,screen} from '@testing-library/react';
 import {afterEach,beforeEach,expect,it,vi} from 'vitest';
 import DiscoveryMap from './DiscoveryMap';
 import type {DiscoveryPage,DiscoveryProduct} from '../lib/discovery';
+import {ApiFailure} from '../lib/marketplaceApi';
 const mocks=vi.hoisted(()=>({maps:[] as any[],fail:false}));
 vi.mock('maplibre-gl/dist/maplibre-gl-worker.mjs?worker&url',()=>({default:'/synthetic-map-worker.js'}));
 vi.mock('maplibre-gl',()=>({setWorkerUrl:vi.fn(),NavigationControl:class{},Map:class{
@@ -21,7 +22,7 @@ afterEach(()=>{vi.useRealTimers();Element.prototype.animate=oldAnimate;vi.unstub
 const items=Array.from({length:36},(_,i)=>({kind:'source',id:String(i),key:'source:'+i,title:'合成地圖商品 '+i,mainId:'main'+i%4,subId:'a',price:500,currency:'TWD',priceText:'500',priceUnitVerified:true,thumbnailUrl:'https://example.invalid/'+i,photos:[],county:'臺南市',district:'永康區',sourceLabel:'公開測試來源',mapLocation:{coordinates:[120.236+i/1000,23],precision:'PUBLIC_MEETING_POINT'}} as DiscoveryProduct));
 const categories=Array.from({length:4},(_,i)=>({id:'main'+i,label:'分類 '+i,en:'Category '+i,children:[{id:'a',label:'商品',en:'Items'}]}));
 // The map read carries one product and every place of the result; a stack's products come from loadStack.
-const page={items:items.slice(0,1),categories,total:36,mapTotals:{located:36,unmapped:0},mapPoints:items.map(p=>({coordinates:p.mapLocation!.coordinates,count:1,previews:[p.thumbnailUrl!]})),nextCursor:null} as unknown as DiscoveryPage;
+const page={items:items.slice(0,1),categories,total:36,mapTotals:{located:36,unmapped:0},mapPoints:items.map(p=>({coordinates:p.mapLocation!.coordinates,count:1,previews:[p.thumbnailUrl!]})),nextCursor:null,snapshot:'s1'} as unknown as DiscoveryPage;
 const at=(places:[number,number][])=>items.filter(p=>places.some(c=>c[0]===p.mapLocation!.coordinates[0]&&c[1]===p.mapLocation!.coordinates[1]));
 const stackPage=(found:DiscoveryProduct[],nextCursor:string|null=null,total=found.length)=>({...page,items:found,total,mapTotals:{located:total,unmapped:0},nextCursor}) as DiscoveryPage;
 let load:ReturnType<typeof vi.fn>;
@@ -93,7 +94,7 @@ it('does not collapse after a cancelled touch gesture or a secondary-button clic
 it('counts every placed product of the result and points to the list for the ones without an area',async()=>{
  const list=vi.fn(),whole={...page,total:40,mapTotals:{located:36,unmapped:4},mapPoints:[{coordinates:[120.236,23],count:30,previews:['https://example.invalid/a']},{coordinates:[120.237,23],count:6,previews:[]}]} as unknown as DiscoveryPage;
  render(<DiscoveryMap loadStack={load as any} page={whole} onOpen={vi.fn()} onSearchBounds={vi.fn()} onList={list}/>);enter();
- expect(screen.getByText('地圖上 36 件商品')).toBeVisible();expect(screen.getByText(/另有 4 件沒有寫地區/)).toBeVisible();
+ expect(screen.getByText('地圖上 36 件商品')).toBeVisible();expect(screen.getByText(/另有 4 件沒有公開位置/)).toBeVisible();
  fireEvent.click(screen.getByRole('button',{name:'展開附近 36 件商品'}));await flush();
  expect(load).toHaveBeenCalledExactlyOnceWith([[120.236,23],[120.237,23]],'',expect.any(AbortSignal));
  fireEvent.click(screen.getByRole('button',{name:'在商品列表查看'}));expect(list).toHaveBeenCalledOnce();
@@ -128,4 +129,36 @@ it('reads a stack again after its first batch failed',async()=>{
  fireEvent.click(screen.getByRole('button',{name:'重試'}));await flush();
  expect(load).toHaveBeenCalledTimes(2);expect(load).toHaveBeenLastCalledWith(expect.any(Array),'',expect.any(AbortSignal));
  expect(view.container.querySelectorAll('.discovery-map-thumbnail')).toHaveLength(36);expect(screen.queryByRole('alert')).toBeNull();
+});
+it('reads a stack again from the start when it changed while it was read, and never reads on from the old cursor',async()=>{
+ const first=items.slice(0,20),rest=items.slice(20);let reply:'snapshot'|'409'|'ok'='snapshot';
+ load=vi.fn(async(_p:[number,number][],cursor:string)=>{if(!cursor)return stackPage(first,'next',36);if(reply==='409')throw new ApiFailure('changed',409,'DISCOVERY_RESULTS_CHANGED');return reply==='snapshot'?{...stackPage(rest,null,36),snapshot:'s2'}:stackPage(rest,null,36);});
+ const view=render(<DiscoveryMap loadStack={load as any} page={page} onOpen={vi.fn()} onSearchBounds={vi.fn()}/>);enter();await expand();
+ for(const kind of ['snapshot','409'] as const){
+  reply=kind;fireEvent.click(screen.getByRole('button',{name:'載入此堆更多（20 / 36）'}));await flush();
+  expect(screen.getByRole('alert')).toHaveTextContent('這一堆的商品剛有更新，請重新載入這一堆。');expect(view.container.querySelectorAll('.discovery-map-thumbnail')).toHaveLength(20);
+  const calls=load.mock.calls.length;fireEvent.scroll(view.container.querySelector('.discovery-map-canvas-scroll')!);await flush();expect(load).toHaveBeenCalledTimes(calls);
+  fireEvent.click(screen.getByRole('button',{name:'重新載入這一堆'}));await flush();
+  expect(load).toHaveBeenLastCalledWith(expect.any(Array),'',expect.any(AbortSignal));expect(view.container.querySelectorAll('.discovery-map-thumbnail')).toHaveLength(20);expect(screen.queryByRole('alert')).toBeNull();
+ }
+ reply='ok';fireEvent.click(screen.getByRole('button',{name:'載入此堆更多（20 / 36）'}));await flush();expect(view.container.querySelectorAll('.discovery-map-thumbnail')).toHaveLength(36);
+});
+it('stops a stack read when the stack starts closing',async()=>{
+ const first=items.slice(0,20);let signal:AbortSignal|undefined;
+ load=vi.fn((_p:[number,number][],cursor:string,s:AbortSignal)=>cursor?(signal=s,new Promise<DiscoveryPage>(()=>{})):Promise.resolve(stackPage(first,'next',36)));
+ const view=render(<DiscoveryMap loadStack={load as any} page={page} onOpen={vi.fn()} onSearchBounds={vi.fn()}/>);enter();await expand();
+ fireEvent.click(screen.getByRole('button',{name:'載入此堆更多（20 / 36）'}));await flush();expect(signal?.aborted).toBe(false);
+ fireEvent.click(screen.getByRole('button',{name:'收合商品'}));await flush();expect(signal?.aborted).toBe(true);expect(view.container.querySelectorAll('.discovery-map-thumbnail').length).toBeLessThanOrEqual(20);
+});
+it('reads the places again when a shown place leaves the map, but only once no stack is open',async()=>{
+ const stale=vi.fn(),view=render(<DiscoveryMap loadStack={load as any} page={page} onStale={stale} onOpen={vi.fn()} onSearchBounds={vi.fn()}/>);enter();await expand();
+ view.rerender(<DiscoveryMap loadStack={load as any} page={{...page,mapPointsUntil:new Date(Date.now()-5000).toISOString()}} onStale={stale} onOpen={vi.fn()} onSearchBounds={vi.fn()}/>);
+ await act(()=>new Promise(r=>setTimeout(r,30)));expect(stale).not.toHaveBeenCalled();expect(view.container.querySelectorAll('.discovery-map-thumbnail')).toHaveLength(36);
+ act(()=>{mocks.maps[0].handlers.movestart();});await flush();expect(stale).toHaveBeenCalledOnce();
+});
+it('tells an empty result apart from a result without public locations',()=>{
+ const none={...page,items:[],total:0,counts:{listing:0,source:0,external:0},mapTotals:{located:0,unmapped:0},mapPoints:[]} as unknown as DiscoveryPage;
+ const view=render(<DiscoveryMap loadStack={load as any} page={none} onOpen={vi.fn()} onSearchBounds={vi.fn()}/>);enter();expect(screen.getByText('沒有符合條件的商品。')).toBeVisible();
+ view.rerender(<DiscoveryMap loadStack={load as any} page={{...none,total:3,mapTotals:{located:0,unmapped:3}}} onOpen={vi.fn()} onSearchBounds={vi.fn()}/>);
+ expect(screen.getByText(/符合條件的商品都沒有公開位置/)).toBeVisible();expect(screen.getByText(/另有 3 件沒有公開位置/)).toBeVisible();
 });

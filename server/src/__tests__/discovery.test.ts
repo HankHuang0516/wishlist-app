@@ -95,6 +95,10 @@ test('map presentation counts every placed product by place, and one stack reads
  // Newest first within each place; a product without a thumbnail is counted but gives no preview.
  expect(page.mapPoints).toEqual([{coordinates:a,count:5,previews:[thumb(5),thumb(3),thumb(2)]},{coordinates:b,count:2,previews:[thumb(7),thumb(6)]}]);
  expect(page.mapPoints!.reduce((n,p)=>n+p.count,0)).toBe(page.mapTotals!.located);
+ // No place has an end time: nothing to read again. Otherwise the earliest end time of a placed product of the whole result.
+ expect(page.mapPointsUntil).toBeNull();
+ const ending=(i:number,c:[number,number],until:string)=>product(i,{mapLocation:{coordinates:[c[0],c[1]],precision:'COUNTY_ILLUSTRATION',visibleUntil:until}});
+ expect(discoveryPage([...all,ending(9,a,'2099-02-01T00:00:00.000Z'),ending(10,b,'2099-01-15T00:00:00.000Z')],discoveryQuery({presentation:'map',limit:'1'})).mapPointsUntil).toBe('2099-01-15T00:00:00.000Z');
  const stack=discoveryQuery({presentation:'map',limit:'2',at:a.join(',')});
  const keys:string[]=[];let one=discoveryPage(all,stack);expect(one.total).toBe(5);expect(one.mapTotals).toEqual({located:5,unmapped:0});
  for(;;){keys.push(...one.items.map(p=>p.id));if(!one.nextCursor)break;one=discoveryPage(all,{...stack,cursor:one.nextCursor});}

@@ -287,5 +287,5 @@ export function discoveryPage(all: DiscoveryProduct[], query: DiscoveryQuery) {
   return {items,categories,nextCursor:more?Buffer.from(JSON.stringify({snapshot:signature,query:queryHash,after:items[items.length-1].key})).toString('base64url'):null,
     snapshot:signature,total:rows.length,counts:{listing:rows.filter(p=>p.kind==='listing').length,source:rows.filter(p=>p.kind==='source').length,external:rows.filter(p=>p.kind==='external').length},
     counties:[...new Set(all.map(p=>p.county).filter((v):v is string=>!!v))].sort(),complete:true,generatedAt:new Date().toISOString(),unknownPriceExcluded:query.min!==undefined||query.max!==undefined,
-    ...(query.presentation==='map'?{mapTotals:{located:rows.filter(p=>!!p.mapLocation).length,unmapped:rows.filter(p=>!p.mapLocation).length},mapPoints:discoveryMapPoints(rows),geographicScope:query.bbox??null}:{})};
+    ...(query.presentation==='map'?{mapTotals:{located:rows.filter(p=>!!p.mapLocation).length,unmapped:rows.filter(p=>!p.mapLocation).length},mapPoints:discoveryMapPoints(rows),mapPointsUntil:rows.reduce<string|null>((first,p)=>p.mapLocation?.visibleUntil&&(first===null||p.mapLocation.visibleUntil<first)?p.mapLocation.visibleUntil:first,null),geographicScope:query.bbox??null}:{})};
 }

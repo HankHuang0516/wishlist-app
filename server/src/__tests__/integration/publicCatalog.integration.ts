@@ -103,6 +103,18 @@ it.each(queries)('returns what the full scan returns for %j', async raw => {
   const now = new Date();
   expect(comparable(await readModel(raw, now))).toEqual(comparable(await fullScan(raw, now)));
 });
+it('counts every placed product by place and reads one stack exactly, as the full scan does', async () => {
+  const now = new Date(), whole = await readModel({ presentation: 'map', limit: '1' }, now);
+  expect(whole.mapPoints!.length).toBeGreaterThan(1);
+  expect(whole.mapPoints!.reduce((n: number, p: { count: number }) => n + p.count, 0)).toBe(whole.mapTotals!.located);
+  const [first, second] = whole.mapPoints!, both = first.coordinates.join(',') + ';' + second.coordinates.join(',');
+  for (const raw of [{ presentation: 'map', at: first.coordinates.join(','), limit: '7' }, { presentation: 'map', at: both, sort: 'price-asc' }, { presentation: 'map', at: both, source: 'listing', limit: '3' },
+    { presentation: 'map', bbox: '121,24.5,122,25.5', limit: '1', sort: 'price-desc' }] as Array<Record<string, string>>)
+    expect(comparable(await readModel(raw, now))).toEqual(comparable(await fullScan(raw, now)));
+  const keys = await everyKey(raw => readModel(raw, now), { presentation: 'map', at: both, limit: '7' });
+  expect(keys).toHaveLength(first.count + second.count);
+  expect(new Set(keys).size).toBe(keys.length);
+}, 60_000);
 it.each([{ limit: '50' }, { limit: '13', sort: 'price-asc' }, { limit: '20', presentation: 'map' }, { limit: '9', q: run, sort: 'price-desc' }] as Array<Record<string, string>>)('pages through every result exactly once, in the full scan order, for %j', async raw => {
   const now = new Date(), expected = await everyKey(query => fullScan(query, now), raw), actual = await everyKey(query => readModel(query, now), raw);
   expect(actual).toEqual(expected);

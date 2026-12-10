@@ -27,7 +27,9 @@ export type DiscoveryProduct = {
   retail?: import('./retailPrices').RetailReference;
   cp?: {retail?:import('./retailPrices').RetailReference;conversion?:{originalPrice:number;priceRatio:number;savingsPercent:number;pricePoints:number};score:number|null;confidence:string;reasons:{zh:string;en:string}[];limitations:{zh:string;en:string}[];basis:{key:string;hash:string}[];model:string;evaluatedAt:string;dimensions:{price:number;specification:number;condition:number;evidence:number}|null};
 };
-export type DiscoveryQuery = { q: string; main: string; sub: string; source: string; condition: string; county: string; min?: number; max?: number; sort: string; cursor: string; limit: number;presentation?:'map';bbox?:[number,number,number,number] };
+export type DiscoveryQuery = { q: string; main: string; sub: string; source: string; condition: string; county: string; min?: number; max?: number; sort: string; cursor: string; limit: number;presentation?:'map';bbox?:[number,number,number,number];at?:[number,number][] };
+// The map's places, each with how many products of the result it holds: every product with a place, not one page of them.
+export type DiscoveryMapPoint = { coordinates: [number, number]; count: number; previews: string[] };
 export class DiscoveryError extends Error { constructor(public status: number, public code: string) { super(code); } }
 // Orders a product list can be read in. The retail ones compare the asking price with the product's reference price.
 export const RETAIL_SORTS = ['retail-ratio-asc', 'retail-ratio-desc', 'retail-savings-desc'] as const;
@@ -42,15 +44,17 @@ export function retailStanding(p: Pick<DiscoveryProduct, 'price' | 'currency' | 
   return { ratio: p.price / reference.price * 10, savings: reference.price - p.price };
 }
 export const discoveryHash = (v: unknown) => createHash('sha256').update(JSON.stringify(v)).digest('hex');
+// The most places one map stack may ask for at once (each is about 25 characters of the address).
+export const MAP_STACK_POINTS = 200;
 export function discoveryQuery(v: Record<string, unknown>): DiscoveryQuery {
-  if (!v||typeof v!=='object'||Array.isArray(v)||Object.keys(v).some(k => !['q','main','sub','source','condition','county','min','max','sort','cursor','limit','presentation','bbox'].includes(k)) || Object.values(v).some(x => typeof x !== 'string')) throw new DiscoveryError(400,'INVALID_DISCOVERY_QUERY');
+  if (!v||typeof v!=='object'||Array.isArray(v)||Object.keys(v).some(k => !['q','main','sub','source','condition','county','min','max','sort','cursor','limit','presentation','bbox','at'].includes(k)) || Object.values(v).some(x => typeof x !== 'string')) throw new DiscoveryError(400,'INVALID_DISCOVERY_QUERY');
   const q = String(v.q ?? '').trim(), main = String(v.main ?? ''), sub = String(v.sub ?? ''), source = String(v.source ?? 'all'), condition = String(v.condition ?? ''), county = String(v.county ?? ''), sort = String(v.sort ?? 'newest'), cursor = String(v.cursor ?? '');
   const group = discoveryCatalog.find(c => c.id === main);
   if (q.length > 80 || /[\u0000-\u001f\u007f]/.test(q) || main && !group || sub && !group?.children.some(s => s.id === sub) || !['all','listing','source','external'].includes(source) || !['','NEW','USED','UNKNOWN'].includes(condition) || county && !/^[\p{Script=Han}]{2,8}[市縣區鄉鎮里]$/u.test(county) || !(DISCOVERY_SORTS as readonly string[]).includes(sort) || cursor.length > 600) throw new DiscoveryError(400,'INVALID_DISCOVERY_QUERY');
   const number = (key: string) => { if (v[key] === undefined || v[key] === '') return undefined; if (!/^\d{1,8}(?:\.\d{1,2})?$/.test(v[key] as string)) throw new DiscoveryError(400,'INVALID_DISCOVERY_QUERY'); return Number(v[key]); };
   const min = number('min'), max = number('max'), limit = v.limit === undefined ? 24 : Number(v.limit);
   if (min !== undefined && max !== undefined && min > max || !Number.isInteger(limit) || limit < 1 || limit > 60) throw new DiscoveryError(400,'INVALID_DISCOVERY_QUERY');
-  if(v.presentation!==undefined&&v.presentation!=='map'||v.bbox!==undefined&&v.presentation!=='map')throw new DiscoveryError(400,'INVALID_DISCOVERY_QUERY');
+  if(v.presentation!==undefined&&v.presentation!=='map'||(v.bbox!==undefined||v.at!==undefined)&&v.presentation!=='map')throw new DiscoveryError(400,'INVALID_DISCOVERY_QUERY');
   let bbox:DiscoveryQuery['bbox'];
   if(v.bbox!==undefined){
     const parts=String(v.bbox).split(',');
@@ -59,7 +63,17 @@ export function discoveryQuery(v: Record<string, unknown>): DiscoveryQuery {
        values[0]<-180||values[2]>180||values[1]<-85||values[3]>85||values[0]>=values[2]||values[1]>=values[3])throw new DiscoveryError(400,'INVALID_DISCOVERY_QUERY');
     bbox=values as DiscoveryQuery['bbox'];
   }
-  return {q,main,sub,source,condition,county,min,max,sort,cursor,limit,...(v.presentation==='map'?{presentation:'map' as const,bbox}:{})};
+  // at: the places of one map stack ("lng,lat;lng,lat"), exactly as mapPoints gave them. Only products at those places are read.
+  let at:DiscoveryQuery['at'];
+  if(v.at!==undefined){
+    const pairs=String(v.at).split(';');
+    if(!pairs.length||pairs.length>MAP_STACK_POINTS)throw new DiscoveryError(400,'INVALID_DISCOVERY_QUERY');
+    at=pairs.map(pair=>{const parts=pair.split(','),values=parts.map(Number);
+      if(parts.length!==2||parts.some(p=>! /^-?\d{1,3}(?:\.\d{1,17})?$/.test(p))||values[0]<-180||values[0]>180||values[1]<-85||values[1]>85)throw new DiscoveryError(400,'INVALID_DISCOVERY_QUERY');
+      return values as [number,number];});
+    if(new Set(at.map(c=>c.join(','))).size!==at.length)throw new DiscoveryError(400,'INVALID_DISCOVERY_QUERY');
+  }
+  return {q,main,sub,source,condition,county,min,max,sort,cursor,limit,...(v.presentation==='map'?{presentation:'map' as const,bbox,...(at?{at}:{})}:{})};
 }
 
 // Scan every eligible public row, in bounded batches. Filtering never happens
@@ -225,7 +239,7 @@ export async function wishMatchGroups(userId: number, now = new Date()) {
 }
 export function filterDiscovery(all: DiscoveryProduct[], query: DiscoveryQuery,category=true) {
   const words=normalizeWish(query.q).split(' ').filter(Boolean);
-  return all.filter(p=>(!category||(!query.main||p.mainId===query.main)&&(!query.sub||p.subId===query.sub))&&(query.source==='all'||p.kind===query.source)&&(!query.condition||p.condition===query.condition)&&(!query.county||p.county===query.county)&&words.every(w=>normalizeWish(p.title+' '+p.description+' '+(p.brand??'')).includes(w))&&(query.min===undefined||p.price!==null&&p.price>=query.min)&&(query.max===undefined||p.price!==null&&p.price<=query.max)&&(!query.bbox||!p.mapLocation||p.mapLocation.coordinates[0]>=query.bbox[0]&&p.mapLocation.coordinates[0]<=query.bbox[2]&&p.mapLocation.coordinates[1]>=query.bbox[1]&&p.mapLocation.coordinates[1]<=query.bbox[3]));
+  return all.filter(p=>(!category||(!query.main||p.mainId===query.main)&&(!query.sub||p.subId===query.sub))&&(query.source==='all'||p.kind===query.source)&&(!query.condition||p.condition===query.condition)&&(!query.county||p.county===query.county)&&words.every(w=>normalizeWish(p.title+' '+p.description+' '+(p.brand??'')).includes(w))&&(query.min===undefined||p.price!==null&&p.price>=query.min)&&(query.max===undefined||p.price!==null&&p.price<=query.max)&&(!query.bbox||!p.mapLocation||p.mapLocation.coordinates[0]>=query.bbox[0]&&p.mapLocation.coordinates[0]<=query.bbox[2]&&p.mapLocation.coordinates[1]>=query.bbox[1]&&p.mapLocation.coordinates[1]<=query.bbox[3])&&(!query.at||!!p.mapLocation&&query.at.some(c=>c[0]===p.mapLocation!.coordinates[0]&&c[1]===p.mapLocation!.coordinates[1])));
 }
 // A value that is missing sorts after every present one, in both directions; ties fall back to newest first.
 const known = (a: number | null | undefined, b: number | null | undefined, direction: 1 | -1) =>
@@ -250,6 +264,17 @@ export function discoveryOrder(query: Pick<DiscoveryQuery, 'sort' | 'presentatio
     return (x && y ? known(x[0], y[0], x[1]) : 0) || newestFirst(a, b);
   };
 }
+/** Every place of an ordered result with its product count; previews are the first three thumbnails there, in the result's
+ * order. publicCatalog.ts catalogDiscoveryPage gives the same points in SQL. */
+export function discoveryMapPoints(rows: readonly DiscoveryProduct[]): DiscoveryMapPoint[] {
+  const points = new Map<string, DiscoveryMapPoint>();
+  for (const p of rows) {
+    if (!p.mapLocation) continue;
+    const id = p.mapLocation.coordinates.join(','), point = points.get(id) ?? { coordinates: [p.mapLocation.coordinates[0], p.mapLocation.coordinates[1]] as [number, number], count: 0, previews: [] };
+    point.count++; if (p.thumbnailUrl && point.previews.length < 3) point.previews.push(p.thumbnailUrl); points.set(id, point);
+  }
+  return [...points.values()].sort((a, b) => b.count - a.count || a.coordinates[0] - b.coordinates[0] || a.coordinates[1] - b.coordinates[1]);
+}
 export function discoveryPage(all: DiscoveryProduct[], query: DiscoveryQuery) {
   const base=filterDiscovery(all,query,false);
   const categories=discoveryCatalog.map(c=>({...c,count:base.filter(p=>p.mainId===c.id).length,children:c.children.map(s=>({...s,count:base.filter(p=>p.mainId===c.id&&p.subId===s.id).length,thumbnailUrl:base.find(p=>p.mainId===c.id&&p.subId===s.id&&p.thumbnailUrl)?.thumbnailUrl??null}))}));
@@ -262,5 +287,5 @@ export function discoveryPage(all: DiscoveryProduct[], query: DiscoveryQuery) {
   return {items,categories,nextCursor:more?Buffer.from(JSON.stringify({snapshot:signature,query:queryHash,after:items[items.length-1].key})).toString('base64url'):null,
     snapshot:signature,total:rows.length,counts:{listing:rows.filter(p=>p.kind==='listing').length,source:rows.filter(p=>p.kind==='source').length,external:rows.filter(p=>p.kind==='external').length},
     counties:[...new Set(all.map(p=>p.county).filter((v):v is string=>!!v))].sort(),complete:true,generatedAt:new Date().toISOString(),unknownPriceExcluded:query.min!==undefined||query.max!==undefined,
-    ...(query.presentation==='map'?{mapTotals:{located:rows.filter(p=>!!p.mapLocation).length,unmapped:rows.filter(p=>!p.mapLocation).length},geographicScope:query.bbox??null}:{})};
+    ...(query.presentation==='map'?{mapTotals:{located:rows.filter(p=>!!p.mapLocation).length,unmapped:rows.filter(p=>!p.mapLocation).length},mapPoints:discoveryMapPoints(rows),geographicScope:query.bbox??null}:{})};
 }

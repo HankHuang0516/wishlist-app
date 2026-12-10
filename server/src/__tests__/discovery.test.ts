@@ -86,6 +86,26 @@ test('map presentation keeps the shared filters and original public coordinates,
  expect(outside.items.map(p=>p.id)).toEqual(['2']);expect(outside.mapTotals).toEqual({located:0,unmapped:1});
  expect(all[0].mapLocation?.coordinates).toBe(original);
 });
+test('map presentation counts every placed product by place, and one stack reads only its own places',()=>{
+ const a:[number,number]=[121.5654,25.0330],b:[number,number]=[120.6736,24.1477],thumb=(i:number)=>'https://example.invalid/'+i+'.webp';
+ const at=(i:number,c:[number,number])=>product(i,{date:new Date(Date.UTC(2026,0,1,0,i)).toISOString(),thumbnailUrl:i===4?null:thumb(i),mapLocation:{coordinates:[c[0],c[1]],precision:'COUNTY_ILLUSTRATION'}});
+ const all=[...[1,2,3,4,5].map(i=>at(i,a)),...[6,7].map(i=>at(i,b)),product(8,{mapLocation:null})];
+ const page=discoveryPage(all,discoveryQuery({presentation:'map',limit:'1'}));
+ expect(page.items).toHaveLength(1);expect(page.mapTotals).toEqual({located:7,unmapped:1});
+ // Newest first within each place; a product without a thumbnail is counted but gives no preview.
+ expect(page.mapPoints).toEqual([{coordinates:a,count:5,previews:[thumb(5),thumb(3),thumb(2)]},{coordinates:b,count:2,previews:[thumb(7),thumb(6)]}]);
+ expect(page.mapPoints!.reduce((n,p)=>n+p.count,0)).toBe(page.mapTotals!.located);
+ const stack=discoveryQuery({presentation:'map',limit:'2',at:a.join(',')});
+ const keys:string[]=[];let one=discoveryPage(all,stack);expect(one.total).toBe(5);expect(one.mapTotals).toEqual({located:5,unmapped:0});
+ for(;;){keys.push(...one.items.map(p=>p.id));if(!one.nextCursor)break;one=discoveryPage(all,{...stack,cursor:one.nextCursor});}
+ expect(keys).toEqual(['5','4','3','2','1']);
+ expect(discoveryPage(all,discoveryQuery({presentation:'map',at:a.join(',')+';'+b.join(',')})).total).toBe(7);
+ expect(discoveryPage(all,discoveryQuery({presentation:'map',at:'121.5654,25.033'})).total).toBe(5);
+ expect(discoveryPage(all,discoveryQuery({presentation:'map',at:'121.5655,25.033'})).total).toBe(0);
+ // A list read stays without map fields.
+ expect('mapPoints' in discoveryPage(all,discoveryQuery({}))).toBe(false);
+});
+test.each([{at:'121,25'},{presentation:'map',at:''},{presentation:'map',at:'121'},{presentation:'map',at:'121,25,3'},{presentation:'map',at:'121,25;121,25'},{presentation:'map',at:'1e2,25'},{presentation:'map',at:'181,25'},{presentation:'map',at:Array.from({length:201},(_,i)=>'121,'+(20+i/1000)).join(';')}])('rejects an ambiguous map stack %#',q=>expect(()=>discoveryQuery(q as any)).toThrow());
 test.each([{bbox:'120,22,121,24'},{presentation:'grid'},{presentation:'map',bbox:'NaN,22,121,24'},{presentation:'map',bbox:'121,22,120,24'},{presentation:'map',bbox:'-181,22,121,24'}])('rejects ambiguous map presentation or bounds %j',q=>expect(()=>discoveryQuery(q as any)).toThrow());
 
 test.each([

@@ -15,7 +15,11 @@ export type DiscoveryProduct = {
   cp?:{retail?:RetailPriceReference;conversion?:RetailConversion;score:number|null;confidence:string;reasons:{zh:string;en:string}[];limitations:{zh:string;en:string}[];basis:{key:string;hash:string}[];model:string;evaluatedAt:string;dimensions:{price:number;specification:number;condition:number;evidence:number}|null};
 };
 export type DiscoveryCategory={id:string;label:string;en:string;icon:string;count:number;children:{id:string;label:string;en:string;count:number;thumbnailUrl:string|null}[]};
-export type DiscoveryPage={items:DiscoveryProduct[];categories:DiscoveryCategory[];nextCursor:string|null;snapshot:string;total:number;counts:{listing:number;source:number;external:number};counties:string[];complete:true;generatedAt:string;unknownPriceExcluded:boolean;mapTotals?:{located:number;unmapped:number};cpStatus?:{evaluated:number;scored:number;pending:number;providerConfigured:boolean;threshold:number;assessments?:{retail?:RetailPriceReference;conversion?:RetailConversion;key:string;title:string;score:number|null;reasons:{zh:string;en:string}[];evaluatedAt:string}[]}};
+// A place on the map with how many products of the result it holds and up to three of their thumbnails.
+export type DiscoveryMapPoint={coordinates:[number,number];count:number;previews:string[]};
+// The most places one stack may ask for (the server refuses more).
+export const MAP_STACK_POINTS=200;
+export type DiscoveryPage={items:DiscoveryProduct[];categories:DiscoveryCategory[];nextCursor:string|null;snapshot:string;total:number;counts:{listing:number;source:number;external:number};counties:string[];complete:true;generatedAt:string;unknownPriceExcluded:boolean;mapTotals?:{located:number;unmapped:number};mapPoints?:DiscoveryMapPoint[];cpStatus?:{evaluated:number;scored:number;pending:number;providerConfigured:boolean;threshold:number;assessments?:{retail?:RetailPriceReference;conversion?:RetailConversion;key:string;title:string;score:number|null;reasons:{zh:string;en:string}[];evaluatedAt:string}[]}};
 /** A product's price as every list and detail shows it: 免費贈送 for a giveaway (a price of 0, in 贈物專區), the amount in
  *  NT$, or the source's own words; `unstated` when there are none. */
 export function productPrice(p:Pick<DiscoveryProduct,'price'|'currency'|'priceText'>,unstated=''){
@@ -43,9 +47,10 @@ export function readDiscovery(search:string):DiscoveryFilters{
   return r;
 }
 export function discoverySearch(f:DiscoveryFilters){const p=new URLSearchParams();for(const k of Object.keys(f) as (keyof DiscoveryFilters)[])if(f[k]&&f[k]!==defaultDiscovery[k])p.set(k,f[k]);return p;}
-export function discoveryRequest(f:DiscoveryFilters,cursor='',map?:{bbox?:[number,number,number,number]}){
+// A map read: the whole result's places and counts (mapPoints) come with one product; at reads one stack's products, 60 at a time.
+export function discoveryRequest(f:DiscoveryFilters,cursor='',map?:{bbox?:[number,number,number,number];at?:[number,number][]}){
   const p=discoverySearch(f);p.delete('display');p.delete('feed');
-  p.delete('mode');if(map){p.set('presentation','map');p.set('limit','60');if(map.bbox)p.set('bbox',map.bbox.map(n=>Number(n.toFixed(8))).join(','));}
+  p.delete('mode');if(map){p.set('presentation','map');p.set('limit',map.at?'60':'1');if(map.bbox)p.set('bbox',map.bbox.map(n=>Number(n.toFixed(8))).join(','));if(map.at)p.set('at',map.at.map(c=>c.map(String).join(',')).join(';'));}
   if(cursor)p.set('cursor',cursor);return '/discovery'+(f.feed==='for-you'?'/for-you':f.feed==='cp'?'/cp':'')+'?'+p;
 }
 export function parseDiscovery(value:unknown,mapPresentation=false):DiscoveryPage{
@@ -55,6 +60,10 @@ export function parseDiscovery(value:unknown,mapPresentation=false):DiscoveryPag
     const m=v.mapTotals;
     if(!m||!Number.isSafeInteger(m.located)||m.located<0||!Number.isSafeInteger(m.unmapped)||m.unmapped<0||m.located+m.unmapped!==v.total||
       Object.values(v.counts).reduce((n,c)=>n+c,0)!==v.total||new Set(v.items.map(p=>p.key)).size!==v.items.length||v.items.length>v.total)throw Error('Invalid map result counts');
+    const points=v.mapPoints as unknown;
+    if(!Array.isArray(points)||points.some(p=>!p||typeof p!=='object'||!Array.isArray(p.coordinates)||p.coordinates.length!==2||p.coordinates.some((n:unknown)=>typeof n!=='number'||!Number.isFinite(n))||
+      !Number.isSafeInteger(p.count)||p.count<1||!Array.isArray(p.previews)||p.previews.length>3||p.previews.some((u:unknown)=>typeof u!=='string'))||
+      new Set(points.map(p=>p.coordinates.join(','))).size!==points.length||points.reduce((n,p)=>n+p.count,0)!==m.located)throw Error('Invalid map result places');
     return {...v,items:v.items.map(p=>({...p,mapLocation:parsePublicMapLocation(p.mapLocation)}))};
   }
   return v;

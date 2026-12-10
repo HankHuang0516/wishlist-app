@@ -1166,7 +1166,7 @@ final class NativeQaTests: XCTestCase {
             checkpoint("golden-discovery-map")
             try required("切換地圖瀏覽", scroll: true, kind: .any)
             try tap("切換地圖瀏覽", kind: .any)
-            try required("本批 3 件商品")
+            try required("地圖上 3 件商品")
             try safeScreenshot("qa-golden-discovery-map")
             try tap("商品列表", kind: .any)
             try required("3 筆商品與來源", scroll: true)
@@ -1272,10 +1272,10 @@ final class NativeQaTests: XCTestCase {
         while mapStacks().isEmpty && Date()<deadline{Thread.sleep(forTimeInterval:0.1)}
         guard !element("discovery-map-scroll").exists else{throw Failure.unstableControl}
         checkpoint("map-stack-membership-inventory")
-        let pattern=try NSRegularExpression(pattern:"展開附近 ([0-9]+) 件商品")
+        let pattern=try NSRegularExpression(pattern:"展開附近 ([0-9,]+) 件商品")
         let stacks=mapStacks().map{element -> (String,Int) in
             let label=element.label,range=NSRange(label.startIndex...,in:label)
-            guard let match=pattern.firstMatch(in:label,range:range),let digits=Range(match.range(at:1),in:label),let count=Int(label[digits]) else{return (element.identifier,0)}
+            guard let match=pattern.firstMatch(in:label,range:range),let digits=Range(match.range(at:1),in:label),let count=Int(label[digits].replacingOccurrences(of:",",with:"")) else{return (element.identifier,0)}
             checkpoint("map-stack-count-"+String(count));return (element.identifier,count)
         }
         try safeScreenshot("qa-map-default-collapsed")
@@ -1308,7 +1308,7 @@ final class NativeQaTests: XCTestCase {
         executionTimeAllowance=110
         do {
             try prepare();try loginBuyerAndRequireTabs();try tapTab("探索");try required("39 筆商品與來源",scroll:true)
-            try publicText("搜尋商品名稱與說明",value:"地圖驗收");try required("36 筆商品與來源",scroll:true);try tap("切換地圖瀏覽",kind:.any);try required("本批 36 件商品",scroll:true)
+            try publicText("搜尋商品名稱與說明",value:"地圖驗收");try required("36 筆商品與來源",scroll:true);try tap("切換地圖瀏覽",kind:.any);try required("地圖上 36 件商品",scroll:true)
             try required("底圖：OpenFreeMap · © OpenStreetMap contributors",scroll:true);let until=Date().addingTimeInterval(15)
             while mapStacks().isEmpty && Date()<until{Thread.sleep(forTimeInterval:0.1)}
             guard let first=mapStacks().first,!element("discovery-map-scroll").exists else{throw Failure.unstableControl}
@@ -1331,7 +1331,7 @@ final class NativeQaTests: XCTestCase {
             try required("商品詳情");try required(fold,scroll:true,kind:.button);try tap(fold);try required("參考原價：NT$ 4,990");try safeScreenshot("qa-map-price-detail");try tap("關閉原價參考");try tap("返回探索")
             checkpoint("map-thirty-six-selectors")
             try required("清除搜尋文字",scroll:true,kind:.button);try tap("清除搜尋文字");try publicText("搜尋商品名稱與說明",value:"地圖驗收");try required("36 筆商品與來源",scroll:true)
-            try tap("切換地圖瀏覽",kind:.any);try required("本批 36 件商品",scroll:true)
+            try tap("切換地圖瀏覽",kind:.any);try required("地圖上 36 件商品",scroll:true)
             checkpoint("map-information-accessible")
             try required("地圖來源與排列說明",scroll:true,kind:.button);try tap("地圖來源與排列說明")
             let closeInfo=try required("關閉地圖說明",kind:.button)

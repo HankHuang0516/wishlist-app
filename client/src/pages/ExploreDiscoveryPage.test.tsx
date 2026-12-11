@@ -3,7 +3,7 @@ import {MemoryRouter,useLocation} from 'react-router-dom';
 import {beforeEach,afterEach,it,expect,vi} from 'vitest';
 import {AuthContext} from '../context/AuthContext';
 import ExploreDiscoveryPage from './ExploreDiscoveryPage';
-vi.mock('../components/DiscoveryMap',()=>({default:({page,onSearchBounds}:any)=><div data-testid="shared-discovery-map">{page.items.map((p:any)=><span key={p.key}>{p.title}</span>)}<button onClick={()=>onSearchBounds([120,22,121,24])}>查詢合成範圍</button></div>}));
+vi.mock('../components/DiscoveryMap',()=>({default:({page,onSearchBounds,loadStack,onStale}:any)=><div data-testid="shared-discovery-map"><button onClick={onStale}>合成位置到期</button>{page.items.map((p:any)=><span key={p.key}>{p.title}</span>)}<button onClick={()=>onSearchBounds([120,22,121,24])}>查詢合成範圍</button><button onClick={()=>void loadStack([[120.236,23],[121.5,25.05]],'s1',new AbortController().signal).catch(()=>{})}>讀取合成堆</button></div>}));
 import {ApiFailure} from '../lib/marketplaceApi';
 import {isLegacyExplore,readDiscovery} from '../lib/discovery';
 import DiscoveryCategoryPicker from '../components/DiscoveryCategoryPicker';
@@ -123,9 +123,10 @@ it('reads the next page by itself when the list end scrolls near, but not after 
  vi.stubGlobal('IntersectionObserver',class{state:Watcher;constructor(callback:IntersectionObserverCallback,options?:IntersectionObserverInit){this.state={callback,options,live:true};watchers.push(this.state);}observe(target:Element){this.state.target=target;}disconnect(){this.state.live=false;}unobserve(){}takeRecords(){return [];}});
  const near=()=>act(()=>{for(const w of watchers.filter(w=>w.live&&w.target))w.callback([{isIntersecting:true,target:w.target!} as IntersectionObserverEntry],{} as IntersectionObserver);});
  const second={...p,id:'0e3c5a56-6d2f-4a0b-9d9b-6d6f1c2b7a11',key:'source:0e3c5a56-6d2f-4a0b-9d9b-6d6f1c2b7a11',title:'第二商品'},third={...second,id:'7c1d2e3f-4a5b-4c6d-8e9f-0a1b2c3d4e5f',key:'source:7c1d2e3f-4a5b-4c6d-8e9f-0a1b2c3d4e5f',title:'第三商品'};
- // The map keeps its button: it shows one batch of places at a time.
- publicApi.mockResolvedValueOnce({...page,items:[{...p,mapLocation:{coordinates:[120.236,23],precision:'PUBLIC_MEETING_POINT'}}],total:3,counts:{listing:0,source:3,external:0},nextCursor:'m1',mapTotals:{located:1,unmapped:2}});
- const map=render(view('/explore?mode=map'));await screen.findByTestId('shared-discovery-map');await screen.findByRole('button',{name:'探索更多商品'});
+ // The map has no page to load more of: one read gives every place of the result, and a stack reads its own products.
+ publicApi.mockResolvedValueOnce({...page,items:[{...p,mapLocation:{coordinates:[120.236,23],precision:'PUBLIC_MEETING_POINT'}}],total:3,counts:{listing:0,source:3,external:0},nextCursor:'m1',mapTotals:{located:1,unmapped:2},mapPoints:[{coordinates:[120.236,23],count:1,previews:[]}]});
+ const map=render(view('/explore?mode=map'));await screen.findByTestId('shared-discovery-map');expect(screen.queryByRole('button',{name:'探索更多商品'})).toBeNull();
+ expect(publicApi.mock.calls.at(-1)?.[0]).toContain('limit=1');
  expect(watchers.some(w=>w.live&&w.target)).toBe(false);map.unmount();
  publicApi.mockResolvedValueOnce({...page,total:3,nextCursor:'c1'}).mockResolvedValueOnce({...page,items:[second],total:3,nextCursor:'c2'}).mockRejectedValueOnce(Error()).mockResolvedValue({...page,items:[third],total:3,nextCursor:null});
  render(view());await screen.findByText('BenQ 合成螢幕');
@@ -220,7 +221,7 @@ it.each([['zh-TW','查看 Facebook 原文','請 Wishlist AI 代問'],['en-US','V
 });
 
 it('keeps every shared filter bidirectionally between map and list and searches bounds only on an explicit action',async()=>{
- const mapPage={...page,mapTotals:{located:1,unmapped:0},items:[{...p,mapLocation:{coordinates:[120.236,23],precision:'PUBLIC_MEETING_POINT'}}]};
+ const mapPage={...page,mapTotals:{located:1,unmapped:0},mapPoints:[{coordinates:[120.236,23],count:1,previews:[]}],items:[{...p,mapLocation:{coordinates:[120.236,23],precision:'PUBLIC_MEETING_POINT'}}]};
  publicApi.mockImplementation(async(path:string)=>path.includes('presentation=map')?mapPage:page);
  render(view('/explore?q=BenQ&main=electronics&sub=monitors&county='+encodeURIComponent('臺北市')+'&source=source&condition=UNKNOWN&min=0&max=1500&sort=price-asc&display=list'));
  await screen.findByText('BenQ 合成螢幕');fireEvent.click(screen.getByRole('button',{name:'探索地圖'}));
@@ -229,6 +230,10 @@ it('keeps every shared filter bidirectionally between map and list and searches 
  for(const [key,value]of Object.entries({presentation:'map',q:'BenQ',main:'electronics',sub:'monitors',county:'臺北市',source:'source',condition:'UNKNOWN',min:'0',max:'1500',sort:'price-asc'}))expect(params.get(key)).toBe(value);
  expect(params.has('bbox')).toBe(false);fireEvent.click(screen.getByRole('button',{name:'查詢合成範圍'}));
  await waitFor(()=>expect(publicApi.mock.calls.at(-1)![0]).toContain('bbox=120%2C22%2C121%2C24'));
+ // A stack reads its own places under the same conditions, 60 at a time.
+ fireEvent.click(screen.getByRole('button',{name:'讀取合成堆'}));await waitFor(()=>expect(publicApi.mock.calls.at(-1)![0]).toContain('at='));
+ params=new URLSearchParams(publicApi.mock.calls.at(-1)![0].split('?')[1]);
+ expect(params.get('at')).toBe('120.236,23;121.5,25.05');expect(params.get('bbox')).toBe('120,22,121,24');expect(params.get('limit')).toBe('60');expect(params.get('cursor')).toBe('s1');expect(params.get('q')).toBe('BenQ');expect(params.get('presentation')).toBe('map');
  fireEvent.click(screen.getByRole('button',{name:'商品列表',exact:true}));await waitFor(()=>expect(screen.queryByTestId('shared-discovery-map')).not.toBeInTheDocument());
  params=new URLSearchParams(publicApi.mock.calls.at(-1)![0].split('?')[1]);
  expect(params.has('presentation')).toBe(false);expect(params.get('condition')).toBe('UNKNOWN');expect(params.get('sub')).toBe('monitors');expect(params.get('max')).toBe('1500');
@@ -258,4 +263,24 @@ it('opens the item named in the address when the list arrives (the way back from
  render(view('/explore?max=1500&open='+encodeURIComponent(p.key)));
  const dialog=await screen.findByRole('dialog');expect(dialog).toHaveTextContent('BenQ 合成螢幕');
  expect(publicApi.mock.calls.every(c=>!String(c[0]).includes('open='))).toBe(true);
+});
+
+it('opens an item named in the address that the page itself did not read',async()=>{
+ const other={...p,id:'0e3c5a56-6d2f-4a0b-9d9b-6d6f1c2b7a11',key:'source:0e3c5a56-6d2f-4a0b-9d9b-6d6f1c2b7a11',title:'地圖堆裡的商品'};
+ publicApi.mockImplementation(async(path:string)=>path.startsWith('/discovery/products/')?{...page,items:[other],total:1,counts:{listing:0,source:1,external:0},nextCursor:null}:{...page,items:[{...p,mapLocation:null}],mapTotals:{located:0,unmapped:page.total},mapPoints:[]});
+ render(view('/explore?mode=map&open='+encodeURIComponent(other.key)));
+ expect(await screen.findAllByText('地圖堆裡的商品')).not.toHaveLength(0);
+ expect(publicApi.mock.calls.map(c=>c[0])).toContain('/discovery/products/source/0e3c5a56-6d2f-4a0b-9d9b-6d6f1c2b7a11');
+});
+it('reads an address item once, says when it cannot, and reads the map places again when one leaves the map',async()=>{
+ const other={...p,id:'0e3c5a56-6d2f-4a0b-9d9b-6d6f1c2b7a11',key:'source:0e3c5a56-6d2f-4a0b-9d9b-6d6f1c2b7a11',title:'地圖堆裡的商品'};let fail=true;
+ publicApi.mockImplementation(async(path:string)=>{if(path.startsWith('/discovery/products/')){if(fail){fail=false;throw new ApiFailure('gone',404,'NOT_FOUND');}return {...page,items:[other],total:1,counts:{listing:0,source:1,external:0},nextCursor:null};}
+  return {...page,items:[{...p,mapLocation:null}],mapTotals:{located:0,unmapped:page.total},mapPoints:[]};});
+ render(view('/explore?mode=map&open='+encodeURIComponent(other.key)));
+ expect(await screen.findByText('網址裡的商品沒有讀到，可能已下架或暫時無法讀取。')).toBeVisible();
+ const own=()=>publicApi.mock.calls.filter(c=>String(c[0]).startsWith('/discovery/products/')).length;expect(own()).toBe(1);
+ const reads=()=>publicApi.mock.calls.filter(c=>String(c[0]).startsWith('/discovery?')).length,before=reads();
+ fireEvent.click(screen.getByRole('button',{name:'合成位置到期'}));await waitFor(()=>expect(reads()).toBe(before+1));expect(own()).toBe(1);
+ fireEvent.click(screen.getByRole('button',{name:'重試'}));expect(await screen.findAllByText('地圖堆裡的商品')).not.toHaveLength(0);expect(own()).toBe(2);
+ expect(screen.queryByText('網址裡的商品沒有讀到，可能已下架或暫時無法讀取。')).toBeNull();
 });

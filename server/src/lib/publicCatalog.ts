@@ -12,7 +12,7 @@ import { SOURCE_VALIDITY_MS } from './sourceValidity';
 import { normalizeWish } from './wishlistMatch';
 import { discoveryCatalog } from './discoveryCatalog';
 import { candidateProduct, discoveryHash, DiscoveryError, isRetailSort, leadProduct, listingProduct, retailStanding,
-  type DiscoveryCandidateRow, type DiscoveryListingRow, type DiscoveryProduct, type DiscoveryQuery } from './discovery';
+  type DiscoveryCandidateRow, type DiscoveryListingRow, type DiscoveryProduct, type DiscoveryQuery, type DiscoveryMapPoint } from './discovery';
 import { retailReferences } from './retailPrices';
 import { retailMsrpTable } from './retailMsrpTable';
 
@@ -550,9 +550,12 @@ export async function catalogDiscoveryPage(query: DiscoveryQuery, now = new Date
   if (query.max !== undefined) where.push(Prisma.sql`e."price" IS NOT NULL AND e."price" <= ${query.max}::float8`);
   // Like the full scan, a map area only narrows the products that have a place on the map.
   if (map && query.bbox) where.push(Prisma.sql`(NOT ${located} OR (e."longitude" >= ${query.bbox[0]}::float8 AND e."longitude" <= ${query.bbox[2]}::float8 AND e."latitude" >= ${query.bbox[1]}::float8 AND e."latitude" <= ${query.bbox[3]}::float8))`);
+  // One map stack: only the products placed at its places. jsonb numbers compare by value, as the full scan compares numbers.
+  if (map && query.at) where.push(Prisma.sql`${located} AND e."mapLocation"->'coordinates' IN (${Prisma.join(query.at.map(c => Prisma.sql`${JSON.stringify(c)}::jsonb`))})`);
   // A retail order joins each product's comparison; the other orders read exactly what they read before.
   const retail = isRetailSort(query.sort) ? await catalogRetailStandings(now) : null;
   const base = Prisma.sql`SELECT e."key", e."kind", e."kindRank", e."refId", e."mainId", e."subId", e."thumbnailUrl", e."contentHash", e."price", e."date", ${located} AS "located"
+    ${map ? Prisma.sql`, e."mapLocation"->'coordinates' AS "coordinates", e."mapLocation"->>'visibleUntil' AS "visibleUntil"` : Prisma.empty}
     ${retail ? Prisma.sql`, s."ratio", s."savings"` : Prisma.empty}
     FROM "PublicCatalogEntry" e
     ${retail ? Prisma.sql`LEFT JOIN jsonb_to_recordset(${JSON.stringify(retail)}::jsonb) AS s("key" text, "ratio" float8, "savings" float8) ON s."key" = e."key"` : Prisma.empty}
@@ -584,7 +587,7 @@ export async function catalogDiscoveryPage(query: DiscoveryQuery, now = new Date
     ? Prisma.sql`SELECT x."key", x."located", x."position" FROM ranked x WHERE x."position" > (SELECT a."position" FROM anchor a) AND x."position" <= (SELECT a."position" FROM anchor a) + ${query.limit}`
     : Prisma.sql`SELECT t."key", t."located", row_number() OVER () AS "position" FROM (SELECT r."key", r."located" FROM chosen r ORDER BY ${order} LIMIT ${query.limit}) t`;
   const [facts] = await prisma.$queryRaw<Array<{ facets: Array<{ mainId: string; subId: string; n: number; thumb: string | null }>; summary: { total: number; listing: number; source: number; external: number; located: number; signature: string };
-    counties: string[]; anchor: number | null; items: Array<{ product: unknown; mapLocation: unknown; located: boolean }> }>>`
+    counties: string[]; anchor: number | null; items: Array<{ product: unknown; mapLocation: unknown; located: boolean }>; points: DiscoveryMapPoint[] | null; pointsUntil: string | null }>>`
     WITH base AS MATERIALIZED (${base}), chosen AS MATERIALIZED (SELECT r.* FROM base r WHERE ${category})
       ${cursor ? Prisma.sql`, ranked AS MATERIALIZED (SELECT r."key", r."located", row_number() OVER (ORDER BY ${order}) AS "position" FROM chosen r),
         anchor AS (SELECT (SELECT x."position" FROM ranked x WHERE x."key" = ${cursor.after as string}) AS "position")` : Prisma.empty},
@@ -604,6 +607,14 @@ export async function catalogDiscoveryPage(query: DiscoveryQuery, now = new Date
       (SELECT coalesce(jsonb_agg(d."county"), '[]'::jsonb) FROM (
         SELECT c."county" FROM "PublicCatalogEntry" c WHERE ${scope(now, Prisma.raw('c'))} AND c."county" IS NOT NULL AND c."county" <> '' GROUP BY c."county") d) AS "counties",
       ${cursor ? Prisma.sql`(SELECT a."position"::int FROM anchor a)` : Prisma.sql`0`} AS "anchor",
+      -- Every place of the result with its count and first three thumbnails in the result's order (discovery.ts discoveryMapPoints).
+      ${map ? Prisma.sql`(SELECT coalesce(jsonb_agg(jsonb_build_object('coordinates', m."coordinates", 'count', m."n", 'previews', m."previews")
+          ORDER BY m."n" DESC, (m."coordinates"->>0)::float8 ASC, (m."coordinates"->>1)::float8 ASC), '[]'::jsonb) FROM (
+        SELECT r."coordinates", count(*)::int AS "n",
+          coalesce((array_agg(r."thumbnailUrl" ORDER BY ${order}) FILTER (WHERE r."thumbnailUrl" IS NOT NULL AND r."thumbnailUrl" <> ''))[1:3], ARRAY[]::text[]) AS "previews"
+        FROM chosen r WHERE r."located" GROUP BY r."coordinates") m)` : Prisma.sql`NULL`} AS "points",
+      -- When the first place shown leaves the map (its display consent ends): the map reads its places again then.
+      ${map ? Prisma.sql`(SELECT min(r."visibleUntil" COLLATE "C") FROM chosen r WHERE r."located")` : Prisma.sql`NULL`} AS "pointsUntil",
       (SELECT coalesce(jsonb_agg(jsonb_build_object('product', p."product", 'mapLocation', p."mapLocation", 'located', g."located") ORDER BY g."position"), '[]'::jsonb)
         FROM page g JOIN "PublicCatalogEntry" p ON p."key" = g."key") AS "items"`;
   const summary = facts.summary, signature = discoveryHash([summary.total, summary.signature, map]);
@@ -620,6 +631,6 @@ export async function catalogDiscoveryPage(query: DiscoveryQuery, now = new Date
     nextCursor: more ? Buffer.from(JSON.stringify({ snapshot: signature, query: queryHash, after: items[items.length - 1].key })).toString('base64url') : null,
     snapshot: signature, total: summary.total, counts: { listing: summary.listing, source: summary.source, external: summary.external },
     counties: [...facts.counties].sort(), complete: true, generatedAt: new Date().toISOString(), unknownPriceExcluded: query.min !== undefined || query.max !== undefined,
-    ...(map ? { mapTotals: { located: summary.located, unmapped: summary.total - summary.located }, geographicScope: query.bbox ?? null } : {}),
+    ...(map ? { mapTotals: { located: summary.located, unmapped: summary.total - summary.located }, mapPoints: facts.points ?? [], mapPointsUntil: facts.pointsUntil ?? null, geographicScope: query.bbox ?? null } : {}),
   };
 }

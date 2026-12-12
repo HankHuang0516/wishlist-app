@@ -18,7 +18,10 @@ const key = 'source:' + id;
 const shareToken = 'QAabcdefghijk123456789';
 const evidence = [];
 const sourceCommit = execFileSync('git',['rev-parse','HEAD'],{encoding:'utf8'}).trim();
-let browser, vite, viteLog = '';
+let browser, vite, viteLog = '', warmupRecord;
+const warmDelay=Number(process.env.QA_WARMUP_DELAY_MS || 0);
+assert(Number.isInteger(warmDelay) && warmDelay>=0 && warmDelay<=60000);
+const warmupTimeout=90000;
 const svg = (fill) => '<svg xmlns="http://www.w3.org/2000/svg" width="480" height="300"><rect width="480" height="300" fill="' + fill + '"/><path fill="none" stroke="#fff" stroke-width="10" d="M120 75h240v150H120zM240 225v35m-50 0h100"/></svg>';
 const fixturePhoto = i => ({id: 'qa-image-' + i, url: origin+'/__qa-photo-'+i+'.svg', thumbnailUrl: origin+'/__qa-photo-'+i+'.svg'});
 const item = {kind:'source',id,key,title,description:'QA 公開來源參考',mainId:'electronics',subId:'monitors',price:1200,priceText:'1200',currency:'TWD',priceUnitVerified:true,photos:[fixturePhoto(1),fixturePhoto(2)],thumbnailUrl:fixturePhoto(1).thumbnailUrl,county:'臺北市',district:null,condition:'USED',stockStatus:'UNKNOWN',canonicalUrl:null,date,dateBasis:'SOURCE_POST_RANGE',dateEarliest:null};
@@ -45,14 +48,15 @@ before(async () => {
     ...(process.env.CHROMIUM_PATH ? {executablePath:process.env.CHROMIUM_PATH} : {}),
     args:['--disable-background-networking','--disable-sync','--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1','--proxy-server=http://127.0.0.1:9','--proxy-bypass-list=127.0.0.1']
   });
-});
+  await warmup();
+}, {timeout:150000});
 after(async () => {
   try { await browser?.close(); } finally {vite?.kill('SIGTERM');}
   await writeFile(join(output,'vite.log'),viteLog);
+  if(warmupRecord)await writeFile(join(output,'warmup.json'),JSON.stringify(warmupRecord,null,2)+'\n');
   await writeFile(join(output,'result.json'),JSON.stringify(evidence,null,2)+'\n');
 });
-function qa(name, width, scenario) {
-  test(name, {timeout:45000}, async () => {
+async function setupCase(name,width,isWarmup=false) {
     const context=await browser.newContext({viewport:{width,height:820},locale:'zh-TW'});
     const page=await context.newPage();
     const record={name,width,sourceCommit,chromium:browser.version(),executedAt:new Date().toISOString(),requests:[],blockedExternal:[],unexpected:[],pageErrors:[],consoleErrors:[],screens:[]};
@@ -64,6 +68,7 @@ function qa(name, width, scenario) {
       Object.defineProperty(navigator,'serviceWorker',{value:undefined});
       if(window===window.top)localStorage.setItem('user-locale','zh-TW');
     });
+    let delayed=false;
     await context.route('**/*',async route=>{
       const req=route.request(),u=new URL(req.url()), path=u.pathname;
       if (u.origin!==origin) {record.blockedExternal.push(req.method()+' '+u.origin);return route.abort('blockedbyclient');}
@@ -71,6 +76,10 @@ function qa(name, width, scenario) {
       // Analytics is out of scope and its isolated sandbox would otherwise attempt a third-party script.
       if (path==='/analytics-frame.html') return route.fulfill({status:200,contentType:'text/html',body:'<!doctype html><title>QA analytics disabled</title>'});
       if (path==='/__qa-photo-1.svg'||path==='/__qa-photo-2.svg') return route.fulfill({status:200,contentType:'image/svg+xml',body:svg(path.endsWith('1.svg')?'#317993':'#B6682D')});
+      if (isWarmup && warmDelay && !delayed && req.isNavigationRequest() && req.frame()===page.mainFrame()) {
+        delayed=true;
+        await new Promise(r=>setTimeout(r,warmDelay));
+      }
       if (!path.startsWith('/api/')) return route.continue();
       const entry={method:req.method(),path,query:Object.fromEntries(u.searchParams),credentialed:Boolean(req.headers()['authorization']||req.headers()['cookie'])};
       record.requests.push(entry);
@@ -88,6 +97,41 @@ function qa(name, width, scenario) {
     });
     page.setDefaultTimeout(9000);
     const reads=()=>record.requests.filter(x=>x.path==='/api/discovery');
+    return {page,context,reads,snap,record};
+}
+async function warmup() {
+    const started=Date.now();
+    const {page,context,record}=await setupCase('warmup',390,true);
+    warmupRecord=record;
+    try {
+      page.setDefaultTimeout(warmupTimeout);
+      // Warm each tested public entry, including lazy-loaded route modules.
+      for(const [route,kind,label] of [
+        ['/support','heading','Wishlist.ai 支援與聯絡'],
+        ['/terms','heading','使用者條款 (Terms of Use)'],
+        ['/privacy','heading','隱私權政策'],
+        ['/account-deletion','heading','刪除 Weesh（Wishlist.ai）帳號與相關資料'],
+        ['/shared-wishes/'+shareToken,'heading',title],
+        ['/explore','button',title],
+      ]){
+        await page.goto(origin+route,{timeout:warmupTimeout});
+        await page.getByRole(kind,{name:label,exact:true}).waitFor({state:'visible'});
+      }
+      assert.deepEqual(record.unexpected,[]);
+      assert.deepEqual(record.blockedExternal,[]);
+      assert.deepEqual(record.pageErrors,[]);
+      assert.deepEqual(record.consoleErrors,[]);
+      record.result='PASS';
+    } catch (error) {
+      record.result='FAIL';record.error=error.message;throw error;
+    } finally {
+      record.elapsedMs=Date.now()-started; record.injectedDelayMs=warmDelay;
+      await context.close();
+    }
+}
+function qa(name,width,scenario) {
+  test(name,{timeout:45000},async()=>{
+    const {page,context,reads,snap,record}=await setupCase(name,width);
     try {
       await scenario({page,reads,snap,record});
       assert.deepEqual(record.unexpected,[]);

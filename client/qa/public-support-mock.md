@@ -23,3 +23,9 @@ feedback draft without submission, and the guest shared-wish search handoff.
 The test logs scroll before and after Back, request types, mock status and
 screenshots. It does not open external links or verify Android, iOS or the
 formal service.
+
+The guarded warm-up visits the six public entry pages before timing
+individual cases. It writes `warmup.json`; the standard locator and
+case deadlines are unchanged. `QA_WARMUP_DELAY_MS=35000` can inject
+a local startup delay for regression verification, but is not needed
+for normal runs.

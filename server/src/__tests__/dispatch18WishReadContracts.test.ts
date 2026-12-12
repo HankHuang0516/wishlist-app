@@ -143,3 +143,45 @@ it('saved-product receipt returns a known synthetic operation and handles an abs
   expect(missing.status).toBe(404);
   expect(db.productWishReceipt.findUnique).toHaveBeenCalledTimes(2);
 });
+
+it('legacy wishlist detail refuses another owner’s private list without returning its contents', async () => {
+  const otherPrivateList = { ...list, userId: 72, title: '別人的合成私人清單', items: [item] };
+  db.wishlist.findUnique.mockResolvedValueOnce(otherPrivateList as never);
+
+  const denied = await http.get('/api/wishlists/21');
+  expect(denied.status).toBe(403);
+  expect(denied.body).toEqual({ error: 'Access denied', errorCode: 'ACCESS_DENIED' });
+  expect(denied.headers['cache-control']).toBe('private, no-store');
+  expect(db.wishlist.findUnique).toHaveBeenCalledTimes(1);
+  expect(db.$transaction).not.toHaveBeenCalled();
+  expect(db.wishlist.findFirst).not.toHaveBeenCalled();
+});
+
+it('legacy wishlist detail excludes hidden wishes when viewing another owner’s public list', async () => {
+  const visibleItem = { ...item, isHidden: false };
+  const hiddenItem = { ...item, id: 302, name: '合成隱藏願望', isHidden: true };
+  const rows = [visibleItem, hiddenItem];
+  const owner = { id: 72, name: '合成清單所有人', nicknames: [] };
+  const publicList = { id: list.id, title: '別人的合成公開清單', description: null, isPublic: true, user: owner };
+  db.wishlist.findUnique.mockResolvedValueOnce({ ...publicList, userId: owner.id, items: rows } as never);
+  // Honor the query sent by the controller, rather than stubbing an already filtered response.
+  (db.wishlist.findFirst as jest.Mock).mockImplementationOnce(
+    async (query: { select?: { items?: { where?: { isHidden?: boolean } } } }) => {
+      const hiddenFilter = query.select?.items?.where?.isHidden;
+      const items = hiddenFilter === undefined ? rows : rows.filter(row => row.isHidden === hiddenFilter);
+      return { ...publicList, items };
+    },
+  );
+
+  const ok = await http.get('/api/wishlists/21');
+  expect(ok.status).toBe(200);
+  expect(ok.headers['cache-control']).toBe('private, no-store');
+  expect(ok.body).toEqual({ ...publicList, items: [visibleItem] });
+  expect(db.wishlist.findFirst).toHaveBeenCalledTimes(1);
+  expect(db.wishlist.findFirst).toHaveBeenCalledWith(expect.objectContaining({
+    where: { id: list.id, isPublic: true },
+    select: expect.objectContaining({
+      items: expect.objectContaining({ where: { isHidden: false } }),
+    }),
+  }));
+});

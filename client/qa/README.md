@@ -39,3 +39,15 @@ choosing category, budget and county, the selected area control extends to
 deliberately remains failing: dispatch #18 records application issues
 without fixing them. The other test outcomes do not verify native devices,
 real accounts, the live backend, service workers or analytics.
+
+### Cold Vite startup
+
+The runner opens the real Explore page in a separate, guarded warm-up
+context first. It waits for a fixture product to render, not just the
+Vite ready banner. Warm-up has its own budget and writes
+`warmup.json`. The ordinary 9-second locator and 45-second per-case
+budgets are unchanged, and cases use fresh contexts.
+
+For a cold-start regression check, set `QA_WARMUP_DELAY_MS=35000` to
+delay the warm-up's first local navigation by 35 seconds. Leave it
+unset for ordinary runs.

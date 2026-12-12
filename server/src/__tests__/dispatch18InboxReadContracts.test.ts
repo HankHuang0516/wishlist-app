@@ -148,3 +148,38 @@ it('notification source read state returns synthetic counters and handles a miss
   expect(missing.status).toBe(404);
   expect(db.sourceLeadInquiry.findFirst).toHaveBeenCalledTimes(2);
 });
+
+it.each([
+  ['conversation detail', '/api/chat/conversations/' + roomId],
+  ['message page', '/api/chat/conversations/' + roomId + '/messages?beforeSequence=5&limit=1'],
+])('non-member receives a content-free 404 for %s and lookup is scoped to the current viewer', async (_view, url) => {
+  const otherRoom = {
+    ...room,
+    buyerUserId: 72, sellerUserId: 73,
+    buyer: { id: 72, name: '合成買家' }, seller: { id: 73, name: '合成賣家' },
+    participants: [
+      { userId: 72, role: 'BUYER', lastReadSequence: 2 },
+      { userId: 73, role: 'SELLER', lastReadSequence: 1 },
+    ],
+  };
+  // This room exists. Model the database's membership predicate instead of returning null unconditionally.
+  (db.conversation.findFirst as jest.Mock).mockImplementationOnce(
+    async ({ where }: { where: { id: string; participants?: { some: { userId: number } } } }) => {
+      if (where.id !== otherRoom.id) return null;
+      const member = where.participants?.some.userId;
+      return member === undefined || otherRoom.participants.some(row => row.userId === member) ? otherRoom : null;
+    },
+  );
+
+  const denied = await http.get(url);
+  expect(denied.status).toBe(404);
+  expect(denied.body).toEqual({ error: '聊天室或帳號不存在', errorCode: 'CHAT_ACCESS_DENIED' });
+  expect(denied.headers['cache-control']).toBe('private, no-store');
+  expect(db.conversation.findFirst).toHaveBeenCalledTimes(1);
+  expect(db.conversation.findFirst).toHaveBeenCalledWith(expect.objectContaining({
+    where: { id: roomId, participants: { some: { userId: 71 } } },
+  }));
+  expect(db.message.findMany).not.toHaveBeenCalled();
+  expect(db.message.count).not.toHaveBeenCalled();
+  expect(db.userBlock.findMany).not.toHaveBeenCalled();
+});

@@ -10,9 +10,11 @@ unmodified. Do not aim this harness at a deployed site.
 ```sh
 cd client
 npm ci
-npm install --no-save --package-lock=false playwright@1.60.0
-npx playwright install chromium
-QA_EVIDENCE=/tmp/wishlist-explore-qa node --test qa/explore-mock.e2e.mjs
+qa_deps="$(mktemp -d)"
+npm install --prefix "$qa_deps" --no-save playwright@1.60.0
+node "$qa_deps/node_modules/playwright/cli.js" install chromium
+PLAYWRIGHT_MODULE="$qa_deps/node_modules/playwright" \
+  QA_EVIDENCE=/tmp/wishlist-explore-qa node --test qa/explore-mock.e2e.mjs
 ```
 
 Set `CHROMIUM_PATH` to a preinstalled Chromium executable if needed, or

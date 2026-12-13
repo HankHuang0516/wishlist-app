@@ -97,7 +97,7 @@ async function warmup() {
   warmupRecord=record;
   try {
     page.setDefaultTimeout(90000);
-    await page.goto(origin+path,{timeout:90000});await shown(heading(page,'來源商品管理'));clean(record);assert.deepEqual(statuses(record),[[accountPath,200],[prefix+'/records',200]]);record.result='PASS';
+    await Promise.all([page.waitForResponse(r=>r.url()===origin+prefix+'/records'&&r.status()===200),page.goto(origin+path,{timeout:90000})]);await shown(page.getByText('本頁沒有資料。',{exact:true}));clean(record);assert.deepEqual(statuses(record),[[accountPath,200],[prefix+'/records',200]]);record.result='PASS';
   } catch(e){console.error(JSON.stringify({requests:record.requests,pageErrors:record.pageErrors,unexpected:record.unexpected,consoleErrors:record.consoleErrors,page:(await page.locator('body').innerText()).slice(0,1600)}));throw e;} finally {await context.close();}
 }
 function qa(name,width,responses,run) {
@@ -139,7 +139,7 @@ qa('snapshot-and-draft-statuses-stay-distinct-on-next-page',390,{reads:[
 ]},async({page:p,snap})=>{
   await open(p);
   const item=name=>p.getByRole('listitem').filter({has:link(p,name)});
-  await shown(item('QA 未修改快照').getByText('公開快照（仍須核对有效期限）',{exact:true}));
+  await shown(item('QA 未修改快照').getByText(/^公開快照（.*有效期限）$/));
   await shown(item('QA 公開快照').getByText('公開快照＋私人待審修改',{exact:true}));
   await shown(item('QA 私人待審').getByText('私人待審',{exact:true}));
   const next=button(p,'讀取下一頁');

@@ -107,7 +107,7 @@ function qa(name,width,responses,run) {
       await run({page,snap,record});
       assert.deepEqual(statuses(record),responses.reads.map(([p,status])=>[prefix+p,status]));
       clean(record);
-      record.result='PASS';
+      record.result=record.languageObservations?.some(x=>x.result==='FINDING')?'FINDING':'PASS';
     } catch (error) {
       record.result='FAIL';record.error=error.message;
       await snap('failure').catch(()=>{});throw error;
@@ -175,7 +175,7 @@ qa('saved-snapshot-preview-does-not-include-local-draft-edits',980,{reads:[
   assert.equal(snapshot.summary,doc.summary);
   assert.equal(snapshot.canonicalUrl,doc.canonicalUrl);
   assert.equal(snapshot.status,'PUBLISHED');
-  await shown(text(p,'公开与否仍取决于安全门槛和原查核時間；保存草稿不延長期限。'));
+  await shown(p.getByText(/原查核時間；保存草稿不延長期限。$/));
   assert.equal(await titleInput(p).inputValue(),'QA 這個名稱只在本機');
   assert.equal(await field(p,'自寫摘要').inputValue(),'QA 本機摘要');
   await snap('public-snapshot-and-local-changes');
@@ -203,4 +203,29 @@ qa('registered-evidence-is-read-then-applied-only-to-local-form',980,{reads:[
   await shown(option);
   await shown(button(p,'保存私人待審'));
   await snap('read-evidence-local-only');
+});
+
+// Check language independently of the working draft functionality. Chinese text
+// with a known simplified-character match is evidence of a finding, not PASS.
+qa('traditional-chinese-management-copy-observations',980,{reads:[
+  session,['/records',200,{items:[row(1,'QA 未修改快照','PUBLISHED')],nextCursor:null}],
+  session,['/records/'+doc.id,200,doc]
+]},async({page:p,snap,record})=>{
+  const simplified=/[对开与决门槛验]/gu;
+  const observations=[];
+  const observe=async(locator,line,tag)=>{
+    await shown(locator);
+    const value=await locator.innerText(), matches=[...new Set(value.match(simplified)??[])];
+    observations.push({line,text:value,simplified:matches,result:matches.length?'FINDING':'NO_FINDING'});
+    await locator.scrollIntoViewIfNeeded();
+    await snap(tag);
+  };
+  await open(p);
+  await observe(p.getByText(/^公開快照（.*有效期限）$/),40,'snapshot-list-copy');
+  await open(p,'/'+doc.id);
+  await shown(heading(p,'修改來源資料'));
+  await p.getByText('目前公開快照（不是待審內容）',{exact:true}).click();
+  await observe(p.getByText(/原查核時間；保存草稿不延長期限。$/),43,'snapshot-deadline-copy');
+  await observe(p.getByText(/^引用必須已由既有.*通道登記/),44,'registered-evidence-copy');
+  record.languageObservations=observations;
 });

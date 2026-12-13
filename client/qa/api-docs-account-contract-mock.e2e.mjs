@@ -110,7 +110,7 @@ function qa(name,width,scenario,locale='zh-TW') {
       assert.deepEqual(record.pageErrors,[]);
       assert.deepEqual(record.consoleErrors,[]);
       assert.deepEqual(record.blockedExternal,[]);
-      record.result='PASS';
+      record.result=record.routeReadability?.finding?'FINDING':'PASS';
     } catch (e) {record.result='FAIL';record.error=e.message;await snap('failure').catch(()=>{});throw e;}
     finally {evidence.push(record);await context.close();}
   });
@@ -180,5 +180,42 @@ qa('english-ai-docs-render-example-bodies-without-invoking-api',980,async({page:
   await one(p,'/ai/validate-image','POST','Check an image URL.','{ url }');
   await ai.scrollIntoViewIfNeeded();await snap('static-ai-examples');
   assert.equal(await p.locator('main input[type=file],main form').count(),0);
+  assert.deepEqual(record.requests,[]);
+},'en-US');
+
+qa('mobile-auth-label-can-compress-endpoint-into-short-fragments',390,async({page:p,snap,record})=>{
+  await p.goto(origin+route);
+  await p.evaluate(()=>document.fonts.ready);
+  const measures=[];
+  for(const [path,method] of [['/users/me/apikey','GET'],['/users/me/ai-prompt','POST']]){
+    const row=pathBlock(p,path,method);
+    await sh(row.getByText('🔒 Authentication required',{exact:true}));
+    const pathCode=row.locator('code').and(exact(p,path));
+    await pathCode.scrollIntoViewIfNeeded();
+    const size=await pathCode.evaluate(el=>{
+      const lines=new Map(),walker=document.createTreeWalker(el,NodeFilter.SHOW_TEXT);
+      for(let node=walker.nextNode();node;node=walker.nextNode()){
+        for(let i=0;i<node.length;i++){
+          const r=new Range();r.setStart(node,i);r.setEnd(node,i+1);
+          const rect=r.getBoundingClientRect();
+          const line=Math.round(rect.top);
+          lines.set(line,(lines.get(line)||'')+node.data[i]);
+        }
+      }
+      const label=el.parentElement.lastElementChild;
+      return {viewport:innerWidth,pathWidth:el.getBoundingClientRect().width,labelWidth:label.getBoundingClientRect().width,
+        rowWidth:el.parentElement.getBoundingClientRect().width,
+        lines:[...lines.values()]};
+    });
+    assert.equal(size.viewport,390);
+    assert.equal(size.lines.join(''),path);
+    assert(size.labelWidth>0 && size.pathWidth>0);
+    measures.push({path,method,...size,lineCount:size.lines.length,longestFragment:Math.max(...size.lines.map(x=>x.length))});
+    await snap(method.toLowerCase()+'-path-and-auth-label');
+  }
+  // Readability observation only. Never count the current wrapping as a success.
+  const finding=measures.some(x=>x.lineCount>=4 && x.longestFragment<=4);
+  record.routeReadability={finding,source:'client/src/pages/ApiDocsPage.tsx:71',measures};
+  console.log('API path readability:',JSON.stringify(record.routeReadability));
   assert.deepEqual(record.requests,[]);
 },'en-US');

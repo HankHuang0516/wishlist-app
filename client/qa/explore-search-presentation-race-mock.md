@@ -13,3 +13,7 @@ node --test qa/explore-search-presentation-race-mock.e2e.mjs
 - 980px：讀取中連按網格／列表控制不增加查詢；瀏覽器返回恢復前一版面但保留搜尋。
 
 資料都由本機假 GET 供應，無寫入、外連或正式資料。
+
+## macOS Chromium 148 複核
+
+舊測試在 `display=list` 進入網址後立即讀 DOM，這時 `aria-pressed` 與 `as-list` 仍是格狀。修正測試等按鈕與列表容器完成更新，純空白搜尋也等回應與輸入欄更新。三項原核對保留，仍確認版面切換不增加 GET。沒有改產品。

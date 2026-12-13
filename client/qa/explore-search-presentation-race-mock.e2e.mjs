@@ -157,6 +157,10 @@ const bodyFits = page => page.evaluate(()=>document.documentElement.scrollWidth<
 const exact=(p,text)=>p.getByText(text,{exact:true});
 const btn=(p,name)=>p.getByRole('button',{name,exact:true});
 const searchBox=p=>p.getByRole('textbox',{name:'搜尋商品或品牌',exact:true});
+const awaitSearchValue=(p,value)=>p.waitForFunction(v=>document.querySelector('input[aria-label="搜尋商品或品牌"]')?.value===v,value);
+const awaitSearchResponse=(p,q)=>p.waitForResponse(r=>{
+ const u=new URL(r.url());return u.origin===origin&&u.pathname==='/api/discovery'&&u.searchParams.get('q')===q&&r.status()===200;
+});
 const sortBox=p=>p.getByRole('combobox',{name:'排序',exact:true});
 const listing=p=>p.getByTestId('discovery-products');
 const busy=p=>p.getByText('正在尋找好物…',{exact:true});
@@ -171,15 +175,15 @@ qa('search-normalizes-whitespace-without-losing-emoji',390,async({page,reads,sna
  await page.goto(origin+'/explore?main=electronics&q=QA');
  await shown(product(page));
  const box=searchBox(page);
- await box.fill('   ');await box.press('Enter');await page.waitForURL(url=>!url.searchParams.has('q'));
- await shown(product(page));assert.equal(await box.inputValue(),'');
+ await box.fill('   ');await Promise.all([awaitSearchResponse(page,null),box.press('Enter')]);
+ await awaitSearchValue(page,'');await shown(product(page));
  await box.fill('  QA 📦  ');await box.press('Enter');
  await shown(btn(page,'QA 表情搜尋商品'));
- assert.equal(await box.inputValue(),'QA 📦');
+ await awaitSearchValue(page,'QA 📦');
  assert.equal(query(page).get('q'),'QA 📦');
  assert.equal(query(page).get('main'),'electronics');
  await snap('trimmed-emoji-query');
- await box.fill('');await box.press('Enter');await shown(product(page));
+ await box.fill('');await Promise.all([awaitSearchResponse(page,null),box.press('Enter')]);await awaitSearchValue(page,'');await shown(product(page));
  assert.equal(query(page).has('q'),false);
  assert.deepEqual(reads().map(r=>r.query.q??null),['QA',null,'QA 📦',null]);
  assert(reads().every(r=>r.query.main==='electronics'));
@@ -203,7 +207,7 @@ qa('clear-and-sort-discard-outdated-in-flight-results',980,async({page,options,r
  try {
    await box.fill('QA待清除');await box.press('Enter');
    await late.began.promise;await shown(busy(page));
-   await clear.click();await shown(product(page));
+   await clear.click();await awaitSearchValue(page,'');await shown(product(page));
    assert.equal(await box.inputValue(),'');
    assert.equal(query(page).has('q'),false);
    assert.equal(query(page).get('sort'),'price-desc');
@@ -213,7 +217,7 @@ qa('clear-and-sort-discard-outdated-in-flight-results',980,async({page,options,r
  assert.deepEqual(reads().map(r=>[r.query.q??null,r.query.sort??null]),[[null,null],['QA過時',null],['QA過時','price-desc'],['QA待清除','price-desc'],[null,'price-desc']]);
  await snap('clear-keeps-only-current-result');
 });
-qa('grid-list-rapid-toggles-while-reading-do-not-refetch',980,async({page,options,reads,snap})=>{
+qa('grid-list-rapid-toggles-while-reading-do-not-refetch',980,async({page,options,reads,snap,record})=>{
  await page.goto(origin+'/explore');await shown(product(page));
  const box=searchBox(page),grid=btn(page,'格狀顯示'),list=btn(page,'列表顯示');
  const loading=hold(options,q=>q.get('q')==='QA版面');
@@ -233,9 +237,15 @@ qa('grid-list-rapid-toggles-while-reading-do-not-refetch',980,async({page,option
  assert.equal(await listing(page).evaluate(el=>el.classList.contains('as-list')),false);
  await snap('grid-after-pending-read');
  await list.click();await page.waitForURL(url=>url.searchParams.get('display')==='list');
- assert.equal(await listing(page).evaluate(el=>el.classList.contains('as-list')),true);
+ const state=()=>page.evaluate(()=>({url:location.search, list:document.querySelector('[data-testid="discovery-products"]')?.classList.contains('as-list'), pressed:document.querySelector('[aria-label="列表顯示"]')?.getAttribute('aria-pressed')}));
+ record.atURL=await state();
+ // URL routing can update before React commits the selected button and grid class.
+ await shown(list.and(page.locator('[aria-pressed=true]')));
+ await shown(listing(page).and(page.locator('.as-list')));
+ record.afterRender=await state();
+ await snap('list-rendered-after-url');
  await page.goBack();await shown(grid.and(page.locator('[aria-pressed=true]')));
- assert.equal(await listing(page).evaluate(el=>el.classList.contains('as-list')),false);
+ await shown(listing(page).and(page.locator(':not(.as-list)')));
  assert.equal(query(page).get('q'),'QA版面');
  assert.equal(reads().length,2);
 });

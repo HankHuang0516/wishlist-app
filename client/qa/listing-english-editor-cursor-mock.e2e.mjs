@@ -78,6 +78,16 @@ async function setupCase(name,width,responses=good,signedIn=true,locale='zh-TW')
         return route.abort('blockedbyclient');
       }
       if (path==='/analytics-frame.html') return route.fulfill({contentType:'text/html',body:'<!doctype html><title>QA analytics disabled</title>'});
+      // The empty location picker still mounts MapLibre with a Taiwan overview.
+      // Point the real map at a synthetic raster style before it can resolve any CDN URLs.
+      if (path==='/src/lib/libertyZhHantStyle.ts') {
+        const style={version:8,sources:{qa:{type:'raster',tiles:[origin+'/__qa-map-tile/{z}/{x}/{y}.png'],tileSize:256,maxzoom:16}},layers:[{id:'qa',type:'raster',source:'qa'}]};
+        return route.fulfill({contentType:'application/javascript',body:'export const libertyZhHantStyle='+JSON.stringify(style)+';'});
+      }
+      if (/^\/__qa-map-tile\/\d+\/\d+\/\d+\.png$/.test(path)&&!u.search) {
+        record.localMapTiles=(record.localMapTiles||0)+1;
+        return route.fulfill({contentType:'image/png',body:Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jf2sAAAAASUVORK5CYII=','base64')});
+      }
       if (!path.startsWith('/api/')) return route.continue();
       const entry={method:req.method(),path,query:Object.fromEntries(u.searchParams)};
       record.requests.push(entry);

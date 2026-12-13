@@ -59,6 +59,14 @@ export function validatedFlickrSource(raw: string, photoId: string) {
 const IMAGE_LABELS = ['Large 1600', 'Large', 'Medium 800', 'Medium 640', 'Medium', 'Small 400', 'Small 320'];
 const THUMBNAIL_LABELS = ['Small 320', 'Small'];
 const CROPPED_LABELS = new Set(['Square', 'Large Square']);
+// Flickr links a private photo's original only for an hour or so (`?s=…`), so a photo needs a rendition of its own.
+// One under 320px on its long side is enlarged to 320px before upload: Flickr then lists "Small 320" for it.
+const MIN_LONG_SIDE = 320;
+
+/** Whether Flickr gave this rendition a link that lasts: an expiring or foreign one cannot be kept. */
+function lasting(size: FlickrSize, photoId: string) {
+    try { validatedFlickrSource(size.source, photoId); return true; } catch { return false; }
+}
 
 function longSide(size: FlickrSize) {
     const width = Number(size.width), height = Number(size.height);
@@ -67,13 +75,15 @@ function longSide(size: FlickrSize) {
 
 /**
  * The first wanted rendition Flickr lists. A photo smaller than every wanted rendition still has the uncropped ones
- * Flickr does list (its original, and anything smaller), so the largest of those that fits is used rather than the
- * photo being refused. A large photo whose renditions are missing still fails: its original does not fit.
+ * Flickr does list (its original, and anything smaller), so the largest of those that fits and has a lasting link is
+ * used rather than the photo being refused. A private photo's original links only for an hour, so it is never the one
+ * chosen. A large photo whose renditions are missing still fails: its original does not fit.
  */
 function source(sizes: FlickrSize[], photoId: string, labels: string[], fitWithin: number) {
     const selected = labels.map(label => sizes.find(size => size.label === label)).find(Boolean)
         ?? sizes.map(size => ({ size, long: longSide(size) }))
-            .filter((entry): entry is { size: FlickrSize; long: number } => entry.long !== undefined && entry.long <= fitWithin && !CROPPED_LABELS.has(entry.size.label))
+            .filter((entry): entry is { size: FlickrSize; long: number } => entry.long !== undefined && entry.long <= fitWithin &&
+                !CROPPED_LABELS.has(entry.size.label) && lasting(entry.size, photoId))
             .sort((a, b) => b.long - a.long)[0]?.size;
     if (!selected) {
         // Labels and pixel sizes only: enough to tell a small photo from a Flickr outage, and nothing private.
@@ -98,7 +108,10 @@ export class ListingFlickrStorage {
         let photoId: string | undefined;
         try {
             // The APP encoder already strips EXIF; this JPEG is the Flickr master.
-            const jpeg = await sharp(image).jpeg({ quality: 85, mozjpeg: true }).toBuffer();
+            const { width = 0, height = 0 } = await sharp(image).metadata();
+            const master = Math.max(width, height) < MIN_LONG_SIDE
+                ? sharp(image).resize(MIN_LONG_SIDE, MIN_LONG_SIDE, { fit: 'inside' }) : sharp(image);
+            const jpeg = await master.jpeg({ quality: 85, mozjpeg: true }).toBuffer();
             // The opaque media ID lets an operator reconcile an upload if the process dies before DB commit.
             const params = { title: `Wishlist AI photo ${mediaId}`, tags: `wishlist-app native-media-${mediaId}`,
                 is_public: '0', is_friend: '0', is_family: '0', hidden: '2' };
@@ -108,7 +121,12 @@ export class ListingFlickrStorage {
             const uploaded = await this.fetchImpl(UPLOAD_URL, { method: 'POST', body: form, redirect: 'error', signal: AbortSignal.timeout(30_000) });
             const xml = await uploaded.text();
             photoId = uploaded.ok ? xml.match(/<photoid>(\d+)<\/photoid>/)?.[1] : undefined;
-            if (!photoId || !/^[0-9]{1,30}$/.test(photoId)) throw new FlickrMediaUnavailable();
+            if (!photoId || !/^[0-9]{1,30}$/.test(photoId)) {
+                // Flickr's own error code and message (for example "5 Filetype was not recognised"): nothing private.
+                const refused = xml.match(/<err code="(\d+)" msg="([^"]{0,100})/);
+                console.warn('Flickr refused the upload:', uploaded.status, refused ? `${refused[1]} ${refused[2]}` : 'no photo id');
+                throw new FlickrMediaUnavailable();
+            }
             const response = await this.rest('flickr.photos.getSizes', { photo_id: photoId });
             const sizes = (response as { sizes?: { size?: FlickrSize[] } }).sizes?.size;
             if (!Array.isArray(sizes)) throw new FlickrMediaUnavailable();

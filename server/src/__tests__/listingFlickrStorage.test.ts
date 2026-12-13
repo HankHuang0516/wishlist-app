@@ -60,12 +60,59 @@ describe('native Flickr media adapter', () => {
         expect(fetcher).toHaveBeenCalledTimes(3);
     });
     // What Flickr lists for a photo depends on the photo's own size: nothing larger than it (within a small tolerance).
-    const flickr = (listed: Array<[string, string, number | string, number | string]>) => jest.fn().mockImplementation(async (_url: string, init: RequestInit) =>
+    const flickr = (listed: Array<[string, string, number | string, number | string, string?]>) => jest.fn().mockImplementation(async (_url: string, init: RequestInit) =>
         init.body instanceof FormData ? new Response('<rsp stat="ok"><photoid>123456</photoid></rsp>')
             : init.method === 'POST' ? Response.json({ stat: 'ok' })
-                : Response.json({ stat: 'ok', sizes: { size: listed.map(([label, suffix, width, height]) =>
-                    ({ label, width, height, source: `https://live.staticflickr.com/22/123456_abc${suffix}.jpg` })) } }));
+                : Response.json({ stat: 'ok', sizes: { size: listed.map(([label, suffix, width, height, query = '']) =>
+                    ({ label, width, height, source: `https://live.staticflickr.com/22/123456_abc${suffix}.jpg${query}` })) } }));
     const at = (suffix: string) => `https://live.staticflickr.com/22/123456_abc${suffix}.jpg`;
+    // How Flickr links the original of a private photo: signed, and good for about an hour.
+    const expiring = '?s=eyJpIjoxMjM0NTYsImUiOjE3OTcxNjE3NTksInMiOiJzeW50aGV0aWMiLCJ2IjoxfQ';
+    const sent = async (fetcher: jest.Mock) => {
+        const photo = (fetcher.mock.calls.find(([, init]) => init.body instanceof FormData)?.[1].body as FormData).get('photo') as Blob;
+        const { width, height } = await sharp(Buffer.from(await photo.arrayBuffer())).metadata();
+        return [width, height];
+    };
+    it('enlarges a photo under 320px on its long side before upload, and sends a larger one as it is', async () => {
+        const photo = (width: number, height: number) => sharp({ create: { width, height, channels: 3, background: '#ffffff' } }).jpeg().toBuffer();
+        const tiny = flickr([['Small 320', '_n', 320, 192]]);
+        await new ListingFlickrStorage(tiny as typeof fetch).upload(randomUUID(), await photo(264, 158));
+        const [width, height] = await sent(tiny);
+        expect(width).toBe(320); expect(Math.abs(Number(height) - 320 * 158 / 264)).toBeLessThanOrEqual(1);
+        const tall = flickr([['Small 320', '_n', 120, 320]]);
+        await new ListingFlickrStorage(tall as typeof fetch).upload(randomUUID(), await photo(30, 80));
+        expect(await sent(tall)).toEqual([120, 320]);
+        const usual = flickr([['Small 320', '_n', 320, 240], ['Small 400', '_w', 400, 300]]);
+        await new ListingFlickrStorage(usual as typeof fetch).upload(randomUUID(), await photo(400, 300));
+        expect(await sent(usual)).toEqual([400, 300]);
+    });
+    it('never keeps an original whose link expires, as Flickr gives a private photo, and takes a lasting rendition', async () => {
+        // What Flickr listed for a 264x158 photo uploaded as it was, which used to be refused with 503.
+        const fetcher = flickr([['Square', '_s', 75, 75], ['Large Square', '_q', 150, 150], ['Thumbnail', '_t', 100, 60],
+            ['Small', '_m', 240, 144], ['Original', '_o', 264, 158, expiring]]);
+        expect(await new ListingFlickrStorage(fetcher as typeof fetch).upload(randomUUID(), await jpeg()))
+            .toEqual({ photoId: '123456', imageSource: at('_m'), thumbnailSource: at('_m') });
+        expect(fetcher).toHaveBeenCalledTimes(2);
+        const warned = jest.spyOn(console, 'warn').mockImplementation(() => undefined);
+        try {
+            const onlyExpiring = flickr([['Square', '_s', 75, 75], ['Original', '_o', 90, 60, expiring]]);
+            await expect(new ListingFlickrStorage(onlyExpiring as typeof fetch).upload(randomUUID(), await jpeg())).rejects.toThrow(FlickrMediaUnavailable);
+            expect(onlyExpiring).toHaveBeenCalledTimes(3);
+            expect(warned).toHaveBeenCalledTimes(1);
+        } finally { warned.mockRestore(); }
+    });
+    it('logs the code and message Flickr refuses an upload with, and has nothing to remove', async () => {
+        const warned = jest.spyOn(console, 'warn').mockImplementation(() => undefined);
+        try {
+            const fetcher = jest.fn().mockResolvedValue(new Response('<rsp stat="fail"><err code="5" msg="Filetype was not recognised" /></rsp>'));
+            await expect(new ListingFlickrStorage(fetcher as typeof fetch).upload(randomUUID(), await jpeg())).rejects.toThrow(FlickrMediaUnavailable);
+            expect(fetcher).toHaveBeenCalledTimes(1);
+            expect(warned).toHaveBeenCalledWith('Flickr refused the upload:', 200, '5 Filetype was not recognised');
+            const down = jest.fn().mockResolvedValue(new Response('<html>busy</html>', { status: 502 }));
+            await expect(new ListingFlickrStorage(down as typeof fetch).upload(randomUUID(), await jpeg())).rejects.toThrow(FlickrMediaUnavailable);
+            expect(warned).toHaveBeenLastCalledWith('Flickr refused the upload:', 502, 'no photo id');
+        } finally { warned.mockRestore(); }
+    });
     it('keeps a photo smaller than every usual rendition, using the largest uncropped one Flickr lists', async () => {
         // A 179x277 source photo: no "Small 320", which is the least the image used to need.
         const fetcher = flickr([['Square', '_s', 75, 75], ['Large Square', '_q', 150, 150], ['Thumbnail', '_t', 65, 100],

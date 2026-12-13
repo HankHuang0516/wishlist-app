@@ -123,14 +123,15 @@ async function warmup() {
   } catch(e){console.error(JSON.stringify({requests:record.requests,pageErrors:record.pageErrors,unexpected:record.unexpected,consoleErrors:record.consoleErrors,page:(await page.locator('body').innerText()).slice(0,1600)}));throw e;} finally {await context.close();}
 }
 function qa(name,width,responses,run,signedIn=true) {
-  test(name,{timeout:45000},async()=>{
+  test(name,{timeout:45000},async t=>{
     const {page,context,snap,record}=await setupCase(name,width,responses,signedIn);
     try {
       await run({page,snap,record});
       assert.deepEqual(statuses(record),responses.account.map(r=>r.status));
       assert.deepEqual(record.requests.filter(r=>r.path===targetPath).map(r=>r.status),(responses.targets||[]).map(r=>r.status));
       clean(record);
-      record.result='PASS';
+      record.result=record.spacing ? (record.spacing.gapPx<6?'FINDING':'OBSERVED') : 'PASS';
+      if(record.spacing)t.diagnostic(record.result+' (not PASS coverage): '+record.spacing.gapPx+' CSS px at '+width+'px; target ≥6px');
     } catch (error) {
       record.result='FAIL';record.error=error.message;
       await snap('failure').catch(()=>{});throw error;
@@ -222,3 +223,75 @@ qa('guest-copy-returns-to-original-public-list-after-login',390,good,async({page
  assert.equal(reads(record).length,0);
  await snap('guest-login-next');
 },false);
+
+// Existing issue, recorded separately from PASS coverage. Compare actual hit-box
+// edges, not the visual text baselines or the amount of white space around them.
+for (const width of [390,980]) {
+ qa('finding-copy-target-actions-spacing-'+width,width,{...good,targets:[success([])]},async({page,snap,record})=>{
+   const d=await open(page);
+   await shown(plain(d,noTarget));
+   const reload=fetchAgain(d),create=d.getByRole('link',{name:'建立我的清單',exact:true});
+   await shown(reload);await shown(create);
+   await create.scrollIntoViewIfNeeded();
+   const bounds=await Promise.all([reload.boundingBox(),create.boundingBox()]);
+   assert(bounds.every(box=>box && box.width>0 && box.height>0));
+   const [a,b]=bounds;
+   const dx=Math.max(0,a.x-b.x-b.width,b.x-a.x-a.width);
+   const dy=Math.max(0,a.y-b.y-b.height,b.y-a.y-a.height);
+   const gap=Math.hypot(dx,dy);
+   record.spacing={gapPx:Number(gap.toFixed(2)),thresholdPx:6,viewport:width,
+      first:'重新讀取我的清單',second:'建立我的清單',rects:bounds};
+   await snap('adjacent-action-targets');
+ });
+}
+const ownerList={...list,userId:user.id,user:{id:user.id,name:'合成清單本人'},isPublic:false};
+const ownerReads={account:[{status:200,body:ownerList}]};
+const input=(p,n)=>p.getByRole('textbox',{name:n,exact:true});
+async function editItem(page){
+ await page.goto(origin+path);await shown(heading(page,list.title));
+ await button(page,'查看願望 '+wish.name).click();
+ const d=page.getByRole('dialog',{name:wish.name,exact:true});
+ await shown(d);
+ await button(d,'編輯願望').click();
+ const editor=page.getByRole('dialog',{name:'編輯願望 · '+wish.name,exact:true});
+ await shown(editor);
+ return editor;
+}
+qa('legacy-owner-draft-keeps-separated-fields-and-notes-boundaries',980,ownerReads,async({page,snap})=>{
+ const d=await editItem(page);
+ const title=input(d,'願望名稱'),price=input(d,'原網站參考價格'),budget=input(d,'最高預算');
+ const currency=input(d,'參考價格幣別'),budgetCurrency=input(d,'預算幣別'),notes=input(d,'備註');
+ for(const [entry,value] of [[title,wish.name],[price,'59'],[budget,'750.75'],[currency,'TWD'],[budgetCurrency,'TWD'],[notes,wish.notes]]){
+  await shown(entry);assert.equal(await entry.inputValue(),value);
+ }
+ await notes.fill('  合成備註 📷  ');
+ assert.equal(await notes.inputValue(),'  合成備註 📷  ');
+ await notes.fill('');assert.equal(await notes.inputValue(),'');
+ await notes.focus();await page.keyboard.insertText('記'.repeat(1000));
+ assert.equal(await notes.inputValue(),'記'.repeat(1000));
+ await page.keyboard.insertText('超出');assert.equal(await notes.inputValue(),'記'.repeat(1000));
+ await notes.scrollIntoViewIfNeeded();await snap('legacy-notes-limit');
+ await button(d,'取消').click();
+ const details=page.getByRole('dialog',{name:wish.name,exact:true});
+ await shown(details);await shown(plain(details,wish.notes));
+ await button(details,'關閉').click();
+});
+qa('legacy-owner-inline-validation-never-sends-incomplete-draft',390,ownerReads,async({page,snap,record})=>{
+ const d=await editItem(page);
+ const name=input(d,'願望名稱'),budget=input(d,'最高預算'),currency=input(d,'預算幣別');
+ const save=button(d,'儲存');
+ const error=message=>d.getByRole('alert').filter({hasText:message});
+ const before=record.requests.length;
+ await name.fill('   ');await save.click();
+ await shown(error('名稱需1–200字，備註最多1000字。'));
+ await name.fill(wish.name);await budget.fill('-0.01');await save.click();
+ await shown(error('價格與預算須為非負金額，最多兩位小數。'));
+ await budget.fill('750.75');await currency.fill('ZZZ');await save.click();
+ await shown(error('請使用支援的幣別，例如 TWD、USD、JPY。'));
+ assert.equal(record.requests.length,before);
+ await error('請使用支援的幣別，例如 TWD、USD、JPY。').scrollIntoViewIfNeeded();
+ await snap('legacy-invalid-currency-no-send');
+ await button(d,'取消').click();
+ const details=page.getByRole('dialog',{name:wish.name,exact:true});
+ await shown(details);await shown(plain(details,'750.75 TWD'));await shown(plain(details,'59 TWD'));
+});

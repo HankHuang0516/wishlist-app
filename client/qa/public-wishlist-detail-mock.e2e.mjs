@@ -166,3 +166,52 @@ qa('public-detail-404-then-empty',390,{account:[{status:404},{status:200,body:{.
  await snap('missing');await button(page,'重新讀取清單').click();
  await shown(plain(page,'此願望清單目前是空的。'));await snap('empty');
 });
+
+// Product findings: keep the desired behavior assertions active; a repro exits nonzero.
+qa('public-detail-finding-guest-join-hit-target',390,good,async({page,record})=>{
+ await page.goto(origin+path);
+ await shown(heading(page,list.title));
+ const join=page.getByRole('link',{name:'立即加入',exact:true});
+ await shown(join);
+ assert.equal(await join.getAttribute('href'),'/register');
+ const hit=await join.evaluate(link=>{
+   const box=link.getBoundingClientRect();
+   const x=box.left+box.width/2, y=box.top+box.height/2;
+   const top=document.elementFromPoint(x,y);
+   const behind=top?.closest('a,button,nav') ?? top;
+   return {
+     viewport:{width:innerWidth,height:innerHeight},
+     center:{x,y},joinZ:getComputedStyle(link.parentElement).zIndex,
+     receivedByJoin:top!==null&&(top===link||link.contains(top)),
+     hitTag:behind?.tagName??null,hitHref:behind?.getAttribute('href')??null,
+     hitLabel:behind?.textContent.trim()??null,
+     hitFixedZ:top?.closest('.fixed') ? getComputedStyle(top.closest('.fixed')).zIndex : null
+   };
+ });
+ record.finding=hit;
+ assert.deepEqual(statuses(record),[200]);clean(record);
+ assert.equal(hit.receivedByJoin,true,'加入按鈕中心應由加入按鈕本身或其子元素收到：'+JSON.stringify(hit));
+});
+qa('public-detail-finding-404-no-translation-key',390,{account:[{status:404}]},async({page,record})=>{
+ await page.goto(origin+path);
+ const main=page.getByRole('main');
+ await shown(plain(main,'目前找不到此清單。'));
+ const dash=main.getByRole('link',{name:'返回我的清單',exact:true});
+ const signIn=main.locator('a[href^="/login?next="]');
+ await shown(dash);await shown(signIn);
+ const pair=await dash.evaluate(a=>{
+   const b=a.nextElementSibling;
+   const first=a.getBoundingClientRect(), second=b?.getBoundingClientRect();
+   return {
+     dashboard:a.innerText,login:b?.textContent?.trim()??null,
+     combined:a.parentElement.innerText,
+     gapPx:second?Math.round((second.left-first.right)*100)/100:null,
+     sameRow:second?Math.abs(second.top-first.top)<1:null
+   };
+ });
+ const text=await main.innerText();
+ record.finding=pair;
+ assert.deepEqual(statuses(record),[404]);clean(record);
+ assert.doesNotMatch(text,/\b(?:auth|nav|common|wishlist|detail)\.[a-z][a-z0-9._-]*\b/i,
+   '404 顯示文字不得出現未翻譯鍵：'+JSON.stringify(pair));
+});

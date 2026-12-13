@@ -44,7 +44,35 @@ async function setupCase(name,width) {
     const context=await browser.newContext({viewport:{width,height:820},locale:'en-US'});
     const page=await context.newPage();
     const record={name,width,sourceCommit,chromium:browser.version(),executedAt:new Date().toISOString(),requests:[],blockedExternal:[],unexpected:[],pageErrors:[],consoleErrors:[],screens:[]};
-    const snap=async (tag,options={})=>{ const file=name+'-'+tag+'.jpg'; await page.screenshot({path:join(output,file),type:'jpeg',quality:68,animations:'disabled',mask:[page.locator('a[href^="mailto:"], input[type=email]')],...options});record.screens.push(file); };
+    const snap=async tag=>{
+      // Redact actual DOM content, not rectangles calculated from a scrolling page.
+      const redaction=await page.evaluate(async()=>{
+        const links=[...document.querySelectorAll('a[href^="mailto:" i]')];
+        const fields=[...document.querySelectorAll('input[type="email" i]')];
+        for(const link of links){
+          link.textContent='Email redacted';
+          for(const attr of ['href','title','aria-label','aria-describedby','download','target'])link.removeAttribute(attr);
+        }
+        for(const field of fields){
+          field.value='';
+          for(const attr of ['value','title','aria-description'])field.removeAttribute(attr);
+          field.placeholder='Email redacted';
+        }
+        await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
+        const texts=[document.body.innerText,...[...document.querySelectorAll('input,textarea,[contenteditable]')]
+          .filter(el=>el.getClientRects().length&&getComputedStyle(el).visibility==='visible')
+          .flatMap(el=>[el.value??'',el.getAttribute('placeholder')??''])];
+        return {links:links.length,fields:fields.length,visibleAt:texts.some(t=>t.includes('@')),
+          mailtoRemaining:document.querySelectorAll('a[href^="mailto:" i]').length};
+      });
+      record.redactions??=[];
+      record.redactions.push({tag,...redaction});
+      assert.equal(redaction.visibleAt,false,'Email separator still present in rendered text; do not take a screenshot');
+      assert.equal(redaction.mailtoRemaining,0,'A mailto link remained before capture');
+      const file=name+'-'+tag+'.jpg';
+      await page.screenshot({path:join(output,file),type:'jpeg',quality:68,animations:'disabled'});
+      record.screens.push(file);
+    };
     page.on('pageerror', error=>record.pageErrors.push(error.stack || error.message));
     page.on('popup', popup=>{record.unexpected.push('unexpected new window');void popup.close().catch(()=>{});});
     page.on('console', message=>{ if (message.type()==='error') record.consoleErrors.push({text:message.text(),url:message.location().url}); });

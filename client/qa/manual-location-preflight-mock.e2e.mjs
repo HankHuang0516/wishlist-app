@@ -136,7 +136,8 @@ function qa(name,width,responses,run,signedIn=true) {
       await run({page,snap,record});
       assert.deepEqual(statuses(record),responses.account.map(r=>r.status));
       clean(record);
-      record.result='PASS';
+      record.result=record.layoutResult==='FINDING'?'FINDING':'PASS';
+      if(record.result==='FINDING') console.log('FINDING '+name+': '+record.layoutChecks.filter(c=>!c.pass).map(c=>c.name).join(', '));
     } catch (error) {
       record.result='FAIL';record.error=error.message;
       await snap('failure').catch(()=>{});throw error;
@@ -165,6 +166,66 @@ const entry=async p=>{
 const locationEmpty='尚未選位置；可以先儲存草稿';
 const county=p=>p.getByRole('combobox',{name:'縣市',exact:true});
 const district=p=>p.getByRole('combobox',{name:'行政區',exact:true});
+// Check actual ink boxes / control hit targets at the scroll position left by
+// the user's action. Do not scroll for the verdict; reveal afterward for evidence.
+async function viewportExposure(locator, kind) {
+ return locator.evaluate((el,kind)=>{
+  const rect=r=>[r.left,r.top,r.right,r.bottom].map(n=>Math.round(n*10)/10);
+  const bar=[...document.querySelectorAll('button')].find(b=>b.textContent.trim()==='儲存商品草稿（不公開）')?.closest('.sticky');
+  const nav=[...document.querySelectorAll('.fixed.bottom-0')].find(x=>x.getBoundingClientRect().height>0&&x.querySelector('a'));
+  const range=document.createRange();range.selectNodeContents(el);
+  const boxes=(kind==='text'?[...range.getClientRects()]:[el.getBoundingClientRect()]).filter(r=>r.width>0&&r.height>0);
+  const misses=[];
+  let tested=0;
+  for(const r of boxes){
+   for(const fx of [0.05,0.25,0.5,0.75,0.95])for(const fy of [0.1,0.5,0.9]){
+    const x=r.left+r.width*fx,y=r.top+r.height*fy;
+    tested++;
+    if(x<0||y<0||x>=innerWidth||y>=innerHeight){misses.push({x,y,reason:'outside-viewport'});continue;}
+    const hit=document.elementFromPoint(x,y);
+    if(!hit||!el.contains(hit)){
+     const reason=(bar?.contains(hit)?'sticky-actions':nav?.contains(hit)?'bottom-navigation':'other-element');
+     misses.push({x,y,reason,hit:hit?.tagName??null});
+    }
+   }
+   if(r.left<-0.5||r.top<-0.5||r.right>innerWidth+0.5||r.bottom>innerHeight+0.5)
+    misses.push({reason:'clipped-by-viewport-edge'});
+  }
+  const style=getComputedStyle(el);
+  return {pass:tested>0&&misses.length===0&&style.visibility==='visible'&&Number(style.opacity)>0,
+   viewport:[innerWidth,innerHeight],scrollY:Math.round(scrollY),target:boxes.map(rect),
+   actionBar:bar?rect(bar.getBoundingClientRect()):null,bottomNav:nav?rect(nav.getBoundingClientRect()):null,tested,misses};
+ },kind);
+}
+async function recordVisibility(record,snap,tag,notice,controls=[]) {
+ const targets=[['notice',notice,'text'],...controls.map(([name,loc])=>[name,loc,'control'])];
+ const checks=[];
+ for(const [name,loc,kind] of targets)checks.push({name,...await viewportExposure(loc,kind)});
+ // Store the full viewport before any diagnostic scrolling, even if the notice is hidden.
+ await snap(tag+'-original-viewport');
+ const failed=checks.filter(c=>!c.pass);
+ record.layoutChecks=checks;
+ record.layoutResult=failed.length?'FINDING':'PASS';
+ if(failed.length){
+  if(record.width===390){
+   // A small, ordinary scroll shows what intrudes into the warning's space.
+   // Keep it separate from both the untouched verdict and the centered close-up.
+   await notice.evaluate(()=>window.scrollBy({top:100,behavior:'instant'}));
+   record.noticeAfter100pxScroll=await viewportExposure(notice,'text');
+   await snap(tag+'-after-100px-scroll');
+  }
+  // This is evidence of what the text says, not a workaround or a passing retest.
+  await notice.evaluate(el=>el.scrollIntoView({block:'center',inline:'nearest',behavior:'instant'}));
+  record.revealedNotice=await viewportExposure(notice,'text');
+  await snap(tag+'-notice-after-scroll');
+  if(controls.length&&failed.some(c=>c.name!=='notice')){
+   await controls[0][1].evaluate(el=>el.scrollIntoView({block:'center',inline:'nearest',behavior:'instant'}));
+   record.revealedControls=[];
+   for(const [name,loc] of controls)record.revealedControls.push({name,...await viewportExposure(loc,'control')});
+   await snap(tag+'-selectors-after-scroll');
+  }
+ }
+}
 const noPlaceRequests=record=>assert.deepEqual(record.requests.filter(x=>x.path.startsWith('/api/places/')),[]);
 async function emptyLocation(p) {
  await shown(text(p,locationEmpty));
@@ -199,19 +260,21 @@ qa('no-geolocation-api-explains-manual-options-without-moving-map',980,good,asyn
  const control=button(page,'使用目前位置');
  const size=await control.boundingBox();assert(size&&size.width>=44&&size.height>=44);
  await control.focus();await control.press('Enter');
- await shown(text(page,'這個瀏覽器無法取得目前位置；可以用路名、地標搜尋或在地圖上點選'));
+ const notice=text(page,'這個瀏覽器無法取得目前位置；可以用路名、地標搜尋或在地圖上點選');
+ await shown(notice);
  assert.equal(await page.evaluate(()=>window.qaGeoCalls),0);
  await emptyLocation(page);
  noPlaceRequests(record);
- await snap('unsupported-browser');
+ await recordVisibility(record,snap,'unsupported-browser',notice,[['county',county(page)],['district',district(page)]]);
 });
 qa('mock-position-outside-taiwan-does-not-select-or-look-up-location',390,{...good,locationMode:'outside'},async({page,snap,record})=>{
  await entry(page);
  await button(page,'使用目前位置').click();
- await shown(text(page,'請選擇台灣範圍內的商品位置'));
+ const notice=text(page,'請選擇台灣範圍內的商品位置');
+ await shown(notice);
  assert.equal(await page.evaluate(()=>window.qaGeoCalls),1);
  await emptyLocation(page);
  assert.equal(await page.locator('.maplibregl-marker').count(),0);
  noPlaceRequests(record);
- await snap('outside-rejected');
+ await recordVisibility(record,snap,'outside-rejected',notice);
 });

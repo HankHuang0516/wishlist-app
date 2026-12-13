@@ -142,6 +142,35 @@ const ready=async p=>{
 };
 const name=p=>p.getByRole('textbox',{name:'商品名稱',exact:true});
 const description=p=>p.getByRole('textbox',{name:'商品說明（草稿可留白）',exact:true});
+async function exposure(loc,kind){
+ return loc.evaluate((el,kind)=>{
+   const range=document.createRange();range.selectNodeContents(el);
+   const boxes=kind==='control'?[el.getBoundingClientRect()]:[...range.getClientRects()].filter(r=>r.width&&r.height);
+   const action=[...document.querySelectorAll('fieldset button')].find(b=>b.textContent==='儲存商品草稿（不公開）')?.parentElement;
+   const bar=action?.getBoundingClientRect();
+   const rect=r=>r?{left:r.left,top:r.top,right:r.right,bottom:r.bottom}:null;
+   let covered=0, clipped=0, tested=0;
+   for(const r of boxes){
+     for(const ypos of [.15,.5,.85])for(const xpos of [.15,.5,.85]){
+       const x=r.left+xpos*r.width,y=r.top+ypos*r.height;
+       if(x<0||x>=innerWidth||y<0||y>=innerHeight){clipped++;continue;}
+       tested++;
+       if(action?.contains(document.elementFromPoint(x,y)))covered++;
+     }
+   }
+   return {tested,covered,clipped,target:boxes.map(rect),actionBar:rect(bar),viewport:[innerWidth,innerHeight]};
+ },kind);
+}
+async function observe(record,snap,target,kind,tag){
+ const initial=await exposure(target,kind);
+ await snap(tag+'-initial');
+ await target.evaluate(el=>el.scrollIntoView({block:'center',inline:'nearest',behavior:'instant'}));
+ const centered=await exposure(target,kind);
+ await snap(tag+'-centered');
+ record.layout={initial,centered,
+   result:initial.covered||centered.covered?'FINDING':'OBSERVATION',
+ };
+}
 const price=p=>p.getByRole('textbox',{name:'賣家售價（TWD，草稿可留白）',exact:true});
 
 qa('guest-manual-deep-link-preserves-sign-in-destination',390,{account:[]},async({page,snap,record})=>{
@@ -166,7 +195,8 @@ qa('private-photo-read-retry-keeps-typed-text-without-saving',390,{account:[{sta
  await name(page).fill('QA 未送文字草稿');
  await description(page).fill('合成說明，未發送。');
  assert.equal(await price(page).inputValue(),'');
- await warning.scrollIntoViewIfNeeded();await snap('photo-error-draft-still-editable');
+ await warning.scrollIntoViewIfNeeded();
+ await observe(record,snap,photos.locator('label:has(input[type=file])'),'control','private-photo-button-exposure');
  await button(photos,'重新讀取私人照片').click();
  await warning.waitFor({state:'hidden'});
  assert.equal(await name(page).inputValue(),'QA 未送文字草稿');
@@ -195,6 +225,6 @@ qa('optional-price-and-more-than-one-delivery-preview-without-location',980,good
  await shown(plain(page,'地點尚未設定 · 尚未選位'));
  await shown(plain(page,'可面交 可寄送'));
  await shown(page.getByRole('button',{name:'確認並公開刊登',exact:true}));
- await snap('preview-keeps-price-and-location-unset');
+ await observe(record,snap,plain(page,'可面交 可寄送'),'text','delivery-text-exposure');
  assert.equal(record.requests.some(r=>r.path.startsWith('/api/places/')),false);
 });

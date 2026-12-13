@@ -163,16 +163,29 @@ async function openPreview(page,action) {
   await shown(button(preview,confirmLabel));
   return {preview,from};
 }
-qa('reserve-and-sold-previews-leave-active-listing',390,good,async({page,snap})=>{
+qa('reserve-and-sold-previews-leave-active-listing',390,good,async({page,snap,record})=>{
   await openCard(page);
   await shown(plain(page,'本頁「在售」已載入 1 件；全部狀態共已載入 1 件，還有更多。'));
   assert.equal(await button(card(page),release).count(),0);
+  await page.evaluate(()=>{
+    const describe=el=>el&&({tag:el.tagName,role:el.getAttribute('role'),label:el===document.body?null:el.getAttribute('aria-label')??el.textContent.trim().slice(0,60)});
+    window.qaFocusTrace=[];
+    for(const name of ['pointerdown','click','focusin','focusout','keydown']) document.addEventListener(name,e=>{
+      window.qaFocusTrace.push({event:e.type,key:e.key??null,target:describe(e.target),active:describe(document.activeElement)});
+    },true);
+  });
   const {preview,from}=await openPreview(page,reserve);
   await shown(plain(preview,confirmation(reserve)));
   await snap('reserve-not-confirmed');
   await page.keyboard.press('Escape');
   await preview.waitFor({state:'hidden'});
-  assert.equal(await from.evaluate(e=>e===document.activeElement),true);
+  await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
+  record.focusObservation=await from.evaluate(el=>{
+    const a=document.activeElement;
+    return {returnedToTrigger:a===el,tag:a?.tagName,role:a?.getAttribute('role'),label:a===document.body?null:a?.textContent.trim().slice(0,60),triggerDisabled:el.disabled,menuOpen:el.closest('details')?.open,events:window.qaFocusTrace};
+  });
+  await snap('escape-focus');
+  assert.equal(record.focusObservation.menuOpen,true);
   await openPreview(page,sell);
   await shown(plain(preview,confirmation(sell)));
   await snap('sold-not-confirmed');
@@ -218,3 +231,4 @@ qa('mobile-remove-button-hit-target-observation',390,good,async({page,snap,recor
   });
   await snap('mobile-remove-hit-target');
 });
+

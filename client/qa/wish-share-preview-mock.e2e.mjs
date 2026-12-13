@@ -208,3 +208,27 @@ qa('mock-share-dismissal-and-clipboard-failure-keep-manual-preview',390,{account
  assert.equal(await preview(d).inputValue(),expected);
  await snap('manual-fallback');
 });
+qa('share-menu-label-has-readable-contrast',390,{account:[listReply,detail,shareReply]},async({page,snap,record})=>{
+ const d=await openPreview(page);await shown(preview(d));
+ const menu=button(d,'開啟分享選單');await shown(menu);
+ record.shareMenuContrast=await menu.evaluate(el=>{
+   const ctx=document.createElement('canvas').getContext('2d');
+   const rgb=css=>{
+     ctx.clearRect(0,0,1,1);ctx.fillStyle=css;ctx.fillRect(0,0,1,1);
+     return [...ctx.getImageData(0,0,1,1).data];
+   };
+   const blend=(top,bottom)=>top.slice(0,3).map((v,i)=>v*top[3]/255+bottom[i]*(1-top[3]/255));
+   const ancestors=[];for(let node=el;node;node=node.parentElement)ancestors.unshift(node);
+   let background=[255,255,255];
+   for(const node of ancestors)background=blend(rgb(getComputedStyle(node).backgroundColor),background);
+   const style=getComputedStyle(el),text=blend(rgb(style.color),background);
+   const lumi=color=>color.map(v=>v/255).map(v=>v<=0.04045?v/12.92:((v+0.055)/1.055)**2.4)
+      .reduce((sum,v,i)=>sum+v*[0.2126,0.7152,0.0722][i],0);
+   const a=lumi(background),b=lumi(text);
+   return {computedBackground:style.backgroundColor,computedText:style.color,background,text,ratio:(Math.max(a,b)+0.05)/(Math.min(a,b)+0.05),minimum:4.5};
+ });
+ await snap('measured');
+ const measurement=record.shareMenuContrast;
+ assert(measurement.ratio>=measurement.minimum,
+   '「開啟分享選單」文字對比不足：'+JSON.stringify(measurement));
+});

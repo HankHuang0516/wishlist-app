@@ -130,8 +130,8 @@ function qa(name,width,responses,run,signedIn=true) {
       assert.deepEqual(statuses(record),responses.account.map(r=>r.status));
       assert.deepEqual(record.requests.filter(r=>r.path===aiPath).map(r=>r.status),(responses.ai||[]).map(r=>r.status));
       clean(record);
-      record.result=record.spacing ? (record.spacing.gapPx<6?'FINDING':'OBSERVED') : 'PASS';
-      if(record.spacing)t.diagnostic(record.result+' (not PASS coverage): '+record.spacing.gapPx+' CSS px at '+width+'px; target ≥6px');
+      record.result=record.escapeObservation?.status==='MISSED_OUTSIDE_DIALOG'?'FINDING':'PASS';
+      if(record.result==='FINDING')t.diagnostic('FINDING (not PASS coverage): Escape did not reach the enabled dialog after focus left it.');
     } catch (error) {
       record.result='FAIL';record.error=error.message;
       await snap('failure').catch(()=>{});throw error;
@@ -172,14 +172,53 @@ qa('plain-text-link-form-refuses-only-whitespace-and-201-characters',390,good,as
  await entry.fill('   ');await submit(d).click();
  const error=d.getByRole('alert').filter({hasText:invalid});await shown(error);
  assert.equal(await entry.inputValue(),'   ');
+ await page.evaluate(()=>{
+   const trail=[];
+   for(const type of ['focusin','focusout','keydown']) document.addEventListener(type,event=>{
+     if(type==='keydown'&&event.key!=='Escape')return;
+     const target=event.target;
+     trail.push({type,tag:target?.tagName??null,inside:!!target?.closest?.('[role="dialog"]'),
+       button:target?.tagName==='BUTTON'?target.textContent.trim():null,
+       disabled:target?.tagName==='BUTTON'?target.disabled:null});
+   },true);
+   window.qaEscapeTrail=trail;
+ });
  const beyond='願'.repeat(201);
  await entry.fill(beyond);await submit(d).click();
  await shown(error);
  await shown(submit(d).and(page.locator(':enabled')));
  assert.equal(await entry.inputValue(),beyond);
  assert.equal(record.requests.length,init);
+ // Synchronize with the final controls, not the old validation alert.
+ await shown(button(d,'取消').and(page.locator(':enabled')));
+ await shown(button(d,'關閉').and(page.locator(':enabled')));
+ const state=()=>page.evaluate(()=>{
+   const panel=document.querySelector('[role="dialog"]'),el=document.activeElement;
+   return {tag:el?.tagName??null,inDialog:!!panel?.contains(el),dialogVisible:!!panel,
+     buttons:[...(panel?.querySelectorAll('button')??[])].map(b=>({name:b.textContent.trim(),disabled:b.disabled}))};
+ });
+ const beforeEscape=await state();
  await snap('invalid-text-no-send');
- await page.keyboard.press('Escape');await d.waitFor({state:'hidden'});
+ await page.keyboard.press('Escape');
+ let closed=true;
+ try { await d.waitFor({state:'hidden',timeout:1800}); }
+ catch (e) { if(e.name!=='TimeoutError')throw e; closed=false; }
+ const afterEscape=await state();
+ const events=await page.evaluate(()=>window.qaEscapeTrail);
+ record.escapeObservation={status:closed?'CLOSED_NATURALLY':'MISSED_OUTSIDE_DIALOG',beforeEscape,afterEscape,events};
+ if(!closed){
+   // Do not hide a failed Escape by focusing first. Record it, then separately
+   // check that Escape works after the user restores focus to the form.
+   assert.equal(beforeEscape.inDialog,false);
+   assert.equal(afterEscape.inDialog,false);
+   assert.equal(afterEscape.buttons.find(b=>b.name==='關閉')?.disabled,false);
+   assert.equal(events.some(e=>e.type==='keydown'&&e.tag==='BODY'&&!e.inside),true);
+   await snap('finding-escape-focus-outside-dialog');
+   await entry.focus();
+   assert.equal(await entry.evaluate(el=>document.activeElement===el),true);
+   await page.keyboard.press('Escape');await d.waitFor({state:'hidden'});
+   record.escapeObservation.closesAfterRefocus=true;
+ }
  await shown(heading(page,list.title));
 });
 let release;

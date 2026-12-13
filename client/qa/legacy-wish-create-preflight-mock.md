@@ -13,3 +13,7 @@ node --test qa/legacy-wish-create-preflight-mock.e2e.mjs
 - 980px：網址欄的 2,000 字元上限、參考價格與最高預算分欄；取消不產生願望。
 
 合成帳號與合成 GET 限本機，未上傳檔案、使用相機、提交有效新增、執行辨識或連外。
+
+## macOS Chromium 148：Escape 焦點發現（不計 PASS）
+
+送出無效長文字時，Chromium 148 會在送出鍵暫時停用後把焦點移到 BODY。即使取消和關閉按鈕已恢復可用，第一次 Escape 仍不會關閉；量測後把焦點移回欄位，Escape 才會關閉。不預先替使用者補焦點。此情境在 148 標 FINDING，不給跨瀏覽器覆蓋 PASS；其他兩項照常驗證。產品未改。

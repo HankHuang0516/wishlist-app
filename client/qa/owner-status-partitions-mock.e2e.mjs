@@ -133,7 +133,8 @@ function qa(name,width,responses,run,signedIn=true) {
       await run({page,snap,record});
       assert.deepEqual(statuses(record),responses.account.map(r=>r.status));
       clean(record);
-      record.result='PASS';
+      record.result=record.finding?'FINDING':'PASS';
+      if(record.finding)console.log('FINDING '+name+': '+record.finding.message);
     } catch (error) {
       record.result='FAIL';record.error=error.message;
       await snap('failure').catch(()=>{});throw error;
@@ -164,7 +165,6 @@ qa('draft-and-pending-share-a-section-but-not-status-or-actions',390,{account:[l
  assert.equal(await link(d,'商品網址').count(),0);
  assert.equal(await button(d,'在地圖顯示').count(),0);
  await menu(d).click();
- await menu(p).click();
  assert.equal(await button(p,'移除商品').count(),0);
  assert.equal(await link(p,'商品網址').count(),0);
  await p.scrollIntoViewIfNeeded();await snap('different-draft-states');
@@ -202,4 +202,49 @@ qa('draft-filter-does-not-count-other-statuses-after-next-page',390,{account:[pa
  assert.equal(await heading(page,draft.title).count(),0);
  assert.deepEqual(record.requests.filter(q=>q.path===accountPath).map(q=>q.query),[{limit:'50'},{limit:'50',cursor:pendingRow.id}]);
  await snap('active-tab-after-second-page');
+});
+
+const popup=a=>a.locator('details[data-listing-actions] > div');
+async function menuObservation(a) {
+ const details=a.locator('details[data-listing-actions]');
+ assert(await details.evaluate(el=>el.open));
+ const frame=popup(a);
+ await shown(frame);
+ return frame.evaluate(el=>{
+  const box=el.getBoundingClientRect();
+  const controls=[...el.querySelectorAll('button,a[href],input,select,textarea,[role="button"],[role="menuitem"],[tabindex]:not([tabindex="-1"])')];
+  const actionable=controls.filter(c=>{
+   const b=c.getBoundingClientRect(),s=getComputedStyle(c);
+   return b.width>0&&b.height>0&&s.visibility==='visible'&&s.display!=='none'&&s.pointerEvents!=='none'&&
+    !c.matches(':disabled')&&!c.closest('[aria-disabled="true"],[aria-hidden="true"],[inert]');
+  });
+  const x=box.left+box.width/2,y=box.top+box.height/2;
+  return {itemCount:controls.length,actionableCount:actionable.length,
+   labels:actionable.map(c=>c.getAttribute('aria-label')||c.textContent.trim()),
+   frame:{left:box.left,top:box.top,width:box.width,height:box.height},viewport:{width:innerWidth,height:innerHeight},
+   frameVisibleAtCenter:el.contains(document.elementFromPoint(x,y))};
+ });
+}
+qa('pending-card-more-actions-is-not-an-empty-menu',390,{account:[listed(draft,pendingRow)]},async({page,snap,record})=>{
+ await boot(page);await tab(page,'草稿 (2)').click();
+ const d=card(page,draft),p=card(page,pendingRow);
+ await shown(plain(p,'待確認 · 二手'));
+ // Positive control: the same popup selector sees the real option on a draft.
+ await menu(d).click();
+ const control=await menuObservation(d);
+ assert(control.actionableCount>0&&control.labels.includes('移除商品'));
+ await menu(d).click();
+ await menu(p).click();
+ const frame=popup(p);
+ await frame.evaluate(el=>el.scrollIntoView({block:'center',inline:'nearest',behavior:'instant'}));
+ const observation=await menuObservation(p);
+ record.menuObservation={control,pending:observation};
+ assert(observation.frame.width>0&&observation.frame.height>0&&observation.frameVisibleAtCenter,
+  '待確認的彈出框必須露出，不能把不可見或沒開啟的選單當成空選單');
+ await snap('pending-open-menu');
+ if(observation.actionableCount===0)record.finding={
+  message:'待確認卡顯示 ⋯，但打開是空選單',source:'client/src/pages/MyListingsPage.tsx:325–335',
+  disposition:'只記不修，這項不算 PASS'
+ };
+ assert.equal(record.requests.filter(q=>q.path===accountPath).length,1);
 });

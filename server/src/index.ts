@@ -8,6 +8,7 @@ import { authenticateToken } from './middleware/auth';
 import { createProductWishRoutes } from './routes/productWishRoutes';
 import { createDiscoveryRoutes } from './routes/discoveryRoutes';
 import { createSourceLeadRoutes, createSourceLeadAdmin } from './routes/sourceLeadRoutes';
+import { createWorkerMcpHandler } from './mcp/workerMcp';
 import { createPublicListingReportRoutes } from './routes/publicListingReportRoutes';
 import { pendingImportBodyAdmission } from './routes/semiAutoImportRoutes';
 import express, { Express, Request, Response } from 'express';
@@ -102,6 +103,11 @@ app.use(cors());
 // GET-only and key-free, so it is mounted before any request body is parsed.
 app.use('/api/public/listing-report', createPublicListingReportRoutes());
 app.use('/api/source-lead-admin/pending-imports', ...pendingImportBodyAdmission());
+// Remote MCP for platform workers (dispatch #26 P1): per-worker key auth,
+// scopes and archiveItemId prefix limits live in src/mcp/workerMcp.ts.
+// Mounted before the global 1mb JSON parser so draft batches fit.
+app.post('/mcp', express.json({ limit: '4mb' }), createWorkerMcpHandler());
+app.all('/mcp', (_req: Request, res: Response) => res.status(405).json({ errorCode: 'MCP_METHOD_NOT_ALLOWED' }));
 app.use(express.json({ limit: '1mb' }));
 
 app.use('/api/auth', authRoutes);

@@ -1178,13 +1178,33 @@ model SourceLeadRecordEvent {
   sourceUrl String?
   beforeSnapshot Json?
   afterSnapshot Json
+  // Which MCP worker key performed this operation (null for admin-key calls).
+  actorKeyId String?
   createdAt DateTime @default(now())
   lead ExternalSourceLead @relation(fields: [leadId], references: [id], onDelete: Restrict)
+  actorKey McpWorkerKey? @relation(fields: [actorKeyId], references: [id], onDelete: Restrict)
   @@unique([operationId, leadId])
+  @@index([actorKeyId])
   @@index([leadId, createdAt, id])
   @@index([sourceCheckRef])
 }
 
+
+// Per-worker MCP keys (dispatch #26 P1): only the SHA-256 hash is stored.
+// Each key is limited to scopes (draft/publish/withdraw) and to one platform
+// archiveItemId prefix, and can be revoked without touching other workers.
+model McpWorkerKey {
+ id String @id @default(uuid())
+ name String @unique
+ keyHash String @unique
+ scopes String[]
+ archivePrefix String
+ createdAt DateTime @default(now())
+ revokedAt DateTime?
+ lastUsedAt DateTime?
+ recordEvents SourceLeadRecordEvent[]
+ @@index([revokedAt])
+}
 
 // Restricted browser authority; never store the admin key or raw cookie.
 model SourceManagerSession {

@@ -16,6 +16,10 @@ const hash=(v:unknown)=>typeof v==='string'&&/^[a-f0-9]{64}$/.test(v);
 const operation=(v:unknown)=>{if(typeof v!=='string'||!isListingId(v))throw new LeadError('OPERATION_ID_REQUIRED');return v;};
 const revision=(v:unknown)=>Number.isSafeInteger(v)&&Number(v)>=0&&Number(v)<2147483647;
 const REOPEN_CHECK_MAX_AGE_MS=48*3600000;
+// Set only by the in-process MCP endpoint together with the admin key
+// (marketplaceAdmin already authenticated this request); direct admin-key
+// callers leave it unset and history records actorKeyId null.
+const actorKeyId=(req:any)=>{const v=req.headers?.['x-mcp-actor-key-id'];return typeof v==='string'&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(v)?v:null;};
 const view=(r:any)=>({...recordSnapshot(r),stateHash:recordStateHash(r),stockStatus:'UNKNOWN',qualifiedSupply:false,checkoutEnabled:false});
 const replay=async(tx:any,operationId:string,requestHash:string)=>{
  const events=await tx.sourceLeadRecordEvent.findMany({where:{operationId},orderBy:{leadId:'asc'}});
@@ -76,7 +80,7 @@ export function createSourceLeadRecordRoutes(options:{draftOnly?:boolean}={}){
     }
     const receipt={id:saved.id,archiveItemId:saved.archiveItemId,revision:saved.recordRevision,stateHash:recordStateHash(saved),pendingHash:saved.pendingHash,status:saved.status,autoDisplay};
 
-    await tx.sourceLeadRecordEvent.create({data:{leadId:saved.id,operationId:op,action:autoAllowed?'AUTO_REFERENCE_SAVE':'SAVE',requestHash,appliedRevision:saved.recordRevision,sourceCheckRef:(!options.draftOnly||autoDisplay.state==='DISPLAYED')?input.facts.evidence.sourceCheckRef??null:null,sourceCheckedAt:(!options.draftOnly||autoDisplay.state==='DISPLAYED')&&input.facts.checkedAt?new Date(input.facts.checkedAt):null,sourceUrl:input.facts.canonicalUrl,beforeSnapshot:old?json(recordSnapshot(old)):Prisma.DbNull,afterSnapshot:json({record:recordSnapshot(saved),result:receipt,...(options.draftOnly?{actor:{sessionRef:res.locals.manager.id,scope:res.locals.manager.scope}}:{})})}});
+    await tx.sourceLeadRecordEvent.create({data:{actorKeyId:actorKeyId(req),leadId:saved.id,operationId:op,action:autoAllowed?'AUTO_REFERENCE_SAVE':'SAVE',requestHash,appliedRevision:saved.recordRevision,sourceCheckRef:(!options.draftOnly||autoDisplay.state==='DISPLAYED')?input.facts.evidence.sourceCheckRef??null:null,sourceCheckedAt:(!options.draftOnly||autoDisplay.state==='DISPLAYED')&&input.facts.checkedAt?new Date(input.facts.checkedAt):null,sourceUrl:input.facts.canonicalUrl,beforeSnapshot:old?json(recordSnapshot(old)):Prisma.DbNull,afterSnapshot:json({record:recordSnapshot(saved),result:receipt,...(options.draftOnly?{actor:{sessionRef:res.locals.manager.id,scope:res.locals.manager.scope}}:{})})}});
     results.push(receipt);
    }
    return {operationId:op,replayed:false,results,qualifiedSupplyAdded:0};
@@ -99,7 +103,7 @@ export function createSourceLeadRecordRoutes(options:{draftOnly?:boolean}={}){
     const changed=await tx.externalSourceLead.updateMany({where:{id:old.id,recordRevision:old.recordRevision,updatedAt:old.updatedAt,status:old.status,pendingHash:old.pendingHash},data:{...parsed,recordOrigin:'DB_MASTER',recordRevision:nextRevision,status:'PUBLISHED',sourceClaimState:'UNKNOWN',pendingFacts:Prisma.DbNull,pendingHash:null,pendingEvidenceRef:null,...(parsed.contentHash!==old.contentHash?{sellerRoute:Prisma.DbNull}:{})}});if(changed.count!==1)throw new LeadError('RECORD_STATE_CONFLICT');
     const saved=await tx.externalSourceLead.findUniqueOrThrow({where:{id:old.id}});
     const receipt={id:saved.id,archiveItemId:saved.archiveItemId,revision:saved.recordRevision,stateHash:recordStateHash(saved),contentHash:saved.contentHash,status:saved.status};
-    await tx.sourceLeadRecordEvent.create({data:{leadId:saved.id,operationId:op,action:'PUBLISH',requestHash,appliedRevision:nextRevision,beforeSnapshot:json(recordSnapshot(old)),afterSnapshot:json({record:recordSnapshot(saved),result:receipt})}});
+    await tx.sourceLeadRecordEvent.create({data:{actorKeyId:actorKeyId(req),leadId:saved.id,operationId:op,action:'PUBLISH',requestHash,appliedRevision:nextRevision,beforeSnapshot:json(recordSnapshot(old)),afterSnapshot:json({record:recordSnapshot(saved),result:receipt})}});
     results.push(receipt);
    }
    return {operationId:op,replayed:false,results,sourceReferencesPublished:results.length,qualifiedSupplyAdded:0};
@@ -138,7 +142,7 @@ export function createSourceLeadRecordRoutes(options:{draftOnly?:boolean}={}){
     const changed=await tx.externalSourceLead.updateMany({where:{id:old.id,recordRevision:old.recordRevision,updatedAt:old.updatedAt,status:'WITHDRAWN'},data:{status:'PRIVATE_PENDING',sourceClaimState:'UNKNOWN',pendingFacts:json(input.facts),pendingHash:digest(input.facts),pendingEvidenceRef:null,recordRevision:nextRevision}});if(changed.count!==1)throw new LeadError('RECORD_STATE_CONFLICT');
     const saved=await tx.externalSourceLead.findUniqueOrThrow({where:{id:old.id}});
     const receipt={id:saved.id,archiveItemId:saved.archiveItemId,revision:saved.recordRevision,stateHash:recordStateHash(saved),pendingHash:saved.pendingHash,status:saved.status};
-    await tx.sourceLeadRecordEvent.create({data:{leadId:saved.id,operationId:op,action:'REOPEN',requestHash,appliedRevision:nextRevision,sourceCheckRef:sourceRef,sourceCheckedAt:new Date(input.facts.checkedAt),sourceUrl:input.facts.canonicalUrl,beforeSnapshot:json(recordSnapshot(old)),afterSnapshot:json({record:recordSnapshot(saved),result:receipt})}});
+    await tx.sourceLeadRecordEvent.create({data:{actorKeyId:actorKeyId(req),leadId:saved.id,operationId:op,action:'REOPEN',requestHash,appliedRevision:nextRevision,sourceCheckRef:sourceRef,sourceCheckedAt:new Date(input.facts.checkedAt),sourceUrl:input.facts.canonicalUrl,beforeSnapshot:json(recordSnapshot(old)),afterSnapshot:json({record:recordSnapshot(saved),result:receipt})}});
     results.push(receipt);
    }
    return {operationId:op,replayed:false,results,recordsReopened:results.length,sourceReferencesPublished:0,qualifiedSupplyAdded:0};
@@ -176,7 +180,7 @@ export function createSourceLeadRecordRoutes(options:{draftOnly?:boolean}={}){
    const changed=await tx.externalSourceLead.updateMany({where:{id:old.id,recordRevision:old.recordRevision,updatedAt:old.updatedAt,status:old.status},data});if(changed.count!==1)throw new LeadError('RECORD_STATE_CONFLICT');
    const saved=await tx.externalSourceLead.findUniqueOrThrow({where:{id:old.id}});
    const receipt={id:saved.id,archiveItemId:saved.archiveItemId,revision:saved.recordRevision,stateHash:recordStateHash(saved),status:saved.status,photos:(evidence as any).media.length};
-   await tx.sourceLeadRecordEvent.create({data:{leadId:saved.id,operationId:op,action:'PHOTOS',requestHash,appliedRevision:saved.recordRevision,beforeSnapshot:json(recordSnapshot(old)),afterSnapshot:json({record:recordSnapshot(saved),result:receipt})}});
+   await tx.sourceLeadRecordEvent.create({data:{actorKeyId:actorKeyId(req),leadId:saved.id,operationId:op,action:'PHOTOS',requestHash,appliedRevision:saved.recordRevision,beforeSnapshot:json(recordSnapshot(old)),afterSnapshot:json({record:recordSnapshot(saved),result:receipt})}});
    return {operationId:op,replayed:false,results:[receipt],qualifiedSupplyAdded:0};
   });return res.json(result);
  }catch(e){return fail(res,e);}});

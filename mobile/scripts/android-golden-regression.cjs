@@ -121,7 +121,14 @@ async function main(){
  }
  broker=http.createServer((req,res)=>{
   const local=req.socket.remoteAddress==='127.0.0.1'&&!req.headers.origin&&req.headers['x-wishlist-golden-phase']===phase&&req.headers.host==='127.0.0.1:'+broker.address().port;
-  if(local&&!stopping&&isMap&&brokerUsed&&req.method==='GET'&&req.url==='/map/motion-boundary'){res.writeHead(200,{'Content-Type':'application/json','Cache-Control':'no-store'});res.end(JSON.stringify({discoveryReads:observedCalls.filter(c=>c.path==='/api/discovery').length}));return;}
+  if(local&&!stopping&&isMap&&brokerUsed&&req.method==='GET'&&req.url==='/map/motion-boundary'){
+   const discoveryReads=observedCalls.filter(call=>{
+    if(call.method!=='GET'||call.path!=='/api/discovery')return false;
+    const query=new URLSearchParams(call.query);
+    return query.get('presentation')==='map'&&!query.has('at');
+   }).length;
+   res.writeHead(200,{'Content-Type':'application/json','Cache-Control':'no-store'});res.end(JSON.stringify({discoveryReads}));return;
+  }
   if(local&&!stopping&&isMap&&brokerUsed&&!counterpartUsed&&req.method==='POST'&&req.url==='/map/second-list'){
    counterpartUsed=true;res.setHeader('Cache-Control','no-store');res.setHeader('Content-Type','application/json');
    void fixture.secondList().then(value=>{report.secondList=value;res.statusCode=200;res.end(JSON.stringify(value));}).catch(()=>{res.statusCode=409;res.end('{}');});return;

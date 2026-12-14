@@ -5,6 +5,8 @@ import { BillingError } from '../lib/billingCatalog';
 import { listingCreationGate, ListingCreationError } from '../lib/listingCreation';
 import {createSourceReferenceEvidenceRoutes} from './sourceReferenceEvidenceRoutes';
 import {createSourceLeadRecordRoutes} from './sourceLeadRecordRoutes';
+import {recordSnapshot} from '../lib/sourceLeadRecords';
+import {randomUUID} from 'crypto';
 import {beginInquiryFollowup,deliveryHistory,pendingRoundQuestions,findDeliveredRound,reopenInquiryDelivery} from '../lib/sourceInquiryRounds';
 import { createSemiAutoImportRoutes } from './semiAutoImportRoutes';
 import {photoCompleteness} from '../lib/sourcePhotoInventory';
@@ -113,7 +115,14 @@ export function createSourceLeadAdmin(getCredential: () => unknown = () => proce
         exact(b, ['reasonRef']);
         if (!ref(b.reasonRef))
             throw new LeadError('REASON_REQUIRED');
-        await prisma.$transaction(async (tx) => { await tx.$executeRaw `SELECT id FROM "ExternalSourceLead" WHERE id=${req.params.id} FOR UPDATE`; const row = await tx.externalSourceLead.findUniqueOrThrow({ where: { id: String(req.params.id) } }); await tx.externalSourceLead.update({ where: { id: row.id }, data: { status: 'WITHDRAWN', evidence: { ...object(row.evidence), withdrawalRef: b.reasonRef } } }); });
+        const actorHeader = req.headers['x-mcp-actor-key-id'];
+        const actorKeyId = typeof actorHeader === 'string' && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(actorHeader) ? actorHeader : null;
+        await prisma.$transaction(async (tx) => { await tx.$executeRaw `SELECT id FROM "ExternalSourceLead" WHERE id=${req.params.id} FOR UPDATE`; const row = await tx.externalSourceLead.findUniqueOrThrow({ where: { id: String(req.params.id) } }); const saved = await tx.externalSourceLead.update({ where: { id: row.id }, data: { status: 'WITHDRAWN', evidence: { ...object(row.evidence), withdrawalRef: b.reasonRef } } });
+            // History records the withdrawal and, for MCP calls, which worker key did it.
+            // Only DB_MASTER records get a SourceLeadRecordEvent, like SAVE/PUBLISH/REOPEN/PHOTOS:
+            // the event FK is onDelete Restrict, so writing one for a general (ARCHIVE) lead would
+            // block any later deletion of that lead. General leads keep evidence.withdrawalRef.
+            if (row.recordOrigin === 'DB_MASTER') await tx.sourceLeadRecordEvent.create({ data: { actorKeyId, leadId: saved.id, operationId: randomUUID(), action: 'WITHDRAW', requestHash: digest({ action: 'WITHDRAW', id: saved.id, reasonRef: b.reasonRef }), appliedRevision: saved.recordRevision, beforeSnapshot: JSON.parse(JSON.stringify(recordSnapshot(row))), afterSnapshot: JSON.parse(JSON.stringify({ record: recordSnapshot(saved), result: { withdrawn: true, reasonRef: b.reasonRef } })) } }); });
         return res.json({ withdrawn: true });
     }
     catch (e) {

@@ -2,39 +2,16 @@
     "meta": {
         "title": "Wishlist.ai API Guide for AI Agents",
         "version": "2.0.0",
-        "description": "This guide enables AI agents to autonomously authenticate and interact with the Wishlist.ai API.",
-        "instructions_for_ai": "Follow the authentication_flow to obtain API access. The user will provide their phone number and password. Use these to login, generate an API key, and then use that key for all subsequent requests."
+        "description": "This guide describes the Wishlist.ai API for AI agents acting with the user's own authorization.",
+        "instructions_for_ai": "Never ask the user for their phone number or password, and never accept one if offered. Agent access will be granted through OAuth or a personal API key that the user creates and can revoke; until that is available, do not attempt to authenticate as the user."
     },
     "authentication_flow": {
-        "overview": "AI agents should authenticate by logging in with user credentials, then generating an API key for persistent access.",
-        "step_1_login": {
-            "description": "Login with user credentials to get a JWT token",
-            "method": "POST",
-            "url": "https://wishlist-app-production.up.railway.app/api/auth/login",
-            "body": {
-                "phoneNumber": "string (user's phone, e.g. 0912345678)",
-                "password": "string (user's password)"
-            },
-            "response": {
-                "token": "JWT token for authenticated requests"
-            }
-        },
-        "step_2_generate_api_key": {
-            "description": "Generate an API key for persistent access (recommended)",
-            "method": "POST",
-            "url": "https://wishlist-app-production.up.railway.app/api/users/me/apikey",
-            "headers": {
-                "Authorization": "Bearer <jwt_token_from_step_1>"
-            },
-            "response": {
-                "apiKey": "API key starting with sk_live_..."
-            },
-            "note": "Store this key securely. It can be used instead of JWT for all API calls."
-        },
-        "step_3_use_api_key": {
-            "description": "Use the API key for all subsequent requests",
-            "header": "x-api-key: <your_api_key>",
-            "example": "x-api-key: sk_live_abc123def456..."
+        "overview": "AI agents must not collect user credentials. Access is granted only through OAuth or a personal API key created by the user in their own account settings, so it can be scoped and revoked.",
+        "status": "OAuth / personal API key issuance for agents is not yet generally available. Do not ask for, accept, or use the user's phone number or password as a substitute.",
+        "when_available": {
+            "oauth": "The user authorizes the agent through the standard OAuth consent flow; the agent receives a scoped, revocable token and never sees the user's password.",
+            "personal_api_key": "The user creates a personal API key in account settings and gives that key (not their password) to the agent.",
+            "header": "x-api-key: <personal_api_key>"
         }
     },
     "base_url": "https://wishlist-app-production.up.railway.app/api",

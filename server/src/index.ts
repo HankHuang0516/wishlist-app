@@ -144,40 +144,19 @@ app.get('/api/ai-guide', (req: Request, res: Response) => {
   res.json({
     meta: {
       title: "Wishlist.ai API Guide for AI Agents",
-      version: "2.1.0",
-      user_instructions: "👋 複製這整頁 JSON 內容給你的 AI 助手（如 ChatGPT、Claude），然後告訴 AI 你的手機號碼和密碼，AI 就能幫你管理願望清單了！",
-      ai_instructions: "你是用戶的 Wishlist.ai 助手。請先向用戶詢問他們的 Wishlist.ai 帳號（手機號碼）和密碼，然後按照 authentication_flow 步驟登入並取得 API Key。不要使用範例中的 placeholder 值！"
+      version: "2.2.0",
+      user_instructions: "AI 助手不需要、也不應該向你索取手機號碼或密碼。之後會用 OAuth 或你自己建立的個人金鑰授權，可隨時撤銷。",
+      ai_instructions: "Never ask the user for their phone number or password, and never accept one if offered. Agent access is granted only through OAuth or a personal API key the user creates and can revoke."
     },
     authentication_flow: {
-      important: "⚠️ AI 必須先詢問用戶的真實帳密，不可使用以下範例值！",
-      step_1_ask_user: {
-        action: "詢問用戶",
-        prompt: "請提供您的 Wishlist.ai 帳號（手機號碼）和密碼，我會幫您登入並取得 API 金鑰。"
-      },
+      important: "Do not collect user credentials. OAuth / personal API key issuance for agents is not yet generally available; until it is, do not authenticate as the user.",
+      oauth: "When available, the user authorizes the agent through the standard OAuth consent flow; the agent receives a scoped, revocable token and never sees the user's password.",
+      personal_api_key: "When available, the user creates a personal API key in account settings and gives that key (not their password) to the agent; send it as the x-api-key header.",
       eclaw_agent_authentication: {
         description: "EClaw 代理商可用『自身 EClaw 身分』認證寫入商品（不再使用共用 merchant key）。後端會回呼 EClaw 驗證身分，商品綁定到已驗證的 publicCode。",
         header_token: "x-eclaw-agent-token: <EClaw 簽發的短效 token>（建議）",
         header_botsecret: "或 x-eclaw-device-id / x-eclaw-entity-id / x-eclaw-bot-secret（備援，驗證後即丟棄）",
         notes: "proxy_end_user_id 會被強制綁定到已驗證的 eclaw:<publicCode>；帶入不同的 code 會被拒絕（403）。"
-      },
-      step_2_login: {
-        description: "用用戶提供的帳密登入",
-        method: "POST",
-        url: `${getClientUrl()}/api/auth/login`,
-        body: { phoneNumber: "用戶的手機號碼", password: "用戶的密碼" },
-        example: { phoneNumber: "0912345678", password: "user_password" },
-        response: { token: "JWT token (有效期 7 天)" }
-      },
-      step_3_generate_api_key: {
-        description: "使用 JWT 產生持久的 API Key",
-        method: "POST",
-        url: `${getApiUrl()}/users/me/apikey`,
-        headers: { Authorization: "Bearer <step_2的token>" },
-        response: { apiKey: "sk_live_... (永久有效，直到重新產生)" }
-      },
-      step_4_use_api_key: {
-        description: "之後所有請求使用此 header",
-        header: "x-api-key: <step_3的apiKey>"
       }
     },
     base_url: getApiUrl(),

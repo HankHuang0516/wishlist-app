@@ -10,7 +10,7 @@ type Actions = { onOpen: (product: DiscoveryProduct) => void; onMore: (wishId: n
 
 function Preview({ product, onOpen }: { product: DiscoveryProduct; onOpen: Actions['onOpen'] }) {
   const reason = product.match?.reasons.includes('BUDGET') ? '符合願望與預算' : '符合願望名稱';
-  return <View><Pressable accessibilityRole="button" accessibilityLabel={`${product.title}，${discoveryPrice(product)}，${reason}${product.scamCaseUrl ? '，詐騙警示' : ''}`} onPress={() => onOpen(product)} style={s.product}>
+  return <View><Pressable accessibilityRole="button" accessibilityLabel={`${product.title}，${discoveryPrice(product)}，${reason}${product.scamCaseUrl ? '，疑似詐騙警示' : ''}`} onPress={() => onOpen(product)} style={s.product}>
     {product.thumbnailUrl ? <Image source={{ uri: product.thumbnailUrl }} accessibilityLabel={product.title} style={s.image} /> : <View style={[s.image, s.noImage]}><Text style={s.small}>無照片</Text></View>}
     <View style={s.flex}>
       <Text numberOfLines={2} ellipsizeMode="tail" style={s.productTitle}>{product.title}</Text>

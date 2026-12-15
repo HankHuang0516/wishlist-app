@@ -28,20 +28,20 @@ describe('scam case link validation', () => {
 });
 
 describe('ScamLabel', () => {
-  it('shows red 詐騙 as a link that opens the case record', async () => {
+  it('shows red 疑似詐騙 as a link that opens the case record', async () => {
     const element = ScamLabel({ url: caseUrl }) as ReactElement<Record<string, any>>;
     expect(element.type).toBe('Pressable');
     expect(element.props.accessibilityRole).toBe('link');
-    expect(element.props.accessibilityLabel).toBe('詐騙警示，查看詐騙紀錄');
+    expect(element.props.accessibilityLabel).toBe('疑似詐騙警示，查看疑似詐騙紀錄');
     const text = element.props.children as ReactElement<Record<string, any>>;
-    expect(text.props.children).toBe('詐騙');
+    expect(text.props.children).toBe('疑似詐騙');
     expect(text.props.style[0].color).toBe('#c40000');
     element.props.onPress();
     expect(openURL).toHaveBeenCalledWith(caseUrl);
   });
   it('uses the longer wording on detail pages and renders nothing without a valid case', () => {
     const detail = ScamLabel({ url: caseUrl, detail: true }) as ReactElement<Record<string, any>>;
-    expect((detail.props.children as ReactElement<Record<string, any>>).props.children).toBe('詐騙（點看詐騙紀錄）');
+    expect((detail.props.children as ReactElement<Record<string, any>>).props.children).toBe('疑似詐騙（點看疑似詐騙紀錄）');
     expect(ScamLabel({ url: null })).toBeNull();
     expect(ScamLabel({})).toBeNull();
     expect(ScamLabel({ url: 'https://evil.example/scam-records/' })).toBeNull();

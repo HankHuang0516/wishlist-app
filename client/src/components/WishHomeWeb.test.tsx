@@ -126,11 +126,11 @@ describe('the signed-in home page matches every wish as it opens', () => {
     expect(screen.getByTestId('location')).toHaveTextContent('/explore?q=' + encodeURIComponent('三國 演義'));
   });
 
-  it('labels a blacklisted match with red 詐騙 linking to the scam record, outside the card button', async () => {
+  it('labels a blacklisted match with red 疑似詐騙 linking to the scam record, outside the card button', async () => {
     const caseUrl = 'https://eclawbot.com/scam-records/#case/f2ae8119-7119-41fc-8ebc-fddee5f2cbef';
     vi.stubGlobal('fetch', vi.fn(async () => answer([group(1, '貓用品', [product('合成貓用品', 1, { scamCaseUrl: caseUrl })])])));
     render(view());
-    const link = await screen.findByRole('link', { name: '詐騙警示，查看詐騙紀錄' });
+    const link = await screen.findByRole('link', { name: '疑似詐騙警示，查看疑似詐騙紀錄' });
     expect(link).toHaveAttribute('href', caseUrl);
     expect(link.closest('button')).toBeNull();
   });

@@ -1,5 +1,5 @@
 // 詐騙黑名單守門（muse-10 審查）：各寫入入口擋新貼文、/save 逐筆略過、
-// discovery external 商品與 shareMeta 標「詐騙」。Prisma 全 mock，不連 DB。
+// discovery external 商品與 shareMeta 標「疑似詐騙」。Prisma 全 mock，不連 DB。
 import express from 'express';
 import request from 'supertest';
 import { randomUUID } from 'crypto';
@@ -210,7 +210,7 @@ describe('external intake 繞道', () => {
     });
 });
 
-describe('shareMeta OG 標詐騙', () => {
+describe('shareMeta OG 標疑似詐騙', () => {
     const product = (extra: Partial<DiscoveryProduct>): DiscoveryProduct => ({
         kind: 'source', id: 'x1', key: 'source:x1', title: '貓用品出清', description: '合成描述',
         mainId: 'pets', subId: 'supplies', classificationMethod: 'TITLE_RULE',
@@ -221,21 +221,21 @@ describe('shareMeta OG 標詐騙', () => {
         ...extra,
     });
 
-    test('黑名單商品 title/description 標「詐騙」', () => {
+    test('黑名單商品 title/description 標「疑似詐騙」', () => {
         const meta = productShareMeta(product({ canonicalUrl: SCAM_URL, scamCaseUrl: 'https://eclawbot.com/scam-records/#case/x' }), 'https://wishlist.example.com');
-        expect(meta.title).toContain('詐騙');
-        expect(meta.description).toContain('詐騙');
+        expect(meta.title).toContain('疑似詐騙');
+        expect(meta.description).toContain('疑似詐騙');
     });
 
     test('scamCaseUrl 未帶時由 canonicalUrl 推導', () => {
         const meta = productShareMeta(product({ canonicalUrl: SCAM_URL }), 'https://wishlist.example.com');
-        expect(meta.title).toContain('詐騙');
-        expect(meta.description).toContain('詐騙');
+        expect(meta.title).toContain('疑似詐騙');
+        expect(meta.description).toContain('疑似詐騙');
     });
 
     test('一般商品不標', () => {
         const meta = productShareMeta(product({}), 'https://wishlist.example.com');
-        expect(meta.title).not.toContain('詐騙');
-        expect(meta.description).not.toContain('詐騙');
+        expect(meta.title).not.toContain('疑似詐騙');
+        expect(meta.description).not.toContain('疑似詐騙');
     });
 });

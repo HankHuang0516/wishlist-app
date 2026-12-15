@@ -5,6 +5,7 @@ import { publicListingSelect } from '../controllers/listingController';
 import { NON_SALE_QA_PREFIX } from './listingRules';
 import { privateReviewListingIds } from './privateReviewDemo';
 import { leadCurrent, leadDTO } from './sourceLeadRules';
+import { scamCaseUrlFor } from './scamBlacklist';
 import { externalCandidateSelect, publicCandidate } from '../routes/externalListingRoutes';
 import { classifyDiscovery, discoveryCatalog, givenAway, sourcePrice, statedCondition } from './discoveryCatalog';
 import { wishKeywords, normalizeWish } from './wishlistMatch';
@@ -22,6 +23,7 @@ export type DiscoveryProduct = {
   date: string; dateBasis: 'PUBLISHED' | 'SOURCE_POST_RANGE' | 'COLLECTED'; dateEarliest: string | null;
   match?: { wishItemId: number; reasons: ('NAME' | 'BUDGET')[]; score: number };
   cpAllowed?: boolean;
+  scamCaseUrl?: string | null;
   // Only populated for an explicit map presentation, using existing public coordinates.
   mapLocation?: {coordinates:[number,number];precision:'APPROXIMATE_2KM'|'COUNTY_ILLUSTRATION'|'PUBLIC_MEETING_POINT'|'DISTRICT_CENTER';visibleUntil?:string}|null;
   retail?: import('./retailPrices').RetailReference;
@@ -110,7 +112,7 @@ export function leadProduct(r: Parameters<typeof leadCurrent>[0], now: Date, map
     price:p.price,priceText:p.text,currency:p.currency,priceUnitVerified:p.unitVerified,thumbnailUrl:d.media?.[0]?.thumbnailUrl??null,
     photos:(d.media??[]).map(m=>({id:m.id,url:m.imageUrl,thumbnailUrl:m.thumbnailUrl})),county:r.county,district:r.district,
     condition:statedCondition(r.title),sourceLabel:new URL(r.canonicalUrl).hostname.replace(/^www\./,''),stockStatus:'UNKNOWN',canonicalUrl:r.canonicalUrl,
-    detailPath:'/explore?view=source-leads&source='+r.id+'&presentation=1&photos=2&approximate=1&unlocated=1',
+    scamCaseUrl:scamCaseUrlFor(r.canonicalUrl),detailPath:'/explore?view=source-leads&source='+r.id+'&presentation=1&photos=2&approximate=1&unlocated=1',
     date:d.firstObservedAt??(r.postedLatestAt??r.createdAt).toISOString(),dateBasis:r.postedLatestAt?'SOURCE_POST_RANGE':'COLLECTED',dateEarliest:r.postedEarliestAt?.toISOString()??null,
     ...(mapPresentation?{mapLocation:d.locationPrecision!=='CONTACT_FOR_LOCATION'&&d.longitude!==null&&d.latitude!==null?{coordinates:[d.longitude,d.latitude] as [number,number],precision:d.locationPrecision==='COUNTY_ILLUSTRATION'?'COUNTY_ILLUSTRATION' as const:'PUBLIC_MEETING_POINT' as const}:null}:{})};
 }

@@ -4,6 +4,7 @@ import {randomUUID} from 'crypto';
 import {Prisma} from '@prisma/client';
 import prisma from '../lib/prisma';
 import {LeadError,digest,exact,object,ref,leadCurrent,parseLead} from '../lib/sourceLeadRules';
+import {scamCaseUrlFor} from '../lib/scamBlacklist';
 import {ListingFlickrStorage} from '../lib/listingFlickrStorage';
 import {SOURCE_PHOTO_LIMIT} from '../lib/sourcePhotoInventory';
 import {recordPhotoEvidence,signPhotoReceipt,verifyPhotoReceipt} from '../lib/sourceRecordPhotos';
@@ -60,6 +61,7 @@ export function createSourceLeadRecordRoutes(options:{draftOnly?:boolean}={}){
    for(const input of inputs){
     const old=await tx.externalSourceLead.findUnique({where:{archiveItemId:input.archiveItemId}});
     if(old?(old.recordRevision!==input.expectedRevision||recordStateHash(old)!==input.expectedStateHash||old.canonicalUrl!==input.facts.canonicalUrl):input.expectedRevision!==0)throw new LeadError('RECORD_STATE_CONFLICT');
+    if(!old&&scamCaseUrlFor(input.facts.canonicalUrl))throw new LeadError('SCAM_BLACKLISTED'); // 詐騙黑名單略過：新貼文不收，排程 runs 記此錯誤碼
     const sourceRef=input.facts.evidence.sourceCheckRef;
     if(sourceRef){const prior=await tx.sourceLeadRecordEvent.findFirst({where:{sourceCheckRef:sourceRef}});if(prior&&(+(prior.sourceCheckedAt??0)!==(input.facts.checkedAt?Date.parse(input.facts.checkedAt):0)||prior.sourceUrl!==input.facts.canonicalUrl))throw new LeadError('SOURCE_CHECK_REFERENCE_TIME_CONFLICT');}
     const pendingHash=digest(input.facts),nextRevision=(old?.recordRevision??0)+1;

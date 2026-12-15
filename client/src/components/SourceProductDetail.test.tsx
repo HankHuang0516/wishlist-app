@@ -18,8 +18,12 @@ it('shows the no-area and no-photo states without inventing a price or pickup po
 it('labels a blacklisted source with red 疑似詐騙 linking to the scam record', () => {
  const caseUrl='https://eclawbot.com/scam-records/#case/fe969a2d-1e15-4f8d-83ff-070ff2b283c5';
  localStorage.setItem('user-locale','zh-TW');render(<MemoryRouter><SourceProductDetail item={{...makeSourceLead(),scamCaseUrl:caseUrl}}/></MemoryRouter>);
- expect(screen.getByRole('link',{name:'疑似詐騙警示，查看疑似詐騙紀錄'})).toHaveAttribute('href',caseUrl);
- expect(screen.getByText('疑似詐騙（點看疑似詐騙紀錄）')).toBeVisible();
+ const scamLink=screen.getByRole('link',{name:'疑似詐騙警示，查看疑似詐騙紀錄'});
+ expect(scamLink).toHaveAttribute('href',caseUrl);
+ // Label and hint are separate segments (only the label is nowrap) so the hint can wrap.
+ expect(scamLink).toHaveTextContent('疑似詐騙（點看疑似詐騙紀錄）');
+ expect(screen.getByText('疑似詐騙')).toBeVisible();
+ expect(screen.getByText('（點看疑似詐騙紀錄）')).toBeVisible();
 });
 it('does not label a lookalike domain as Facebook', () => {
  localStorage.setItem('user-locale','en-US');render(<OriginalSourceLink url="https://facebook.com.example.invalid/post"/>);expect(screen.getByRole('link',{name:'Original source'})).toHaveAttribute('href','https://facebook.com.example.invalid/post');expect(screen.queryByText('View original Facebook post')).not.toBeInTheDocument();

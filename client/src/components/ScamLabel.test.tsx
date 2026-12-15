@@ -29,3 +29,24 @@ it('shows Suspected scam in English locales', () => {
   render(<ScamLabel url={caseUrl} />);
   expect(screen.getByRole('link', { name: 'Suspected scam warning, view the suspected scam record' })).toHaveTextContent('Suspected scam');
 });
+
+it('keeps only the label unbroken so the detail hint can wrap on narrow phones', () => {
+  // Regression: the whole English detail text was nowrap (~396px), overflowing 320–412px screens.
+  for (const [locale, name, label, hint] of [
+    ['en-US', 'Suspected scam warning, view the suspected scam record', 'Suspected scam', '(view suspected scam record)'],
+    ['zh-TW', '疑似詐騙警示，查看疑似詐騙紀錄', '疑似詐騙', '（點看疑似詐騙紀錄）'],
+  ] as const) {
+    localStorage.setItem('user-locale', locale);
+    const { unmount } = render(<ScamLabel url={caseUrl} detail />);
+    const link = screen.getByRole('link', { name });
+    expect(link.style.whiteSpace).not.toBe('nowrap');
+    const labelEl = screen.getByText(label);
+    expect(labelEl).toHaveStyle({ whiteSpace: 'nowrap' });
+    expect(labelEl.textContent).toBe(label);
+    const hintEl = screen.getByText(hint);
+    expect(hintEl).not.toBe(labelEl);
+    expect(labelEl.contains(hintEl)).toBe(false);
+    expect((hintEl as HTMLElement).style.whiteSpace).not.toBe('nowrap');
+    unmount();
+  }
+});

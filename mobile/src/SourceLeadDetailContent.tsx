@@ -1,7 +1,7 @@
 import {createApi} from './api';
 import {ProductRetailPriceInfo} from './ProductRetailPriceInfo';
 import React,{useRef,useState} from 'react';
-import {Pressable,ScrollView,StyleSheet,Text,View,useWindowDimensions} from 'react-native';
+import {Linking,Pressable,ScrollView,StyleSheet,Text,View,useWindowDimensions} from 'react-native';
 import {Ionicons} from '@expo/vector-icons';
 import {ListingPhoto} from './ListingPhoto';
 import {NativeDisclosure} from './NativeDisclosure';
@@ -23,7 +23,7 @@ export function SourceLeadDetailContent({api,apiUrl,detail,error,onBack,onOrigin
    </ScrollView>{photos.length>1&&<Text style={s.counter}>{page+1}/{photos.length}</Text>}</View>
    <View style={s.body}>
     <Text style={s.badge}>{new URL(detail.canonicalUrl).hostname.replace(/^www\./,'')} · 庫存待確認</Text>
-    <Text accessibilityRole="header" style={s.title}>{detail.title}</Text><Text style={s.price}>{facts?.priceText||'售價待詢問'}</Text><ProductRetailPriceInfo api={api} apiUrl={apiUrl} kind="source" id={detail.id} title={detail.title} priceText={facts?.priceText}/>
+    {detail.scamCaseUrl?<Pressable accessibilityRole="link" onPress={()=>void Linking.openURL(detail.scamCaseUrl!)}><Text style={{color:'#c40000',fontWeight:'800',fontSize:18}}>詐騙（點看詐騙紀錄）</Text></Pressable>:null}<Text accessibilityRole="header" style={s.title}>{detail.title}</Text><Text style={s.price}>{facts?.priceText||'售價待詢問'}</Text><ProductRetailPriceInfo api={api} apiUrl={apiUrl} kind="source" id={detail.id} title={detail.title} priceText={facts?.priceText}/>
     <Text style={s.secondary}>{location?location+' · ':''}{sourceLocationLabel(detail)}，非現貨所在地</Text>
     <NativeProductActions product={{kind:'source',id:detail.id,title:detail.title}} price={facts?.priceText||'售價待詢問'} apiUrl={apiUrl}/>
     <View style={s.interest}><ProductInterest kind="source" id={detail.id}/></View>

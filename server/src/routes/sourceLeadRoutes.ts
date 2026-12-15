@@ -33,6 +33,7 @@ import { LeadError, object, exact, parseLead, leadCurrent, leadDTO, digest, tran
 import { PLATFORM_CHANNELS, platformRoute, platformMessagePayload, platformRelayIdentity, buyerChannel, relayLevel, type RelayLevel } from '../lib/sourcePlatformRelay';
 import { giftPrepare, giftDelivered, giftReplyRoom, giftReplied, leadIsGift, testBuyer } from '../lib/giftRound';
 import { giftView } from '../lib/giftNotice';
+import { scamCaseUrlFor } from '../lib/scamBlacklist';
 const enabled = () => process.env.SOURCE_LEADS_PUBLIC_ENABLED === '1';
 const fail = (res: Response, e: unknown) => {
     if (e instanceof InquiryAllowanceError) return res.status(403).json({ error: e.message, errorCode: e.code, resetsAt: e.resetsAt.toISOString() });
@@ -75,6 +76,8 @@ export function createSourceLeadAdmin(getCredential: () => unknown = () => proce
                 for (const row of rows) {
                     const old = await tx.externalSourceLead.findUnique({ where: { archiveItemId: row.archiveItemId } });
                     if(old&&(old.recordOrigin==='DB_MASTER'||old.pendingFacts!=null))throw new LeadError('DB_RECORD_USE_RECORDS_ROUTE');
+                    // 詐騙黑名單：新貼文不收（已收錄的舊件照常更新、標紅字不撤下）。dryRun 也擋，避免驗證通過卻匯入失敗。
+                    if(!old&&scamCaseUrlFor(row.canonicalUrl))throw new LeadError('SCAM_BLACKLISTED');
                     const newMedia=(row.evidence as any).media;
                     const oldMedia=(old?.evidence as any)?.media;
                     if(((Array.isArray(newMedia)&&newMedia.length)||(Array.isArray(oldMedia)&&oldMedia.length))&&(!old||digest(newMedia??[])!==digest(oldMedia??[]))&&photoCompleteness(row,sourceLeadMedia(row)).status!=='IMPORTED_COMPLETE')

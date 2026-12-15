@@ -1,0 +1,22 @@
+import { render, screen } from '@testing-library/react';
+import { expect, it } from 'vitest';
+import ScamLabel from './ScamLabel';
+
+const caseUrl = 'https://eclawbot.com/scam-records/#case/f2ae8119-7119-41fc-8ebc-fddee5f2cbef';
+it('shows red 詐騙 linking to the case, with the detail hint on product pages', () => {
+  const { rerender } = render(<ScamLabel url={caseUrl} />);
+  const link = screen.getByRole('link', { name: '詐騙警示，查看詐騙紀錄' });
+  expect(link).toHaveTextContent('詐騙');
+  expect(link).toHaveAttribute('href', caseUrl);
+  expect(link).toHaveAttribute('target', '_blank');
+  expect(link).toHaveStyle({ color: '#c40000', fontWeight: '800' });
+  rerender(<ScamLabel url={caseUrl} detail />);
+  expect(screen.getByRole('link', { name: '詐騙警示，查看詐騙紀錄' })).toHaveTextContent('詐騙（點看詐騙紀錄）');
+});
+it('renders nothing for a missing or untrusted case URL', () => {
+  for (const url of [null, undefined, 'http://eclawbot.com/scam-records/#case/x', 'https://eclawbot.com.example.invalid/scam-records/', 'https://eclawbot.com/other/', 'javascript:alert(1)']) {
+    const { container, unmount } = render(<ScamLabel url={url} />);
+    expect(container).toBeEmptyDOMElement();
+    unmount();
+  }
+});

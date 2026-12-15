@@ -1,11 +1,12 @@
 import { NativeInquiryAllowance } from './NativeBilling';
 import {SourceLeadDetailContent} from './SourceLeadDetailContent';
+import {ScamLabel} from './ScamLabel';
 import {ProductInterest} from './ProductInterestView';
 import {useNativeSourceInquiry} from './useNativeSourceInquiry';
 import {sourceContactText as t, sourceRelayIntro} from './sourceContactCopy';
 import {sourceLeadIsGift} from './sourceGift';
 import {NativeDisclosure} from './NativeDisclosure';
-import { iosColors, iosRadius, iosType } from './iosTheme';
+import { iosColors, iosRadius, iosSpacing, iosType } from './iosTheme';
 import { Ionicons } from '@expo/vector-icons';
 import { DeviceEventEmitter } from 'react-native';
 import { useSourceReplyRead } from './useSourceReplyRead';
@@ -117,7 +118,7 @@ export function useSourceLeads({ api, apiUrl, userId, bounds, q, hidden, onOpenS
   <Layer id="source-lead-points" type="circle" paint={{ 'circle-color': ['case',['get','approximate'],'#A36B17','#5269B0'], 'circle-radius': 16, 'circle-stroke-color': '#FFFFFF', 'circle-stroke-width': 3 }}/>
   <Layer id="source-lead-point-counts" type="symbol" layout={{ 'text-field': ['to-string', ['get', 'count']], 'text-font': ['Noto Sans Regular'], 'text-size': 12, 'text-allow-overlap': true }} paint={{ 'text-color': '#FFFFFF' }}/>
  </GeoJSONSource>;
-    const list = <View><Text>外部來源線索 {items.length} 筆 · 不是在售件數</Text><Text>公共面交點不是賣家或商品所在地；概略位置，非取貨點。庫存與交易待確認。</Text>{items.map(r => <Pressable key={r.id} accessibilityRole="button" onPress={() => void open(r.id)} style={listingPresentation.card}><ListingPhoto uri={r.media?.[0]?.thumbnailUrl} label={r.media?.[0]?.alt ?? r.title}/><View style={listingPresentation.cardText}><Text style={listingPresentation.badge}>外部來源 · 庫存待確認</Text><Text numberOfLines={2} style={listingPresentation.title}>{r.title}</Text>{r.scamCaseUrl?<Text style={{color:'#c40000',fontWeight:'800'}}>詐騙</Text>:null}<Text style={listingPresentation.price}>{r.publicFacts?.priceText || "售價待詢問"}</Text><ProductInterest kind="source" id={r.id} compact readOnly/><Text style={listingPresentation.small}>{r.county}{r.district} · {sourceLocationLabel(r)}</Text><Text style={listingPresentation.small}>{r.publicPlaceName}</Text></View></Pressable>)}{cursor && items.length < 500 && <Pressable disabled={busy} onPress={() => void load(cursor)}><Text>載入更多來源線索</Text></Pressable>}{items.length >= 500 && <Text>請縮小範圍再搜尋。</Text>}{!!error && <><Text accessibilityRole="alert">{error}</Text><Pressable disabled={busy} onPress={() => void load()}><Text>重新讀取來源線索</Text></Pressable></>}</View>;
+    const list = <View><Text>外部來源線索 {items.length} 筆 · 不是在售件數</Text><Text>公共面交點不是賣家或商品所在地；概略位置，非取貨點。庫存與交易待確認。</Text>{items.map(r => <View key={r.id} style={[listingPresentation.card,{flexDirection:'column'}]}><Pressable accessibilityRole="button" accessibilityLabel={r.title+(r.scamCaseUrl?'，詐騙警示':'')} onPress={() => void open(r.id)} style={{flexDirection:'row',gap:iosSpacing.sm}}><ListingPhoto uri={r.media?.[0]?.thumbnailUrl} label={r.media?.[0]?.alt ?? r.title}/><View style={listingPresentation.cardText}><Text style={listingPresentation.badge}>外部來源 · 庫存待確認</Text><Text numberOfLines={2} style={listingPresentation.title}>{r.title}</Text><Text style={listingPresentation.price}>{r.publicFacts?.priceText || "售價待詢問"}</Text><ProductInterest kind="source" id={r.id} compact readOnly/><Text style={listingPresentation.small}>{r.county}{r.district} · {sourceLocationLabel(r)}</Text><Text style={listingPresentation.small}>{r.publicPlaceName}</Text></View></Pressable><ScamLabel url={r.scamCaseUrl}/></View>)}{cursor && items.length < 500 && <Pressable disabled={busy} onPress={() => void load(cursor)}><Text>載入更多來源線索</Text></Pressable>}{items.length >= 500 && <Text>請縮小範圍再搜尋。</Text>}{!!error && <><Text accessibilityRole="alert">{error}</Text><Pressable disabled={busy} onPress={() => void load()}><Text>重新讀取來源線索</Text></Pressable></>}</View>;
     const closeDetail=()=>{detailGeneration.current++;setDetail(null);setGroupIds([]);if(Platform.OS!=='ios')onDetailClosed?.();};
     const modal = <SafeAreaModal onDismiss={()=>{const route=pendingSourceRoute.current;pendingSourceRoute.current=null;if(route){if(alive.current)onOpenSourceChat(route.context,route.reopen);}else onDetailClosed?.();}} visible={!!detail || groupIds.length > 0} animationType="slide" onRequestClose={closeDetail}>
       {detail?<SourceLeadDetailContent api={api} apiUrl={apiUrl} key={detail.id} detail={detail} error={error} onBack={closeDetail}

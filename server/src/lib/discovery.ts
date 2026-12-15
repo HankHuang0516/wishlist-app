@@ -121,7 +121,7 @@ export function candidateProduct(row: DiscoveryCandidateRow, now: Date, mapPrese
   return {kind:'external',id:d.id,key:'external:'+d.id,title:d.title,description:d.description??'',...c,classificationMethod:c.method,
     price:d.priceTwd===undefined?null:Number(d.priceTwd),priceText:d.priceTwd??'',currency:'TWD',priceUnitVerified:true,thumbnailUrl:d.thumbnailUrl,
     photos:d.imageUrl?[{id:d.id,url:d.imageUrl,thumbnailUrl:d.thumbnailUrl??d.imageUrl}]:[],county:d.county,district:d.district,condition:d.condition,
-    sourceLabel:d.source.host,stockStatus:'UNKNOWN',canonicalUrl:d.canonicalUrl,cpAllowed:row.source.aiProcessingAllowed,detailPath:'/explore?view=external&external='+d.id,
+    sourceLabel:d.source.host,stockStatus:'UNKNOWN',canonicalUrl:d.canonicalUrl,scamCaseUrl:scamCaseUrlFor(d.canonicalUrl),cpAllowed:row.source.aiProcessingAllowed,detailPath:'/explore?view=external&external='+d.id,
     date:d.observedAt.toISOString(),dateBasis:'COLLECTED',dateEarliest:null,
     ...(mapPresentation?{mapLocation:{coordinates:[d.location.longitude,d.location.latitude] as [number,number],precision:'DISTRICT_CENTER' as const}}:{})};
 }

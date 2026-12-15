@@ -15,6 +15,12 @@ it('shows the no-area and no-photo states without inventing a price or pickup po
  localStorage.setItem('user-locale','en-US');const item={...makeSourceLead(),locationPrecision:'CONTACT_FOR_LOCATION' as const,county:null,district:null,publicPlaceName:null,publicAddress:null,latitude:null,longitude:null,media:[],publicFacts:null};render(<MemoryRouter><SourceProductDetail item={item}/></MemoryRouter>);
  expect(screen.getByText('Ask about price')).toBeVisible();expect(screen.getByText(/No area provided/)).toBeVisible();expect(screen.getByText('No item image is available')).toBeVisible();expect(screen.queryByText('臺南市')).not.toBeInTheDocument();
 });
+it('labels a blacklisted source with red 詐騙 linking to the scam record', () => {
+ const caseUrl='https://eclawbot.com/scam-records/#case/fe969a2d-1e15-4f8d-83ff-070ff2b283c5';
+ render(<MemoryRouter><SourceProductDetail item={{...makeSourceLead(),scamCaseUrl:caseUrl}}/></MemoryRouter>);
+ expect(screen.getByRole('link',{name:'詐騙警示，查看詐騙紀錄'})).toHaveAttribute('href',caseUrl);
+ expect(screen.getByText('詐騙（點看詐騙紀錄）')).toBeVisible();
+});
 it('does not label a lookalike domain as Facebook', () => {
  localStorage.setItem('user-locale','en-US');render(<OriginalSourceLink url="https://facebook.com.example.invalid/post"/>);expect(screen.getByRole('link',{name:'Original source'})).toHaveAttribute('href','https://facebook.com.example.invalid/post');expect(screen.queryByText('View original Facebook post')).not.toBeInTheDocument();
 });

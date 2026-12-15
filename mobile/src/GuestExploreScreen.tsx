@@ -13,6 +13,7 @@ import { SafeAreaModal } from './SafeAreaModal';
 import { parsePublicListing, type PublicListing } from './listingSearch';
 import { discoveryPrice, parseNativeDiscovery, type DiscoveryProduct } from './discoveryData';
 import { ProductRetailPriceInfo } from './ProductRetailPriceInfo';
+import { ScamLabel } from './ScamLabel';
 import { parseStorefront, type Storefront } from './storefrontData';
 import { iosColors as c } from './iosTheme';
 
@@ -63,7 +64,7 @@ export function GuestExploreScreen({ apiUrl, active, onSignIn }: { apiUrl: strin
         ? <ListingDetailContent api={api} apiUrl={apiUrl} listing={detail} userId={0} error={issue} reasons={[]} onBack={closeDetail} onStorefront={() => void openStorefront(detail.owner.id)} onReport={signIn} onContact={async () => signIn()} />
         : detail && 'kind' in detail && <View style={s.page}><View style={s.header}><Pressable accessibilityRole="button" accessibilityLabel="返回探索" style={s.back} onPress={closeDetail}><Ionicons name="chevron-back" size={24} color={c.tint} /></Pressable><Text style={s.title}>商品詳情</Text></View>
           <ScrollView contentContainerStyle={s.content}>{detail.photos.length ? detail.photos.map(photo => <Image key={photo.id} source={{ uri: photo.url }} accessibilityLabel={detail.title + '商品照片'} style={s.photo} resizeMode="contain" />) : <ListingPhoto label={detail.title} uri={detail.thumbnailUrl ?? undefined} detail style={s.photo} />}
-            <Text style={s.heading}>{detail.title}</Text><Text style={s.price}>{discoveryPrice(detail)}</Text><Text style={s.note}>{detail.county} {detail.district} · {detail.sourceLabel}</Text>
+            <Text style={s.heading}>{detail.title}</Text><ScamLabel url={detail.scamCaseUrl} detail /><Text style={s.price}>{discoveryPrice(detail)}</Text><Text style={s.note}>{detail.county} {detail.district} · {detail.sourceLabel}</Text>
             <ProductRetailPriceInfo api={api} apiUrl={apiUrl} kind={detail.kind} id={detail.id} title={detail.title} price={detail.price??undefined} /><NativeProductActions product={{ kind: detail.kind, id: detail.id, title: detail.title }} price={discoveryPrice(detail)} apiUrl={apiUrl} /><ProductInterest kind={detail.kind} id={detail.id} />
             <Text style={s.heading}>商品說明</Text><Text style={s.body}>{detail.description}</Text><Text style={s.note}>公開來源資料，庫存與品況仍需向賣家確認。</Text>
           </ScrollView><Pressable accessibilityRole="button" style={s.signIn} onPress={signIn}><Text style={s.link}>登入後詢問商品</Text></Pressable></View>}

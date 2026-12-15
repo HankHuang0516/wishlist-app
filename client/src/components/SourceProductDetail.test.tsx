@@ -17,7 +17,7 @@ it('shows the no-area and no-photo states without inventing a price or pickup po
 });
 it('labels a blacklisted source with red 疑似詐騙 linking to the scam record', () => {
  const caseUrl='https://eclawbot.com/scam-records/#case/fe969a2d-1e15-4f8d-83ff-070ff2b283c5';
- render(<MemoryRouter><SourceProductDetail item={{...makeSourceLead(),scamCaseUrl:caseUrl}}/></MemoryRouter>);
+ localStorage.setItem('user-locale','zh-TW');render(<MemoryRouter><SourceProductDetail item={{...makeSourceLead(),scamCaseUrl:caseUrl}}/></MemoryRouter>);
  expect(screen.getByRole('link',{name:'疑似詐騙警示，查看疑似詐騙紀錄'})).toHaveAttribute('href',caseUrl);
  expect(screen.getByText('疑似詐騙（點看疑似詐騙紀錄）')).toBeVisible();
 });

@@ -1,9 +1,12 @@
 import { render, screen } from '@testing-library/react';
-import { expect, it } from 'vitest';
+import { afterEach, expect, it } from 'vitest';
+
+afterEach(() => localStorage.clear());
 import ScamLabel from './ScamLabel';
 
 const caseUrl = 'https://eclawbot.com/scam-records/#case/f2ae8119-7119-41fc-8ebc-fddee5f2cbef';
 it('shows red 疑似詐騙 linking to the case, with the detail hint on product pages', () => {
+  localStorage.setItem('user-locale', 'zh-TW');
   const { rerender } = render(<ScamLabel url={caseUrl} />);
   const link = screen.getByRole('link', { name: '疑似詐騙警示，查看疑似詐騙紀錄' });
   expect(link).toHaveTextContent('疑似詐騙');
@@ -19,4 +22,10 @@ it('renders nothing for a missing or untrusted case URL', () => {
     expect(container).toBeEmptyDOMElement();
     unmount();
   }
+});
+
+it('shows Suspected scam in English locales', () => {
+  localStorage.setItem('user-locale', 'en-US');
+  render(<ScamLabel url={caseUrl} />);
+  expect(screen.getByRole('link', { name: 'Suspected scam warning, view the suspected scam record' })).toHaveTextContent('Suspected scam');
 });

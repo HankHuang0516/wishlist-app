@@ -8,7 +8,7 @@ export type DiscoveryProduct = {
   price:number|null; priceText:string; currency:string|null; priceUnitVerified:boolean;
   thumbnailUrl:string|null; photos:{id:string;url:string;thumbnailUrl:string}[];
   county:string|null; district:string|null; condition:string; sourceLabel:string; stockStatus:string;
-  canonicalUrl:string|null; detailPath:string; date:string; dateBasis:'PUBLISHED'|'SOURCE_POST_RANGE'|'COLLECTED'; dateEarliest:string|null;
+  canonicalUrl:string|null; scamCaseUrl?:string|null; detailPath:string; date:string; dateBasis:'PUBLISHED'|'SOURCE_POST_RANGE'|'COLLECTED'; dateEarliest:string|null;
   match?:{wishItemId:number;reasons:('NAME'|'BUDGET')[];score:number};
   mapLocation?:PublicMapLocation|null;
   retail?:RetailPriceReference;

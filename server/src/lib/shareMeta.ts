@@ -47,9 +47,9 @@ export const productPriceLabel = (product: Pick<DiscoveryProduct, 'price' | 'cur
 export function productShareMeta(product: DiscoveryProduct, siteUrl: string): ShareMeta {
     const origin = new URL(siteUrl).origin, price = productPriceLabel(product), details = oneLine(product.description, 160);
     // A blacklisted seller's product stays listed with a red 疑似詐騙 label; the share preview must say so too,
-    // or a forwarded link would look like an ordinary listing. Derive from the source URL when the caller
-    // did not populate scamCaseUrl.
-    const scam = product.scamCaseUrl ?? scamCaseUrlFor(product.canonicalUrl);
+    // or a forwarded link would look like an ordinary listing. Always derive from the source URL when there
+    // is one: a stored scamCaseUrl may predate the case being published or withdrawn.
+    const scam = product.canonicalUrl ? scamCaseUrlFor(product.canonicalUrl) : product.scamCaseUrl;
     let image: ShareMeta['image'];
     try { if (product.thumbnailUrl) image = { url: new URL(product.thumbnailUrl, origin).toString(), alt: `${product.title}商品照片` }; } catch { /* No picture in the preview. */ }
     return {

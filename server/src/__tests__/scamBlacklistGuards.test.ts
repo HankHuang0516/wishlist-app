@@ -1,4 +1,4 @@
-// 詐騙黑名單守門（muse-10 審查）：各寫入入口擋新貼文、/save 逐筆略過、
+// 疑似詐騙黑名單守門（muse-10 審查）：各寫入入口擋新貼文、/save 逐筆略過、
 // discovery external 商品與 shareMeta 標「疑似詐騙」。Prisma 全 mock，不連 DB。
 import express from 'express';
 import request from 'supertest';
@@ -22,10 +22,11 @@ import { createExternalIntakeRoutes } from '../routes/externalIntakeRoutes';
 import { candidateProduct, type DiscoveryProduct } from '../lib/discovery';
 import { productShareMeta } from '../lib/shareMeta';
 import { parseExternalCandidate } from '../lib/externalListingIntake';
+import { refreshScamBlacklist, resetScamBlacklistCacheForTest } from '../lib/scamBlacklist';
 
 const db = prisma as any;
 const credential = 'synthetic-admin-test-only';
-const SCAM_URL = 'https://www.threads.com/@gggd3863/post/ABC123';
+const SCAM_URL = 'https://www.threads.com/@qa-scam-account/post/ABC123';
 const OK_URL = 'https://www.threads.com/@someoneelse/post/XYZ789';
 
 const appWith = (mount: (app: express.Express) => void) => {
@@ -35,7 +36,25 @@ const appWith = (mount: (app: express.Express) => void) => {
     return app;
 };
 
-beforeEach(() => { jest.clearAllMocks(); });
+// 黑名單改讀公開案件列表：用假案件 mock fetch 預熱快取，不連正式站、不寫死真實帳號。
+const FAKE_CASE_ID = '11111111-2222-4333-8444-555555555555';
+const originalFetch = global.fetch;
+const originalApiUrl = process.env.SCAM_RECORDS_API_URL;
+afterAll(() => {
+    global.fetch = originalFetch;
+    if (originalApiUrl === undefined) delete process.env.SCAM_RECORDS_API_URL;
+    else process.env.SCAM_RECORDS_API_URL = originalApiUrl;
+    resetScamBlacklistCacheForTest();
+});
+beforeEach(async () => {
+    jest.clearAllMocks();
+    resetScamBlacklistCacheForTest();
+    process.env.SCAM_RECORDS_API_URL = 'https://scam-records.example.invalid';
+    global.fetch = jest.fn(async (url: string) => url.endsWith('/scam-records/api/cases')
+        ? { ok: true, status: 200, json: async () => ({ cases: [{ id: FAKE_CASE_ID, platform: 'Threads', accountName: '@qa-scam-account', accountUrl: 'https://www.threads.com/@qa-scam-account' }] }) }
+        : { ok: true, status: 200, json: async () => ({ case: { id: FAKE_CASE_ID, platform: 'Threads', accountName: '@qa-scam-account', posts: [{ accountName: '@qa-scam-account', url: SCAM_URL }] } }) }) as unknown as typeof fetch;
+    await refreshScamBlacklist();
+});
 
 describe('records/save 批次毒丸', () => {
     const saveApp = () => appWith(app => app.use('/records', createSourceLeadRecordRoutes()));
@@ -72,7 +91,7 @@ describe('records/save 批次毒丸', () => {
         expect(res.body.results[0].archiveItemId).toBe('TH-OK-1');
         expect(res.body.skipped).toEqual([{
             archiveItemId: 'TH-SCAM-1', errorCode: 'SCAM_BLACKLISTED',
-            scamCaseUrl: expect.stringContaining('#case/f2ae8119'),
+            scamCaseUrl: expect.stringContaining('#case/11111111'),
         }]);
         expect(created.map(r => r.archiveItemId)).toEqual(['TH-OK-1']);
         // skipped 存進 event afterSnapshot，replay 才能原樣回傳。
@@ -206,7 +225,7 @@ describe('external intake 繞道', () => {
         };
         const product = candidateProduct(row, now, false);
         expect(product?.kind).toBe('external');
-        expect(product?.scamCaseUrl).toContain('#case/f2ae8119');
+        expect(product?.scamCaseUrl).toContain('#case/11111111');
     });
 });
 

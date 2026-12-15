@@ -127,7 +127,7 @@ describe('the signed-in home page matches every wish as it opens', () => {
   });
 
   it('labels a blacklisted match with red 疑似詐騙 linking to the scam record, outside the card button', async () => {
-    const caseUrl = 'https://eclawbot.com/scam-records/#case/f2ae8119-7119-41fc-8ebc-fddee5f2cbef';
+    const caseUrl = 'https://eclawbot.com/scam-records/#case/11111111-2222-4333-8444-555555555555';
     vi.stubGlobal('fetch', vi.fn(async () => answer([group(1, '貓用品', [product('合成貓用品', 1, { scamCaseUrl: caseUrl })])])));
     render(view());
     const link = await screen.findByRole('link', { name: '疑似詐騙警示，查看疑似詐騙紀錄' });

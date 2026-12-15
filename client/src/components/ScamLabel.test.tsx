@@ -4,7 +4,7 @@ import { afterEach, expect, it } from 'vitest';
 afterEach(() => localStorage.clear());
 import ScamLabel from './ScamLabel';
 
-const caseUrl = 'https://eclawbot.com/scam-records/#case/f2ae8119-7119-41fc-8ebc-fddee5f2cbef';
+const caseUrl = 'https://eclawbot.com/scam-records/#case/11111111-2222-4333-8444-555555555555';
 it('shows red 疑似詐騙 linking to the case, with the detail hint on product pages', () => {
   localStorage.setItem('user-locale', 'zh-TW');
   const { rerender } = render(<ScamLabel url={caseUrl} />);

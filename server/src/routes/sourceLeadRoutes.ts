@@ -33,7 +33,7 @@ import { LeadError, object, exact, parseLead, leadCurrent, leadDTO, digest, tran
 import { PLATFORM_CHANNELS, platformRoute, platformMessagePayload, platformRelayIdentity, buyerChannel, relayLevel, type RelayLevel } from '../lib/sourcePlatformRelay';
 import { giftPrepare, giftDelivered, giftReplyRoom, giftReplied, leadIsGift, testBuyer } from '../lib/giftRound';
 import { giftView } from '../lib/giftNotice';
-import { scamCaseUrlFor } from '../lib/scamBlacklist';
+import { refreshScamBlacklist, scamCaseUrlFor } from '../lib/scamBlacklist';
 const enabled = () => process.env.SOURCE_LEADS_PUBLIC_ENABLED === '1';
 const fail = (res: Response, e: unknown) => {
     if (e instanceof InquiryAllowanceError) return res.status(403).json({ error: e.message, errorCode: e.code, resetsAt: e.resetsAt.toISOString() });
@@ -71,12 +71,13 @@ export function createSourceLeadAdmin(getCredential: () => unknown = () => proce
             const rows = b.items.map((r: any) => parseLead(r));
             if (new Set(rows.map((r: any) => r.archiveItemId)).size !== rows.length)
                 throw new LeadError('DUPLICATE_ARCHIVE_ID');
+            await refreshScamBlacklist(); // 進交易前預熱，避免持鎖等外部抓取
             const result = await prisma.$transaction(async (tx) => {
                 await tx.$executeRaw `SELECT pg_advisory_xact_lock(73009260930::bigint)`;
                 for (const row of rows) {
                     const old = await tx.externalSourceLead.findUnique({ where: { archiveItemId: row.archiveItemId } });
                     if(old&&(old.recordOrigin==='DB_MASTER'||old.pendingFacts!=null))throw new LeadError('DB_RECORD_USE_RECORDS_ROUTE');
-                    // 詐騙黑名單：新貼文不收（已收錄的舊件照常更新、標紅字不撤下）。dryRun 也擋，避免驗證通過卻匯入失敗。
+                    // 疑似詐騙黑名單：新貼文不收（已收錄的舊件照常更新、標紅字不撤下）。dryRun 也擋，避免驗證通過卻匯入失敗。
                     if(!old&&scamCaseUrlFor(row.canonicalUrl))throw new LeadError('SCAM_BLACKLISTED');
                     const newMedia=(row.evidence as any).media;
                     const oldMedia=(old?.evidence as any)?.media;
@@ -423,6 +424,7 @@ export function createSourceLeadRoutes() {
     router.get('/:id', async (req, res) => { try {
         if (!enabled() || !isListingId(req.params.id))
             return res.sendStatus(404);
+        await refreshScamBlacklist(); // leadDTO 同步讀快取，先預熱
         const l = await prisma.externalSourceLead.findUnique({ where: { id: String(req.params.id) } });
         if (Object.keys(req.query).some(k => !['presentation','photos','approximate','unlocated'].includes(k)) || (req.query.presentation !== undefined && req.query.presentation !== '1')) throw new LeadError('INVALID_PRESENTATION');
         if(req.query.photos!==undefined&&(req.query.photos!=='2'||req.query.presentation!=='1'))throw new LeadError('INVALID_PHOTOS_VERSION');

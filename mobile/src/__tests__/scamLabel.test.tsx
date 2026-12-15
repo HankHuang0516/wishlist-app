@@ -10,7 +10,7 @@ vi.mock('react-native', () => ({
 const { ScamLabel } = await import('../ScamLabel');
 const { validatedScamCaseUrl } = await import('../scamCase');
 
-const caseUrl = 'https://eclawbot.com/scam-records/#case/f2ae8119-7119-41fc-8ebc-fddee5f2cbef';
+const caseUrl = 'https://eclawbot.com/scam-records/#case/11111111-2222-4333-8444-555555555555';
 
 describe('scam case link validation', () => {
   it('keeps only the public scam-records page, with or without a case anchor', () => {

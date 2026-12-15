@@ -4,7 +4,7 @@ import {randomUUID} from 'crypto';
 import {Prisma} from '@prisma/client';
 import prisma from '../lib/prisma';
 import {LeadError,digest,exact,object,ref,leadCurrent,parseLead} from '../lib/sourceLeadRules';
-import {scamCaseUrlFor} from '../lib/scamBlacklist';
+import {refreshScamBlacklist,scamCaseUrlFor} from '../lib/scamBlacklist';
 import {ListingFlickrStorage} from '../lib/listingFlickrStorage';
 import {SOURCE_PHOTO_LIMIT} from '../lib/sourcePhotoInventory';
 import {recordPhotoEvidence,signPhotoReceipt,verifyPhotoReceipt} from '../lib/sourceRecordPhotos';
@@ -47,6 +47,7 @@ export function createSourceLeadRecordRoutes(options:{draftOnly?:boolean}={}){
   const inputs=b.items.map((raw:any)=>{const r=object(raw);exact(r,['archiveItemId','expectedRevision','expectedStateHash','facts','sourceEvidenceRef']);if(r.sourceEvidenceRef!==undefined&&r.sourceEvidenceRef!==null&&(typeof r.sourceEvidenceRef!=='string'||!/^source:evidence\/[a-f0-9]{64}$/.test(r.sourceEvidenceRef)))throw new LeadError('SOURCE_EVIDENCE_REFERENCE_INVALID');if(!id(r.archiveItemId)||!revision(r.expectedRevision)||(r.expectedRevision===0?r.expectedStateHash!==null:!hash(r.expectedStateHash)))throw new LeadError('BOUND_RECORD_REVISION_REQUIRED');return {archiveItemId:String(r.archiveItemId),expectedRevision:Number(r.expectedRevision),expectedStateHash:r.expectedStateHash as string|null,facts:parseRecordFacts(r.facts),sourceEvidenceRef:r.sourceEvidenceRef??null};});
   if(new Set(inputs.map((i:any)=>i.archiveItemId)).size!==inputs.length)throw new LeadError('DUPLICATE_RECORD_ID');
   const requestHash=digest({action:'SAVE',items:inputs});
+  await refreshScamBlacklist(); // 進交易前預熱疑似詐騙黑名單，避免持鎖等外部抓取
   const result=await prisma.$transaction(async tx=>{
    await tx.$executeRaw`SELECT pg_advisory_xact_lock(73009260930::bigint)`;
    let autoAllowed=false;
@@ -59,7 +60,7 @@ export function createSourceLeadRecordRoutes(options:{draftOnly?:boolean}={}){
     autoAllowed=canAutoReference(live.scope);
    }
    const oldReplay=await replay(tx,op,requestHash);if(oldReplay)return oldReplay;
-   // 詐騙黑名單新貼文逐筆略過、不毒丸整批：先判定 skipped 清單（供回傳與 event afterSnapshot 保存供 replay），
+   // 疑似詐騙黑名單新貼文逐筆略過、不毒丸整批：先判定 skipped 清單（供回傳與 event afterSnapshot 保存供 replay），
    // 其他筆照存。已收錄舊件（old 存在）不略過，照常更新並標紅字；expectedRevision 非 0 卻無舊件仍走下方衝突錯誤。
    // 全批皆略過時不寫 event，同一 operationId 重送會重新判定並回傳相同 skipped。
    const skipped:{archiveItemId:string;errorCode:string;scamCaseUrl:string}[]=[];

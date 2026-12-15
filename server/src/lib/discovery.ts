@@ -5,7 +5,7 @@ import { publicListingSelect } from '../controllers/listingController';
 import { NON_SALE_QA_PREFIX } from './listingRules';
 import { privateReviewListingIds } from './privateReviewDemo';
 import { leadCurrent, leadDTO } from './sourceLeadRules';
-import { scamCaseUrlFor } from './scamBlacklist';
+import { refreshScamBlacklist, scamCaseUrlFor } from './scamBlacklist';
 import { externalCandidateSelect, publicCandidate } from '../routes/externalListingRoutes';
 import { classifyDiscovery, discoveryCatalog, givenAway, sourcePrice, statedCondition } from './discoveryCatalog';
 import { wishKeywords, normalizeWish } from './wishlistMatch';
@@ -160,6 +160,7 @@ export async function eachDiscovery(visit: (batch: DiscoveryProduct[]) => void |
   for (let start = 0; start < all.length; start += 500) await visit(all.slice(start, start + 500));
 }
 export async function scanDiscovery(now = new Date(), mapPresentation=false) {
+  await refreshScamBlacklist(); // 同步組裝 DTO 前預熱疑似詐騙黑名單快取（失敗用舊快取/空清單）
   const products: DiscoveryProduct[] = [];
   await prisma.$transaction(async tx => {
     const listings = await scan(cursor => tx.listing.findMany({where:{id:{notIn:privateReviewListingIds()},...discoveryListingWhere(now)},select:publicListingSelect,orderBy:{id:'asc'},take:500,...(cursor?{cursor:{id:cursor},skip:1}:{})}));

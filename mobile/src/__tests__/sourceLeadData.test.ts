@@ -61,7 +61,7 @@ describe('gift round in the source inquiry room', () => {
 });
 
 it('keeps a validated scam case link on a lead and rejects other destinations',()=>{
- const scamCaseUrl='https://eclawbot.com/scam-records/#case/fe969a2d-1e15-4f8d-83ff-070ff2b283c5';
+ const scamCaseUrl='https://eclawbot.com/scam-records/#case/11111111-2222-4333-8444-555555555555';
  expect(parseLead({...lead(),scamCaseUrl}).scamCaseUrl).toBe(scamCaseUrl);
  expect(parseLead({...lead(),scamCaseUrl:null}).scamCaseUrl).toBeNull();
  for(const url of ['http://eclawbot.com/scam-records/','https://evil.example/scam-records/','javascript:alert(1)'])

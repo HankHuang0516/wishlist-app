@@ -51,7 +51,7 @@ it('does not invent zero map results for missing geometry or inconsistent map to
 });
 
 it('retains a validated scam case link and rejects any other destination',()=>{
- const scamCaseUrl='https://eclawbot.com/scam-records/#case/f2ae8119-7119-41fc-8ebc-fddee5f2cbef';
+ const scamCaseUrl='https://eclawbot.com/scam-records/#case/11111111-2222-4333-8444-555555555555';
  const read=(value:unknown)=>parseNativeDiscovery({...page(),items:[{...product(),scamCaseUrl:value}]},api).items[0];
  expect(read(scamCaseUrl).scamCaseUrl).toBe(scamCaseUrl);
  expect(read(null).scamCaseUrl).toBeNull();

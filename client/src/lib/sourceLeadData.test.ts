@@ -31,7 +31,7 @@ it('rejected progress cannot claim successful delivery or introduce an untrusted
 
 
 describe('scam case link',()=>{
- const caseUrl='https://eclawbot.com/scam-records/#case/f2ae8119-7119-41fc-8ebc-fddee5f2cbef';
+ const caseUrl='https://eclawbot.com/scam-records/#case/11111111-2222-4333-8444-555555555555';
  it('parses with scamCaseUrl null, absent, and a case URL',()=>{
   expect(parseLead({...sample(),scamCaseUrl:null}).scamCaseUrl).toBeNull();
   expect(parseLead(sample()).scamCaseUrl).toBeUndefined();

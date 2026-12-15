@@ -9,14 +9,14 @@ import { eligibleExternalCandidate } from '../lib/externalListingPublication';
 import { districtCenter } from '../lib/doubleNorthDistrictCenters';
 import { isListingId } from '../lib/listingRules';
 import { forbiddenListingField, privateContactField } from '../lib/listingPolicy';
-import { scamCaseUrlFor } from '../lib/scamBlacklist';
+import { refreshScamBlacklist, scamCaseUrlFor } from '../lib/scamBlacklist';
 
 const writes = () => rateLimit({ windowMs: 60_000, limit: 10, standardHeaders: true, legacyHeaders: false,
     message: { error: '外部來源操作過於頻繁', errorCode: 'EXTERNAL_INTAKE_RATE_LIMIT' } });
 const fail = (res: import('express').Response, error: unknown) => {
-    // 詐騙黑名單新貼文不收，與 records/save、source-leads/import 同一錯誤碼，排程可辨識略過。
+    // 疑似詐騙黑名單新貼文不收，與 records/save、source-leads/import 同一錯誤碼，排程可辨識略過。
     if (error instanceof ExternalIntakeError && error.message === 'SCAM_BLACKLISTED')
-        return res.status(409).json({ error: '詐騙黑名單帳號的新貼文不收錄', field: error.field, errorCode: 'SCAM_BLACKLISTED' });
+        return res.status(409).json({ error: '疑似詐騙黑名單帳號的新貼文不收錄', field: error.field, errorCode: 'SCAM_BLACKLISTED' });
     if (error instanceof ExternalIntakeError) return res.status(400).json({ error: error.message, field: error.field, errorCode: 'EXTERNAL_INTAKE_INPUT' });
     if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') return res.status(409).json({ error: '來源資料已存在', errorCode: 'EXTERNAL_INTAKE_CONFLICT' });
     return res.status(503).json({ error: '外部來源暫時無法處理', errorCode: 'EXTERNAL_INTAKE_UNAVAILABLE' });
@@ -112,6 +112,7 @@ export function createExternalIntakeRoutes(getCredential: () => unknown = () => 
             const items = req.body.items.map((raw: unknown) => parseExternalCandidate(raw, source, now));
             const ids: string[] = items.map((item: { sourceItemId: string }) => item.sourceItemId);
             if (new Set(ids).size !== ids.length) throw new ExternalIntakeError('sourceItemId', '同一批次不得重複商品 ID');
+            await refreshScamBlacklist(); // 守門判定前預熱（失敗用舊快取/空清單，不擋正常上架）
             const existing = await prisma.externalListingCandidate.findMany({ where: { sourceId: source.id,
                 sourceItemId: { in: ids } }, select: { sourceItemId: true, observedAt: true } });
             const observations = new Map(existing.map(row => [row.sourceItemId, row.observedAt]));
@@ -135,6 +136,7 @@ export function createExternalIntakeRoutes(getCredential: () => unknown = () => 
             const items: Array<ReturnType<typeof parseExternalCandidate>> = req.body.items.map(
                 (raw: unknown) => parseExternalCandidate(raw, source, now));
             if (new Set(items.map((item: { sourceItemId: string }) => item.sourceItemId)).size !== items.length) throw new ExternalIntakeError('sourceItemId', '同一批次不得重複商品 ID');
+            await refreshScamBlacklist(); // 進交易前預熱，避免持鎖等外部抓取
             const saved = await prisma.$transaction(async tx => {
                 const locked = await tx.$queryRaw<Array<{ enabled: boolean; enabledAt: Date | null; authorizationRef: string; authorizationExpiresAt: Date | null;
                     textReuseAllowed: boolean; imageReuseAllowed: boolean; aiProcessingAllowed: boolean }>>`
@@ -152,7 +154,7 @@ export function createExternalIntakeRoutes(getCredential: () => unknown = () => 
                     const old = await tx.externalListingCandidate.findUnique({ where: { sourceId_sourceItemId: { sourceId: source.id, sourceItemId: item.sourceItemId } } });
                     if (old && item.observedAt < old.observedAt)
                         throw new ExternalIntakeError('observedAt', '來源觀測時間不得倒退；整批未匯入');
-                    // 詐騙黑名單新貼文不建 candidate（既有 candidate 的更新照常，但 approve 仍擋，見下）。
+                    // 疑似詐騙黑名單新貼文不建 candidate（既有 candidate 的更新照常，但 approve 仍擋，見下）。
                     if (!old && scamCaseUrlFor(item.canonicalUrl))
                         throw new ExternalIntakeError('canonicalUrl', 'SCAM_BLACKLISTED');
                     const eligible = source.aiProcessingAllowed && source.imageReuseAllowed && !!item.imageUrl && old?.status !== 'REJECTED';
@@ -297,9 +299,10 @@ export function createExternalIntakeRoutes(getCredential: () => unknown = () => 
                 throw new ExternalIntakeError('review', '須明確核對來源授權、商品真實性與目前內容指紋');
             const row = await prisma.externalListingCandidate.findUnique({ where: { id: req.params.id }, include: { source: true } });
             if (!row) return res.status(404).json({ error: '候選商品不存在' });
-            // 詐騙黑名單帳號的貼文不得核准公開（candidate 可能在列入黑名單前已建立）。
+            await refreshScamBlacklist();
+            // 疑似詐騙黑名單帳號的貼文不得核准公開（candidate 可能在列入黑名單前已建立）。
             if (scamCaseUrlFor(row.canonicalUrl))
-                return res.status(409).json({ error: '詐騙黑名單帳號的貼文不得核准公開', errorCode: 'SCAM_BLACKLISTED' });
+                return res.status(409).json({ error: '疑似詐騙黑名單帳號的貼文不得核准公開', errorCode: 'SCAM_BLACKLISTED' });
             const now = new Date();
             if (row.status !== 'PENDING_REVIEW' || row.contentHash !== body.expectedContentHash ||
                 row.source.authorizationRef !== body.authorizationRef || !districtCenter(row.county, row.district) ||

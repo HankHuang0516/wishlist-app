@@ -15,6 +15,7 @@ import { candidateProduct, discoveryHash, DiscoveryError, isRetailSort, leadProd
   type DiscoveryCandidateRow, type DiscoveryListingRow, type DiscoveryProduct, type DiscoveryQuery, type DiscoveryMapPoint } from './discovery';
 import { retailReferences } from './retailPrices';
 import { retailMsrpTable } from './retailMsrpTable';
+import { refreshScamBlacklist, scamCaseUrlFor } from './scamBlacklist';
 
 // Public catalogue read model.
 //
@@ -290,6 +291,7 @@ async function catalogBuilt(): Promise<boolean> {
 // True when the read model can answer for this moment: it is switched on, built,
 // and up to date with every committed write. Otherwise the caller uses the full scan.
 export async function catalogReady(now = new Date()): Promise<boolean> {
+  await refreshScamBlacklist(); // 讀取入口預熱黑名單快取（TTL 內為 no-op，失敗用舊快取/空清單）
   if (disabled()) return bypass('disabled');
   try {
     if (!(await catalogBuilt())) return bypass('building');
@@ -384,7 +386,11 @@ function scope(now: Date, alias = Prisma.raw('e')) {
     ${hidden.length ? Prisma.sql`AND ${alias}."key" NOT IN (${Prisma.join(hidden)})` : Prisma.empty}`;
 }
 const locatedAt = (now: Date) => Prisma.sql`(e."mapLocation" IS NOT NULL AND (e."mapVisibleUntil" IS NULL OR e."mapVisibleUntil" > ${utc(now)}))`;
-const withMap = (row: { product: unknown; mapLocation: unknown; located: boolean }) => ({ ...(row.product as DiscoveryProduct), mapLocation: row.located ? row.mapLocation as MapLocation : null });
+// 疑似詐騙標示不烘進 stored product 的判定：案件公開/下架不會觸發 catalog rebuild，
+// 讀取時依目前黑名單快取重算 scamCaseUrl，紅字才會跟著公開列表出現/消失。
+const currentScam = (product: DiscoveryProduct): DiscoveryProduct =>
+  product.canonicalUrl ? { ...product, scamCaseUrl: scamCaseUrlFor(product.canonicalUrl) } : product;
+const withMap = (row: { product: unknown; mapLocation: unknown; located: boolean }) => ({ ...currentScam(row.product as DiscoveryProduct), mapLocation: row.located ? row.mapLocation as MapLocation : null });
 // Newest first, ties by key. Keys are lowercase ASCII, where byte order is the order localeCompare gives.
 const NEWEST = Prisma.sql`r."date" DESC, r."key" COLLATE "C" ASC`;
 
@@ -420,7 +426,7 @@ export async function catalogPart(part: CatalogPart, now = new Date(), map = fal
   const rows: Array<{ product: unknown; mapLocation: unknown; located: boolean }> = await prisma.$queryRaw`
     SELECT e."product", ${map ? Prisma.sql`e."mapLocation", ${locatedAt(now)}` : Prisma.sql`NULL AS "mapLocation", FALSE`} AS "located"
     FROM "PublicCatalogEntry" e WHERE ${scope(now)} AND ${where} ORDER BY e."kindRank", e."refId"`;
-  return rows.map(row => map ? withMap(row) : row.product as DiscoveryProduct);
+  return rows.map(row => map ? withMap(row) : currentScam(row.product as DiscoveryProduct));
 }
 /** The counties of every public product, sorted: the area list of a feed that was built from part of the catalogue. */
 export async function catalogCounties(now = new Date(), synced = false): Promise<string[]> {
@@ -441,7 +447,7 @@ export async function catalogEach(visit: (batch: DiscoveryProduct[]) => void | P
       SELECT e."product", e."kindRank", e."refId" FROM "PublicCatalogEntry" e
       WHERE ${scope(now)} ${after ? Prisma.sql`AND (e."kindRank", e."refId") > (${after.kindRank}, ${after.refId})` : Prisma.empty}
       ORDER BY e."kindRank", e."refId" LIMIT 500`;
-    if (rows.length) await visit(rows.map(row => row.product as DiscoveryProduct));
+    if (rows.length) await visit(rows.map(row => currentScam(row.product as DiscoveryProduct)));
     if (rows.length < 500) return;
     after = rows[rows.length - 1];
   }
@@ -466,7 +472,7 @@ export async function catalogProducts(now = new Date(), map = false, synced = fa
         SELECT e."product", e."mapLocation", ${locatedAt(now)} AS "located", e."kindRank", e."refId" FROM "PublicCatalogEntry" e
         WHERE ${scope(now)} ${after ? Prisma.sql`AND (e."kindRank", e."refId") > (${after.kindRank}, ${after.refId})` : Prisma.empty}
         ORDER BY e."kindRank", e."refId" LIMIT 500`;
-      for (const row of rows) products.push(map ? withMap(row) : row.product as DiscoveryProduct);
+      for (const row of rows) products.push(map ? withMap(row) : currentScam(row.product as DiscoveryProduct));
       if (rows.length < 500) return;
       // The same ceiling as the full scan: the caller holds the whole set in memory.
       if (products.length >= 20_000) throw new DiscoveryError(503, 'DISCOVERY_SCAN_CAPACITY');
@@ -479,7 +485,7 @@ export async function catalogProducts(now = new Date(), map = false, synced = fa
 export async function catalogProduct(key: string, now = new Date(), synced = false): Promise<DiscoveryProduct | null> {
   await insist(now, synced);
   const [row] = await prisma.$queryRaw<Array<{ product: unknown }>>`SELECT e."product" FROM "PublicCatalogEntry" e WHERE e."key" = ${key} AND ${scope(now)}`;
-  return row ? row.product as DiscoveryProduct : null;
+  return row ? currentScam(row.product as DiscoveryProduct) : null;
 }
 
 // Public source references currently shown, whatever the feature switch says; the caller applies the switch.
@@ -621,7 +627,7 @@ export async function catalogDiscoveryPage(query: DiscoveryQuery, now = new Date
   // The cursor is only good for the exact result it was issued for.
   if (cursor && (cursor.snapshot !== signature || facts.anchor === null)) throw stale();
   const start = facts.anchor ?? 0;
-  const items = facts.items.map(row => map ? withMap(row) : row.product as DiscoveryProduct);
+  const items = facts.items.map(row => map ? withMap(row) : currentScam(row.product as DiscoveryProduct));
   const facet = new Map(facts.facets.map(f => [f.mainId + '\n' + f.subId, f]));
   const categories = discoveryCatalog.map(c => ({ ...c, count: facts.facets.filter(f => f.mainId === c.id).reduce((sum, f) => sum + f.n, 0),
     children: c.children.map(s => ({ ...s, count: facet.get(c.id + '\n' + s.id)?.n ?? 0, thumbnailUrl: facet.get(c.id + '\n' + s.id)?.thumb ?? null })) }));

@@ -16,7 +16,7 @@ it('shows the no-area and no-photo states without inventing a price or pickup po
  expect(screen.getByText('Ask about price')).toBeVisible();expect(screen.getByText(/No area provided/)).toBeVisible();expect(screen.getByText('No item image is available')).toBeVisible();expect(screen.queryByText('臺南市')).not.toBeInTheDocument();
 });
 it('labels a blacklisted source with red 疑似詐騙 linking to the scam record', () => {
- const caseUrl='https://eclawbot.com/scam-records/#case/fe969a2d-1e15-4f8d-83ff-070ff2b283c5';
+ const caseUrl='https://eclawbot.com/scam-records/#case/11111111-2222-4333-8444-555555555555';
  localStorage.setItem('user-locale','zh-TW');render(<MemoryRouter><SourceProductDetail item={{...makeSourceLead(),scamCaseUrl:caseUrl}}/></MemoryRouter>);
  const scamLink=screen.getByRole('link',{name:'疑似詐騙警示，查看疑似詐騙紀錄'});
  expect(scamLink).toHaveAttribute('href',caseUrl);

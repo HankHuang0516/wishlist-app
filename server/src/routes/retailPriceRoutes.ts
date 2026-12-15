@@ -82,6 +82,19 @@ export function createRetailPriceAdmin(getCredential: () => unknown = () => proc
     catch (e) {
         return fail(s, e);
     } });
+    // Read-only history for one product (看板 #51): every observation incl. expired/withdrawn,
+    // so Mac/muse can see who wrote what, when, at what price, from which source (notes carry the writer).
+    r.get('/observations', async (q, s) => { try {
+        if (Object.keys(q.query).join(',') !== 'productKey' || typeof q.query.productKey !== 'string' ||
+            !/^(listing|source|external):[a-f0-9-]{36}$/.test(q.query.productKey))
+            throw new DiscoveryError(400, 'RETAIL_INVALID_QUERY');
+        const rows = await prisma.retailPriceObservation.findMany({
+            where: { productKey: q.query.productKey }, orderBy: { createdAt: 'desc' }, take: 200 });
+        return s.json({ productKey: q.query.productKey, items: rows.map((x: any) => ({
+            id: x.id, status: x.status, originalPrice: x.originalPrice === null ? null : Number(x.originalPrice),
+            currency: x.currency, priceType: x.priceType, sourceUrl: x.sourceUrl, sourceTitle: x.sourceTitle,
+            notes: x.notes, checkedAt: x.checkedAt, expiresAt: x.expiresAt, createdAt: x.createdAt })) });
+    } catch (e) { return fail(s, e); } });
     r.post('/observations', async (q, s) => { try {
         const body = q.body, key = typeof body?.productKey === 'string' ? body.productKey : '';
         const p = key.length > 0 && key.length <= 60 ? (await loadDiscoveryPart({ keys: [key] })).products.find(p => p.key === key) : undefined;

@@ -8,12 +8,12 @@ beforeEach(() => localStorage.setItem('user-locale', 'zh-TW'));
 afterEach(() => { localStorage.clear(); vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 
 let serial = 0;
-const product = (title: string, wishItemId: number, { price = 1200, budget = false, kind = 'source' as 'source' | 'listing', thumbnail = true } = {}) => {
+const product = (title: string, wishItemId: number, { price = 1200, budget = false, kind = 'source' as 'source' | 'listing', thumbnail = true, scamCaseUrl = null as string | null } = {}) => {
   const id = 'ab427730-60af-40c4-b568-' + String(++serial).padStart(12, '0'), picture = `https://wishlist.test/api/source-leads/${id}/media/${id}/thumbnail`;
   return { kind, id, key: kind + ':' + id, title, description: '合成商品說明', mainId: 'electronics', subId: 'monitors', price, priceText: String(price), currency: 'TWD', priceUnitVerified: true,
     photos: thumbnail ? [{ id: 'p' + serial, url: picture.replace(/thumbnail$/, 'image'), thumbnailUrl: picture }] : [], thumbnailUrl: thumbnail ? picture : null, county: '臺北市', district: null,
     condition: 'USED', stockStatus: 'UNKNOWN', canonicalUrl: 'https://example.invalid/' + id, detailPath: '/listings/' + id, sourceLabel: '公開來源', date: '2026-11-10T00:00:00Z',
-    dateBasis: 'SOURCE_POST_RANGE', dateEarliest: null, match: { wishItemId, reasons: budget ? ['NAME', 'BUDGET'] : ['NAME'], score: budget ? 100 : 80 } };
+    dateBasis: 'SOURCE_POST_RANGE', dateEarliest: null, scamCaseUrl, match: { wishItemId, reasons: budget ? ['NAME', 'BUDGET'] : ['NAME'], score: budget ? 100 : 80 } };
 };
 const group = (id: number, name: string, items: ReturnType<typeof product>[], total = items.length, maxPrice: number | null = null) =>
   ({ wish: { id, name, maxPrice, priceCurrency: 'TWD', wishlist: { id: 2, title: '生日願望' } }, total, items });
@@ -124,6 +124,15 @@ describe('the signed-in home page matches every wish as it opens', () => {
     fireEvent.change(screen.getByLabelText('搜尋商品'), { target: { value: '三國 演義' } });
     fireEvent.click(screen.getByRole('button', { name: '搜尋' }));
     expect(screen.getByTestId('location')).toHaveTextContent('/explore?q=' + encodeURIComponent('三國 演義'));
+  });
+
+  it('labels a blacklisted match with red 疑似詐騙 linking to the scam record, outside the card button', async () => {
+    const caseUrl = 'https://eclawbot.com/scam-records/#case/11111111-2222-4333-8444-555555555555';
+    vi.stubGlobal('fetch', vi.fn(async () => answer([group(1, '貓用品', [product('合成貓用品', 1, { scamCaseUrl: caseUrl })])])));
+    render(view());
+    const link = await screen.findByRole('link', { name: '疑似詐騙警示，查看疑似詐騙紀錄' });
+    expect(link).toHaveAttribute('href', caseUrl);
+    expect(link.closest('button')).toBeNull();
   });
 
   it('says the same in English', async () => {

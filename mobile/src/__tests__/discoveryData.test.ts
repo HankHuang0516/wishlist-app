@@ -49,3 +49,13 @@ it('does not invent zero map results for missing geometry or inconsistent map to
  expect(parseNativeDiscovery(map,api,false,true).items[0].mapLocation?.coordinates).toEqual([120.236,23]);
  for(const v of [{...page()},{...map,mapTotals:{located:0,unmapped:0}},{...map,items:[product()]},{...map,items:[{...product(),mapLocation:{coordinates:[0,0],precision:'PUBLIC_MEETING_POINT'}}]}])expect(()=>parseNativeDiscovery(v,api,false,true)).toThrow();
 });
+
+it('retains a validated scam case link and rejects any other destination',()=>{
+ const scamCaseUrl='https://eclawbot.com/scam-records/#case/11111111-2222-4333-8444-555555555555';
+ const read=(value:unknown)=>parseNativeDiscovery({...page(),items:[{...product(),scamCaseUrl:value}]},api).items[0];
+ expect(read(scamCaseUrl).scamCaseUrl).toBe(scamCaseUrl);
+ expect(read(null).scamCaseUrl).toBeNull();
+ expect(parseNativeDiscovery(page(),api).items[0].scamCaseUrl).toBeNull();
+ for(const url of ['http://eclawbot.com/scam-records/','https://eclawbot.com.evil.example/scam-records/','https://eclawbot.com/other/','javascript:alert(1)',42])
+  expect(()=>read(url)).toThrow();
+});

@@ -4,6 +4,7 @@ import {randomUUID} from 'crypto';
 import {Prisma} from '@prisma/client';
 import prisma from '../lib/prisma';
 import {LeadError,digest,exact,object,ref,leadCurrent,parseLead} from '../lib/sourceLeadRules';
+import {refreshScamBlacklist,scamCaseUrlFor} from '../lib/scamBlacklist';
 import {ListingFlickrStorage} from '../lib/listingFlickrStorage';
 import {SOURCE_PHOTO_LIMIT} from '../lib/sourcePhotoInventory';
 import {recordPhotoEvidence,signPhotoReceipt,verifyPhotoReceipt} from '../lib/sourceRecordPhotos';
@@ -25,7 +26,9 @@ const replay=async(tx:any,operationId:string,requestHash:string)=>{
  const events=await tx.sourceLeadRecordEvent.findMany({where:{operationId},orderBy:{leadId:'asc'}});
  if(!events.length)return null;
  if(events.some((e:any)=>e.requestHash!==requestHash))throw new LeadError('OPERATION_BODY_CONFLICT');
- return {operationId,replayed:true,results:events.map((e:any)=>(e.afterSnapshot as any).result),qualifiedSupplyAdded:0};
+ // /save 略過的黑名單筆沒有自己的 event（無 lead 可掛），清單存在同批 event 的 afterSnapshot 供 replay 原樣回傳。
+ const skipped=(events[0].afterSnapshot as any)?.skipped;
+ return {operationId,replayed:true,results:events.map((e:any)=>(e.afterSnapshot as any).result),...(Array.isArray(skipped)?{skipped}:{}),qualifiedSupplyAdded:0};
 };
 export function createSourceLeadRecordRoutes(options:{draftOnly?:boolean}={}){
  const router=Router(); // Mounted beneath existing marketplaceAdmin/no-store/rate limit.
@@ -44,6 +47,7 @@ export function createSourceLeadRecordRoutes(options:{draftOnly?:boolean}={}){
   const inputs=b.items.map((raw:any)=>{const r=object(raw);exact(r,['archiveItemId','expectedRevision','expectedStateHash','facts','sourceEvidenceRef']);if(r.sourceEvidenceRef!==undefined&&r.sourceEvidenceRef!==null&&(typeof r.sourceEvidenceRef!=='string'||!/^source:evidence\/[a-f0-9]{64}$/.test(r.sourceEvidenceRef)))throw new LeadError('SOURCE_EVIDENCE_REFERENCE_INVALID');if(!id(r.archiveItemId)||!revision(r.expectedRevision)||(r.expectedRevision===0?r.expectedStateHash!==null:!hash(r.expectedStateHash)))throw new LeadError('BOUND_RECORD_REVISION_REQUIRED');return {archiveItemId:String(r.archiveItemId),expectedRevision:Number(r.expectedRevision),expectedStateHash:r.expectedStateHash as string|null,facts:parseRecordFacts(r.facts),sourceEvidenceRef:r.sourceEvidenceRef??null};});
   if(new Set(inputs.map((i:any)=>i.archiveItemId)).size!==inputs.length)throw new LeadError('DUPLICATE_RECORD_ID');
   const requestHash=digest({action:'SAVE',items:inputs});
+  await refreshScamBlacklist(); // 進交易前預熱疑似詐騙黑名單，避免持鎖等外部抓取
   const result=await prisma.$transaction(async tx=>{
    await tx.$executeRaw`SELECT pg_advisory_xact_lock(73009260930::bigint)`;
    let autoAllowed=false;
@@ -56,8 +60,15 @@ export function createSourceLeadRecordRoutes(options:{draftOnly?:boolean}={}){
     autoAllowed=canAutoReference(live.scope);
    }
    const oldReplay=await replay(tx,op,requestHash);if(oldReplay)return oldReplay;
+   // 疑似詐騙黑名單新貼文逐筆略過、不毒丸整批：先判定 skipped 清單（供回傳與 event afterSnapshot 保存供 replay），
+   // 其他筆照存。已收錄舊件（old 存在）不略過，照常更新並標紅字；expectedRevision 非 0 卻無舊件仍走下方衝突錯誤。
+   // 全批皆略過時不寫 event，同一 operationId 重送會重新判定並回傳相同 skipped。
+   const skipped:{archiveItemId:string;errorCode:string;scamCaseUrl:string}[]=[];
+   for(const input of inputs){if(input.expectedRevision!==0)continue;const caseUrl=scamCaseUrlFor(input.facts.canonicalUrl);if(caseUrl&&!await tx.externalSourceLead.findUnique({where:{archiveItemId:input.archiveItemId}}))skipped.push({archiveItemId:input.archiveItemId,errorCode:'SCAM_BLACKLISTED',scamCaseUrl:caseUrl});}
+   const skippedIds=new Set(skipped.map(s=>s.archiveItemId));
    const results=[];
    for(const input of inputs){
+    if(skippedIds.has(input.archiveItemId))continue;
     const old=await tx.externalSourceLead.findUnique({where:{archiveItemId:input.archiveItemId}});
     if(old?(old.recordRevision!==input.expectedRevision||recordStateHash(old)!==input.expectedStateHash||old.canonicalUrl!==input.facts.canonicalUrl):input.expectedRevision!==0)throw new LeadError('RECORD_STATE_CONFLICT');
     const sourceRef=input.facts.evidence.sourceCheckRef;
@@ -80,10 +91,10 @@ export function createSourceLeadRecordRoutes(options:{draftOnly?:boolean}={}){
     }
     const receipt={id:saved.id,archiveItemId:saved.archiveItemId,revision:saved.recordRevision,stateHash:recordStateHash(saved),pendingHash:saved.pendingHash,status:saved.status,autoDisplay};
 
-    await tx.sourceLeadRecordEvent.create({data:{actorKeyId:actorKeyId(req),leadId:saved.id,operationId:op,action:autoAllowed?'AUTO_REFERENCE_SAVE':'SAVE',requestHash,appliedRevision:saved.recordRevision,sourceCheckRef:(!options.draftOnly||autoDisplay.state==='DISPLAYED')?input.facts.evidence.sourceCheckRef??null:null,sourceCheckedAt:(!options.draftOnly||autoDisplay.state==='DISPLAYED')&&input.facts.checkedAt?new Date(input.facts.checkedAt):null,sourceUrl:input.facts.canonicalUrl,beforeSnapshot:old?json(recordSnapshot(old)):Prisma.DbNull,afterSnapshot:json({record:recordSnapshot(saved),result:receipt,...(options.draftOnly?{actor:{sessionRef:res.locals.manager.id,scope:res.locals.manager.scope}}:{})})}});
+    await tx.sourceLeadRecordEvent.create({data:{actorKeyId:actorKeyId(req),leadId:saved.id,operationId:op,action:autoAllowed?'AUTO_REFERENCE_SAVE':'SAVE',requestHash,appliedRevision:saved.recordRevision,sourceCheckRef:(!options.draftOnly||autoDisplay.state==='DISPLAYED')?input.facts.evidence.sourceCheckRef??null:null,sourceCheckedAt:(!options.draftOnly||autoDisplay.state==='DISPLAYED')&&input.facts.checkedAt?new Date(input.facts.checkedAt):null,sourceUrl:input.facts.canonicalUrl,beforeSnapshot:old?json(recordSnapshot(old)):Prisma.DbNull,afterSnapshot:json({record:recordSnapshot(saved),result:receipt,skipped,...(options.draftOnly?{actor:{sessionRef:res.locals.manager.id,scope:res.locals.manager.scope}}:{})})}});
     results.push(receipt);
    }
-   return {operationId:op,replayed:false,results,qualifiedSupplyAdded:0};
+   return {operationId:op,replayed:false,results,skipped,qualifiedSupplyAdded:0};
   });return res.json(result);
  }catch(e){return fail(res,e);}});
  router.post('/publish',async(req,res)=>{if(options.draftOnly)return res.status(403).json({errorCode:'MANAGER_PUBLISH_NOT_ALLOWED'});try{
@@ -188,7 +199,8 @@ export function createSourceLeadRecordRoutes(options:{draftOnly?:boolean}={}){
   if(!isListingId(req.params.operationId)||Object.keys(req.query).length)throw new LeadError('INVALID_OPERATION_QUERY');
   const events=await prisma.sourceLeadRecordEvent.findMany({where:{operationId:String(req.params.operationId)},orderBy:{leadId:'asc'},take:21});
   if(!events.length)return res.status(404).json({state:'UNKNOWN',automaticRetry:false});
-  return res.json({state:'RECORDED',action:events[0].action,results:events.map(e=>(e.afterSnapshot as any).result),automaticRetry:false});
+  const skipped=(events[0].afterSnapshot as any)?.skipped;
+  return res.json({state:'RECORDED',action:events[0].action,results:events.map(e=>(e.afterSnapshot as any).result),...(Array.isArray(skipped)?{skipped}:{}),automaticRetry:false});
  }catch(e){return fail(res,e);}});
  router.get('/:id/validation',async(req,res)=>{try{
   if(!isListingId(req.params.id)||Object.keys(req.query).length)throw new LeadError('INVALID_RECORD_QUERY');

@@ -4,6 +4,7 @@ import ProductRetailPriceNote from './ProductRetailPriceNote';
 import { MapPin, Info } from 'lucide-react';
 import { ListingPhotoGallery } from './ListingPhoto';
 import OriginalSourceLink from './OriginalSourceLink';
+import ScamLabel from './ScamLabel';
 import { sourceLeadPrice } from '../lib/sourceLeadPrice';
 import { sourceLeadText as text, sourceLeadRoutingReason } from '../lib/sourceLeadCopy';
 import { isLocatedLead, sourceLocationLabel, type SourceLead } from '../lib/sourceLeadData';
@@ -14,6 +15,7 @@ export default function SourceProductDetail({ item }: { item: SourceLead }) {
     <header className="space-y-3">
       <div className="flex flex-wrap items-center gap-2 text-xs font-medium"><span className="rounded-full bg-stone-100 px-3 py-1.5 text-stone-700">{text('外部來源商品')}</span><span className="rounded-full bg-amber-50 px-3 py-1.5 text-amber-900">{text('庫存待確認')}</span></div>
       <h3 className="break-words text-2xl font-bold leading-snug text-stone-900 sm:text-3xl">{item.title}</h3>
+      {item.scamCaseUrl && <p><ScamLabel url={item.scamCaseUrl} detail /></p>}
       <OriginalSourceLink url={item.canonicalUrl} />
       <div className="rounded-2xl bg-stone-50 p-4"><p className="mb-1 text-xs font-medium text-stone-500">{text('原文價格資訊')}</p><p className="break-words text-xl font-bold leading-relaxed text-green-800">{displayedPrice}</p><ProductRetailPriceNote kind="source" id={item.id} title={item.title} priceText={item.publicFacts?.priceText}/><p className="mt-1 text-xs text-stone-600">{text('價格、現貨與交易條件請以原賣家確認為準。')}</p></div>
       <ProductSaveShare withWish={false} product={{ kind: 'source', id: item.id, title: item.title }} price={displayedPrice} />

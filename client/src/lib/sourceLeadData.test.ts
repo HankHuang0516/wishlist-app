@@ -30,4 +30,16 @@ it('rejected progress cannot claim successful delivery or introduce an untrusted
 });
 
 
+describe('scam case link',()=>{
+ const caseUrl='https://eclawbot.com/scam-records/#case/11111111-2222-4333-8444-555555555555';
+ it('parses with scamCaseUrl null, absent, and a case URL',()=>{
+  expect(parseLead({...sample(),scamCaseUrl:null}).scamCaseUrl).toBeNull();
+  expect(parseLead(sample()).scamCaseUrl).toBeUndefined();
+  expect(parseLead({...sample(),scamCaseUrl:caseUrl}).scamCaseUrl).toBe(caseUrl);
+ });
+ it('rejects a scam case URL that is not https eclawbot.com /scam-records/',()=>{
+  for(const scamCaseUrl of ['http://eclawbot.com/scam-records/#case/x','https://eclawbot.com.example.invalid/scam-records/','https://eclawbot.com/other/',42])expect(()=>parseLead({...sample(),scamCaseUrl})).toThrow();
+ });
+});
+
 it('Shopee keeps unknown listing dates null and exposes the separately checked observation',()=>{const first=new Date(Date.now()-60000).toISOString().replace(/\.\d{3}Z$/,'Z');const x={...sample(),canonicalUrl:'https://shopee.tw/console-i.195085185.48819403845',locationPrecision:'CONTACT_FOR_LOCATION',county:null,district:null,publicPlaceName:null,publicAddress:null,latitude:null,longitude:null,coordinateSourceUrl:null,coordinateAttribution:null,postedEarliestAt:null,postedLatestAt:null,dateBasis:'FIRST_OBSERVED',firstObservedAt:first,media:[],publicFacts:{priceText:'5500',priceUnitStatus:'SOURCE_STATED',currencyStatus:'TWD',sourceAccessNotice:'來源庫存待確認',originalDateLabel:'刊登日期未提供；首次查核 '+first,locationRelation:'面交待確認',coordinateQualityNotes:[]}};expect(parseLead(x).postedEarliestAt).toBeNull();expect(()=>parseLead({...x,canonicalUrl:'https://www.facebook.com/groups/1/posts/2'})).toThrow();expect(()=>parseLead({...x,dateBasis:undefined,firstObservedAt:undefined})).toThrow();});

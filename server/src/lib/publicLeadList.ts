@@ -2,6 +2,7 @@ import prisma from './prisma';
 import { leadCurrent, leadDTO } from './sourceLeadRules';
 import { isCountyIllustration } from './sourceCountyIllustration';
 import { isContactLocation } from './sourceContactLocation';
+import { refreshScamBlacklist } from './scamBlacklist';
 
 /** What GET /api/source-leads asks for, after the route has checked it. */
 export type PublicLeadListQuery = {
@@ -12,6 +13,7 @@ export type PublicLeadListQuery = {
 /** One page of the public source list: the route's answer, and what the source map's HTML names first
  *  (firstScreenHints.ts), so that both always describe the same leads in the same order. */
 export async function publicLeadList({ q, box, cursor, unlocated, approximate, presentation, photos }: PublicLeadListQuery) {
+    await refreshScamBlacklist(); // leadDTO 同步讀快取，先預熱（失敗用舊快取/空清單）
     // Scan bounded batches until enough valid results; every cursor advances over
     // expired/withdrawn records as well, so filtering cannot trap pagination.
     const items: ReturnType<typeof leadDTO>[] = [];

@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, AppState, Image, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { ApiError, createApi } from './api';
 import { discoveryPrice, type DiscoveryProduct } from './discoveryData';
+import { ScamLabel } from './ScamLabel';
 import { parseHomeWishMatches, type HomeWishGroup } from './homeWishMatches';
 import { iosColors, iosRadius, iosShadow, iosSpacing, iosType, minimumTapSize } from './iosTheme';
 
@@ -9,14 +10,14 @@ type Actions = { onOpen: (product: DiscoveryProduct) => void; onMore: (wishId: n
 
 function Preview({ product, onOpen }: { product: DiscoveryProduct; onOpen: Actions['onOpen'] }) {
   const reason = product.match?.reasons.includes('BUDGET') ? '符合願望與預算' : '符合願望名稱';
-  return <Pressable accessibilityRole="button" accessibilityLabel={`${product.title}，${discoveryPrice(product)}，${reason}`} onPress={() => onOpen(product)} style={s.product}>
+  return <View><Pressable accessibilityRole="button" accessibilityLabel={`${product.title}，${discoveryPrice(product)}，${reason}${product.scamCaseUrl ? '，疑似詐騙警示' : ''}`} onPress={() => onOpen(product)} style={s.product}>
     {product.thumbnailUrl ? <Image source={{ uri: product.thumbnailUrl }} accessibilityLabel={product.title} style={s.image} /> : <View style={[s.image, s.noImage]}><Text style={s.small}>無照片</Text></View>}
     <View style={s.flex}>
       <Text numberOfLines={2} ellipsizeMode="tail" style={s.productTitle}>{product.title}</Text>
       <Text style={s.body}>{discoveryPrice(product)}</Text>
       <Text style={s.productMeta}>{product.kind === 'listing' ? '站內刊登' : '公開來源'}{product.county ? ' · ' + product.county : ''} · {reason}</Text>
     </View>
-  </Pressable>;
+  </Pressable><ScamLabel url={product.scamCaseUrl} /></View>;
 }
 
 /** Every wish that has matches, each with its best one; the rest open in place. Wishes nothing matches are named in

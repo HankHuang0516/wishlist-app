@@ -1,4 +1,5 @@
 import type { DiscoveryProduct } from './discovery';
+import { scamCaseUrlFor } from './scamBlacklist';
 import type { SharedWish } from './wishShare';
 
 // A shared address shows its own name, price and picture in the preview LINE and other apps draw before anyone opens
@@ -45,12 +46,16 @@ export const productPriceLabel = (product: Pick<DiscoveryProduct, 'price' | 'cur
 /** A public-source or partner product's own page: /products/<kind>/<id>. */
 export function productShareMeta(product: DiscoveryProduct, siteUrl: string): ShareMeta {
     const origin = new URL(siteUrl).origin, price = productPriceLabel(product), details = oneLine(product.description, 160);
+    // A blacklisted seller's product stays listed with a red 疑似詐騙 label; the share preview must say so too,
+    // or a forwarded link would look like an ordinary listing. Always derive from the source URL when there
+    // is one: a stored scamCaseUrl may predate the case being published or withdrawn.
+    const scam = product.canonicalUrl ? scamCaseUrlFor(product.canonicalUrl) : product.scamCaseUrl;
     let image: ShareMeta['image'];
     try { if (product.thumbnailUrl) image = { url: new URL(product.thumbnailUrl, origin).toString(), alt: `${product.title}商品照片` }; } catch { /* No picture in the preview. */ }
     return {
         type: 'product', url: `${origin}/products/${product.kind}/${product.id}`,
-        title: `${product.title}｜${price}｜Wishlist.ai`,
-        description: `公開來源商品 · ${price} · 庫存待確認${details ? ` · ${details}` : ''}`,
+        title: `${scam ? '疑似詐騙｜' : ''}${product.title}｜${price}｜Wishlist.ai`,
+        description: scam ? `疑似詐騙黑名單商品，請勿交易 · ${price}${details ? ` · ${details}` : ''}` : `公開來源商品 · ${price} · 庫存待確認${details ? ` · ${details}` : ''}`,
         ...(image ? { image } : {}),
     };
 }

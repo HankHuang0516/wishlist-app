@@ -5,6 +5,7 @@ import { publicListingSelect } from '../controllers/listingController';
 import { NON_SALE_QA_PREFIX } from './listingRules';
 import { privateReviewListingIds } from './privateReviewDemo';
 import { leadCurrent, leadDTO } from './sourceLeadRules';
+import { refreshScamBlacklist, scamCaseUrlFor } from './scamBlacklist';
 import { externalCandidateSelect, publicCandidate } from '../routes/externalListingRoutes';
 import { classifyDiscovery, discoveryCatalog, givenAway, sourcePrice, statedCondition } from './discoveryCatalog';
 import { wishKeywords, normalizeWish } from './wishlistMatch';
@@ -22,6 +23,7 @@ export type DiscoveryProduct = {
   date: string; dateBasis: 'PUBLISHED' | 'SOURCE_POST_RANGE' | 'COLLECTED'; dateEarliest: string | null;
   match?: { wishItemId: number; reasons: ('NAME' | 'BUDGET')[]; score: number };
   cpAllowed?: boolean;
+  scamCaseUrl?: string | null;
   // Only populated for an explicit map presentation, using existing public coordinates.
   mapLocation?: {coordinates:[number,number];precision:'APPROXIMATE_2KM'|'COUNTY_ILLUSTRATION'|'PUBLIC_MEETING_POINT'|'DISTRICT_CENTER';visibleUntil?:string}|null;
   retail?: import('./retailPrices').RetailReference;
@@ -110,7 +112,7 @@ export function leadProduct(r: Parameters<typeof leadCurrent>[0], now: Date, map
     price:p.price,priceText:p.text,currency:p.currency,priceUnitVerified:p.unitVerified,thumbnailUrl:d.media?.[0]?.thumbnailUrl??null,
     photos:(d.media??[]).map(m=>({id:m.id,url:m.imageUrl,thumbnailUrl:m.thumbnailUrl})),county:r.county,district:r.district,
     condition:statedCondition(r.title),sourceLabel:new URL(r.canonicalUrl).hostname.replace(/^www\./,''),stockStatus:'UNKNOWN',canonicalUrl:r.canonicalUrl,
-    detailPath:'/explore?view=source-leads&source='+r.id+'&presentation=1&photos=2&approximate=1&unlocated=1',
+    scamCaseUrl:scamCaseUrlFor(r.canonicalUrl),detailPath:'/explore?view=source-leads&source='+r.id+'&presentation=1&photos=2&approximate=1&unlocated=1',
     date:d.firstObservedAt??(r.postedLatestAt??r.createdAt).toISOString(),dateBasis:r.postedLatestAt?'SOURCE_POST_RANGE':'COLLECTED',dateEarliest:r.postedEarliestAt?.toISOString()??null,
     ...(mapPresentation?{mapLocation:d.locationPrecision!=='CONTACT_FOR_LOCATION'&&d.longitude!==null&&d.latitude!==null?{coordinates:[d.longitude,d.latitude] as [number,number],precision:d.locationPrecision==='COUNTY_ILLUSTRATION'?'COUNTY_ILLUSTRATION' as const:'PUBLIC_MEETING_POINT' as const}:null}:{})};
 }
@@ -119,7 +121,7 @@ export function candidateProduct(row: DiscoveryCandidateRow, now: Date, mapPrese
   return {kind:'external',id:d.id,key:'external:'+d.id,title:d.title,description:d.description??'',...c,classificationMethod:c.method,
     price:d.priceTwd===undefined?null:Number(d.priceTwd),priceText:d.priceTwd??'',currency:'TWD',priceUnitVerified:true,thumbnailUrl:d.thumbnailUrl,
     photos:d.imageUrl?[{id:d.id,url:d.imageUrl,thumbnailUrl:d.thumbnailUrl??d.imageUrl}]:[],county:d.county,district:d.district,condition:d.condition,
-    sourceLabel:d.source.host,stockStatus:'UNKNOWN',canonicalUrl:d.canonicalUrl,cpAllowed:row.source.aiProcessingAllowed,detailPath:'/explore?view=external&external='+d.id,
+    sourceLabel:d.source.host,stockStatus:'UNKNOWN',canonicalUrl:d.canonicalUrl,scamCaseUrl:scamCaseUrlFor(d.canonicalUrl),cpAllowed:row.source.aiProcessingAllowed,detailPath:'/explore?view=external&external='+d.id,
     date:d.observedAt.toISOString(),dateBasis:'COLLECTED',dateEarliest:null,
     ...(mapPresentation?{mapLocation:{coordinates:[d.location.longitude,d.location.latitude] as [number,number],precision:'DISTRICT_CENTER' as const}}:{})};
 }
@@ -158,6 +160,7 @@ export async function eachDiscovery(visit: (batch: DiscoveryProduct[]) => void |
   for (let start = 0; start < all.length; start += 500) await visit(all.slice(start, start + 500));
 }
 export async function scanDiscovery(now = new Date(), mapPresentation=false) {
+  await refreshScamBlacklist(); // 同步組裝 DTO 前預熱疑似詐騙黑名單快取（失敗用舊快取/空清單）
   const products: DiscoveryProduct[] = [];
   await prisma.$transaction(async tx => {
     const listings = await scan(cursor => tx.listing.findMany({where:{id:{notIn:privateReviewListingIds()},...discoveryListingWhere(now)},select:publicListingSelect,orderBy:{id:'asc'},take:500,...(cursor?{cursor:{id:cursor},skip:1}:{})}));

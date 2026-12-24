@@ -7,4 +7,6 @@ module.exports = {
     roots: ['<rootDir>/src/__tests__'],
     testMatch: ['**/*.test.ts'],
     clearMocks: true,
+    // Test servers must not share a port with another program on the machine (see the file).
+    setupFiles: ['<rootDir>/jest.loopback.js'],
 };

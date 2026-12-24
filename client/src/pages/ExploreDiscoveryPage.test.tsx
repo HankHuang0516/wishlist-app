@@ -1,5 +1,5 @@
 import {act,fireEvent,render,screen,within,waitFor} from '@testing-library/react';
-import {MemoryRouter,useLocation} from 'react-router-dom';
+import {Link,MemoryRouter,Route,Routes,useLocation,useNavigate} from 'react-router-dom';
 import {beforeEach,afterEach,it,expect,vi} from 'vitest';
 import {AuthContext} from '../context/AuthContext';
 import ExploreDiscoveryPage from './ExploreDiscoveryPage';
@@ -283,4 +283,70 @@ it('reads an address item once, says when it cannot, and reads the map places ag
  fireEvent.click(screen.getByRole('button',{name:'合成位置到期'}));await waitFor(()=>expect(reads()).toBe(before+1));expect(own()).toBe(1);
  fireEvent.click(screen.getByRole('button',{name:'重試'}));expect(await screen.findAllByText('地圖堆裡的商品')).not.toHaveLength(0);expect(own()).toBe(2);
  expect(screen.queryByText('網址裡的商品沒有讀到，可能已下架或暫時無法讀取。')).toBeNull();
+});
+
+// 返回一律回到上一動 (Hank): the browser's own Back, as a visitor meets it. The catalogue is the second page of this tab, so
+// leaving it shows as another address.
+const second={...p,id:'0e3c5a56-6d2f-4a0b-9d9b-6d6f1c2b7a11',key:'source:0e3c5a56-6d2f-4a0b-9d9b-6d6f1c2b7a11',title:'第二商品'};
+function Browser(){const go=useNavigate(),at=useLocation();return <><button onClick={()=>go(-1)}>瀏覽器返回</button><button onClick={()=>go(1)}>瀏覽器前進</button><output data-testid="address">{at.pathname+at.search}</output></>;}
+function tab(entries:(string|{pathname:string;search:string;state:unknown})[],index=entries.length-1){return <MemoryRouter initialEntries={entries} initialIndex={index}><AuthContext.Provider value={auth}><Browser/><Routes><Route path="/explore" element={<ExploreDiscoveryPage/>}/><Route path="/chat" element={<Link to="/">代問畫面</Link>}/><Route path="*" element={<p>別的頁面</p>}/></Routes></AuthContext.Provider></MemoryRouter>;}
+const address=()=>screen.getByTestId('address').textContent,back=()=>fireEvent.click(screen.getByText('瀏覽器返回')),forward=()=>fireEvent.click(screen.getByText('瀏覽器前進'));
+const openCard=(title:string)=>fireEvent.click(screen.getByRole('button',{name:'查看商品：'+title}));
+const openAddress=(key:string)=>'/explore?max=1500&open='+encodeURIComponent(key);
+it('Back closes the open item and keeps the list as it was; a second Back leaves',async()=>{
+ render(tab(['/before','/explore?max=1500']));await screen.findByText('BenQ 合成螢幕');const reads=publicApi.mock.calls.length;
+ openCard('BenQ 合成螢幕');expect(await screen.findByRole('dialog')).toHaveTextContent('BenQ 合成螢幕');
+ back();expect(screen.queryByRole('dialog')).not.toBeInTheDocument();expect(address()).toBe('/explore?max=1500');expect(screen.getByText('BenQ 合成螢幕')).toBeVisible();
+ forward();expect(await screen.findByRole('dialog')).toHaveTextContent('BenQ 合成螢幕');
+ back();expect(publicApi.mock.calls.length).toBe(reads);
+ back();expect(address()).toBe('/before');
+});
+it('關閉 is the same step as Back, so closing leaves nothing extra to go back through',async()=>{
+ publicApi.mockResolvedValue({...page,items:[p,second],total:2});
+ render(tab(['/before','/explore']));await screen.findByText('第二商品');
+ for(const title of ['BenQ 合成螢幕','第二商品']){openCard(title);fireEvent.click(within(await screen.findByRole('dialog')).getByRole('button',{name:'關閉'}));await waitFor(()=>expect(screen.queryByRole('dialog')).not.toBeInTheDocument());expect(address()).toBe('/explore');}
+ back();expect(address()).toBe('/before');
+});
+it('a double click opens one step, and a double click on 關閉 takes one step back',async()=>{
+ render(tab(['/before','/explore']));await screen.findByText('BenQ 合成螢幕');
+ const card=screen.getByRole('button',{name:'查看商品：BenQ 合成螢幕'});act(()=>{card.click();card.click();});
+ const close=within(await screen.findByRole('dialog')).getByRole('button',{name:'關閉'});act(()=>{close.click();close.click();});
+ await waitFor(()=>expect(screen.queryByRole('dialog')).not.toBeInTheDocument());expect(address()).toBe('/explore');
+ back();expect(address()).toBe('/before');
+});
+it('goes back from the 代問 to the item, then to the same loaded list, without reading it again',async()=>{
+ const scrolled=vi.spyOn(window,'scrollTo').mockImplementation(()=>undefined);
+ publicApi.mockResolvedValueOnce({...page,total:2,nextCursor:'next'}).mockResolvedValue({...page,items:[second],total:2});
+ render(tab(['/before','/explore?max=1500']));await screen.findByText('BenQ 合成螢幕');fireEvent.click(screen.getByRole('button',{name:'探索更多商品'}));await screen.findByText('第二商品');
+ const reads=publicApi.mock.calls.length;Object.defineProperty(window,'scrollY',{value:1234,configurable:true});
+ openCard('第二商品');fireEvent.click(within(await screen.findByRole('dialog')).getByRole('link',{name:'請 Wishlist AI 代問'}));expect(screen.getByText('代問畫面')).toBeVisible();
+ Object.defineProperty(window,'scrollY',{value:0,configurable:true});
+ back();expect(await screen.findByRole('dialog')).toHaveTextContent('第二商品');expect(address()).toBe(openAddress(second.key));expect(scrolled).toHaveBeenLastCalledWith(0,1234);
+ back();expect(screen.queryByRole('dialog')).not.toBeInTheDocument();expect(screen.getByText('BenQ 合成螢幕')).toBeVisible();expect(screen.getByText('第二商品')).toBeVisible();
+ expect(publicApi.mock.calls.length).toBe(reads);
+ back();expect(address()).toBe('/before');
+});
+it('an address opened directly goes back to where the visitor came from; 關閉 shows the list in its place',async()=>{
+ const direct=render(tab(['/before',openAddress(p.key)]));await screen.findByRole('dialog');back();expect(address()).toBe('/before');direct.unmount();
+ render(tab(['/before',openAddress(p.key)]));fireEvent.click(within(await screen.findByRole('dialog')).getByRole('button',{name:'關閉'}));
+ await waitFor(()=>expect(address()).toBe('/explore?max=1500'));expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+ back();expect(address()).toBe('/before');
+});
+it('after a reload of an item opened from the list, Back and 關閉 still go to that list',async()=>{
+ const item={pathname:'/explore',search:openAddress(p.key).slice(8),state:{openedHere:true}};
+ const reloaded=render(tab(['/before','/explore?max=1500',item]));await screen.findByRole('dialog');back();expect(address()).toBe('/explore?max=1500');expect(screen.queryByRole('dialog')).not.toBeInTheDocument();expect(await screen.findByText('BenQ 合成螢幕')).toBeVisible();reloaded.unmount();
+ render(tab(['/before','/explore?max=1500',item]));fireEvent.click(within(await screen.findByRole('dialog')).getByRole('button',{name:'關閉'}));
+ await waitFor(()=>expect(address()).toBe('/explore?max=1500'));back();expect(address()).toBe('/before');
+});
+it('opening the catalogue again from a link reads it afresh from the top',async()=>{
+ const scrolled=vi.spyOn(window,'scrollTo').mockImplementation(()=>undefined);
+ function Nav(){return <Link to="/explore">探索連結</Link>;}
+ render(<MemoryRouter initialEntries={['/explore']}><AuthContext.Provider value={auth}><Nav/><Browser/><Link to="/chat">離開</Link><Routes><Route path="/explore" element={<ExploreDiscoveryPage/>}/><Route path="*" element={<p>別的頁面</p>}/></Routes></AuthContext.Provider></MemoryRouter>);
+ await screen.findByText('BenQ 合成螢幕');const reads=publicApi.mock.calls.length;
+ fireEvent.click(screen.getByText('離開'));await screen.findByText('別的頁面');fireEvent.click(screen.getByText('探索連結'));await screen.findByText('BenQ 合成螢幕');
+ expect(publicApi.mock.calls.length).toBe(reads+1);expect(scrolled).not.toHaveBeenCalled();
+});
+it.each([['zh-TW','大家在賣、在送的二手好物，看到喜歡的，可以請 Wishlist AI 幫你代問。','12,345 筆公開來源','已顯示 1 / 12,345'],['en-US','Second-hand finds people are selling or giving away. See one you like? Wishlist AI can ask the seller for you.','12,345 public references','1 of 12,345 shown']])('says what the page is and separates thousands in %s',async(locale,intro,count,shown)=>{
+ localStorage.setItem('user-locale',locale);publicApi.mockResolvedValue({...page,total:12345,counts:{listing:0,source:12345,external:0},nextCursor:'next'});
+ render(view());expect(await screen.findByText(count)).toBeInTheDocument();expect(screen.getByText(shown)).toBeInTheDocument();expect(screen.getByText(intro)).toBeInTheDocument();
 });

@@ -1,7 +1,7 @@
 import { Router } from 'express';
 import rateLimit from 'express-rate-limit';
 import { authenticateToken, optionalAuthenticateToken, AuthRequest } from '../middleware/auth';
-import { loadDiscovery, loadDiscoveryPart, discoveryPage, discoveryQuery, DiscoveryError, recommendedDiscovery, filterDiscovery, wishMatchGroups } from '../lib/discovery';
+import { countyOptions, loadDiscovery, loadDiscoveryPart, discoveryPage, discoveryQuery, DiscoveryError, recommendedDiscovery, filterDiscovery, wishMatchGroups } from '../lib/discovery';
 import {attachCp,evaluateCp,cpTargets} from '../lib/discoveryCp';
 import {retailReferences} from '../lib/retailPrices';
 import {catalogCounties,catalogDiscoveryPage,catalogProduct,catalogReady} from '../lib/publicCatalog';
@@ -42,7 +42,7 @@ export function createDiscoveryRoutes() {
         const page=discoveryPage(ready,query);
         // The category counts are the picks themselves, so the category lists say how many picks each one holds; the
         // area list keeps every county in scope, also the counties of the products that were not read.
-        const counties=candidates.whole?[...new Set(evaluated.map(p=>p.county).filter((v):v is string=>!!v))].sort():await catalogCounties(now,true);
+        const counties=candidates.whole?countyOptions(evaluated.map(p=>p.county)):await catalogCounties(now,true);
         return res.json({...page,counties,cpStatus:{evaluated:scopeProducts.filter(p=>p.cp).length,scored:scopeProducts.filter(p=>p.cp?.score!==null&&p.cp?.score!==undefined).length,pending:cpTargets(scopeProducts,new Set(scopeProducts.filter(p=>p.cp).map(p=>p.key))).length,providerConfigured:!!process.env.GEMINI_API_KEY,threshold:75,assessments:scopeProducts.filter(p=>p.cp).slice(0,12).map(p=>({key:p.key,title:p.title,score:p.cp!.score,reasons:p.cp!.reasons,evaluatedAt:p.cp!.evaluatedAt,retail:p.cp!.retail,conversion:p.cp!.conversion}))}});
       }
       let products:Awaited<ReturnType<typeof loadDiscovery>>;

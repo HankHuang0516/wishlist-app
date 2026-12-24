@@ -18,9 +18,10 @@ database load.
 | `0` vs `null` | Inside coverage, `0` means nothing was published through the records flow, whose events are written with the status change. The older `/import` route writes no event, and its rows appear only in `publishedWithoutPublishEvent`. `null` means unknown, such as before the event log began. |
 | Legacy rows (`publishedWithoutPublishEvent`) | Rows written by the older import route. They have no publish time and are excluded from successes. |
 | `publiclyVisible` | The same eligibility check as public search and `/api/source-leads/summary`, read from the public catalogue read model (one indexed `count(*)`). Counted at most every 15 minutes; its own `asOf` says when, so it can differ from `records.published` by a few. If a count fails, the last one is kept with its `asOf` and `state: "stale"`. `null` with `VISIBILITY_CHECK_INCOMPLETE` only when this process has not counted yet, such as just after a deploy that rebuilds the read model, or while `PUBLIC_CATALOG_DISABLED=1`. |
+| `referencePrices.daily[].pricesWritten` | Products that got a new-retail reference price on that Taipei day, whoever looked it up: distinct `productKey` among that day's `VERIFIED` rows of `RetailPriceObservation`. A product priced again on a later day counts on both, so days do not add up to a number of products. `NOT_FOUND` and `NEEDS_SPEC` do not count, nor do prices from the built-in manufacturer table. A later withdrawal or expiry is not subtracted. Days run from the first recorded lookup, and one without a write is a real `0`. Counted at most every 15 minutes, with its own `asOf` and `state` as for `publiclyVisible`; `daily` is `null` with `PRICE_COUNT_INCOMPLETE` only when this process has not counted yet. |
 | `waitingToPublish` | Records now saved as private pending. Its times use the last update, which photo retries and re-saves also bump, so they do not measure the wait. |
 
-All counts come from `SourceLeadRecordEvent` and `ExternalSourceLead`.
+The listing counts come from `SourceLeadRecordEvent` and `ExternalSourceLead`.
 Candidates, captures and local pipeline receipts are never used.
 
 ## Time

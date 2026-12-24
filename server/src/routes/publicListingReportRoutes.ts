@@ -2,7 +2,7 @@ import { Router } from 'express';
 import rateLimit from 'express-rate-limit';
 import prisma from '../lib/prisma';
 import { catalogReady, catalogSourceCount } from '../lib/publicCatalog';
-import { DEFAULT_REPORT_HOURS, MAX_REPORT_HOURS, ListingReportUnavailable, buildListingReport, createListingReportProvider, createVisibleCounter, loadListingSnapshot } from '../lib/publicListingReport';
+import { DEFAULT_REPORT_HOURS, MAX_REPORT_HOURS, ListingReportUnavailable, buildListingReport, createListingReportProvider, createPriceDaysReader, createVisibleCounter, loadListingSnapshot, loadPriceDays } from '../lib/publicListingReport';
 
 export const LISTING_REPORT_RATE_LIMIT = 60;
 const RETRY_AFTER_SECONDS = 30;
@@ -23,8 +23,9 @@ export function createPublicListingReportRoutes(options: {
   clock?: () => number;
 } = {}) {
   const readVisible = createVisibleCounter({ count: countPublicReferences });
+  const readPrices = createPriceDaysReader({ read: () => loadPriceDays(prisma) });
   const provider = options.provider ?? createListingReportProvider({
-    load: () => loadListingSnapshot(prisma, process.env.SOURCE_LEADS_PUBLIC_ENABLED === '1', readVisible),
+    load: () => loadListingSnapshot(prisma, process.env.SOURCE_LEADS_PUBLIC_ENABLED === '1', readVisible, readPrices),
   });
   const clock = options.clock ?? Date.now;
   const router = Router();

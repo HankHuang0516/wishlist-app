@@ -1,5 +1,6 @@
 import { sourceLocationLabel, parseLead, parseLeadMap, parseLeadPage, isLocatedLead, type SourceLead, type LocatedSourceLead, type SourceMapPoint } from '../lib/sourceLeadData';
 import { sourceLeadText as text, sourceLeadRoutingReason } from '../lib/sourceLeadCopy';
+import { sourceDescription } from '../lib/sourceDescription';
 import { sourceLeadPrice } from '../lib/sourceLeadPrice';
 import { ApiFailure, publicApi } from '../lib/marketplaceApi';
 import { ListingPhoto, ListingPhotoGallery } from '../components/ListingPhoto';
@@ -179,7 +180,7 @@ export default function SourceLeadMapPage() {
         <div className="space-y-4 p-5"><p className="text-sm text-stone-500">{text('外部來源 · 庫存與交易待確認')}</p>
           <h2 className="text-2xl font-bold text-stone-900">{selected.title}</h2><p className="text-2xl font-semibold text-blue-700">{sourceLeadPrice(selected.publicFacts?.priceText)}</p>
           <p className="text-stone-600">{selected.county}{selected.district} · {text(sourceLocationLabel(selected))}{text('，非現貨所在地')}</p>
-          <h3 className="font-semibold">{text('商品說明')}</h3><p className="whitespace-pre-wrap text-stone-700">{selected.summary}</p>
+          <h3 className="font-semibold">{text('商品說明')}</h3><p className="whitespace-pre-wrap text-stone-700">{sourceDescription(selected.summary)}</p>
           <p className="text-sm text-stone-600">{selected.locationPrecision === 'COUNTY_ILLUSTRATION' ? selected.publicAddress : selected.publicPlaceName + '：' + selected.publicAddress}</p>
           <p role="status" className="text-sm text-stone-600">{sourceLeadRoutingReason(selected.contactRouting)}</p>
         </div>

@@ -9,7 +9,7 @@ it('retains original source facts, pending-contact status and photo order', () =
  localStorage.setItem('user-locale','zh-TW');const item=makeSourceLead();render(<MemoryRouter><SourceProductDetail item={item}/></MemoryRouter>);
  expect(screen.getByText(item.title)).toBeVisible();expect(screen.getByText(item.publicFacts!.priceText)).toBeVisible();expect(screen.getByText(item.publicFacts!.sourceAccessNotice)).toBeVisible();
  expect(screen.getByText(item.summary)).toBeVisible();expect(screen.getByText(/尚未核實原賣家/)).toBeVisible();expect(screen.getAllByRole('img')[0]).toHaveAttribute('src',item.media![0].imageUrl);
- expect(screen.getByRole('link',{name:'原始來源'})).toHaveAttribute('href',item.canonicalUrl);
+ expect(screen.getByRole('link',{name:'到原網站看'})).toHaveAttribute('href',item.canonicalUrl);
 });
 it('shows the no-area and no-photo states without inventing a price or pickup point', () => {
  localStorage.setItem('user-locale','en-US');const item={...makeSourceLead(),locationPrecision:'CONTACT_FOR_LOCATION' as const,county:null,district:null,publicPlaceName:null,publicAddress:null,latitude:null,longitude:null,media:[],publicFacts:null};render(<MemoryRouter><SourceProductDetail item={item}/></MemoryRouter>);
@@ -26,5 +26,12 @@ it('labels a blacklisted source with red 疑似詐騙 linking to the scam record
  expect(screen.getByText('（點看疑似詐騙紀錄）')).toBeVisible();
 });
 it('does not label a lookalike domain as Facebook', () => {
- localStorage.setItem('user-locale','en-US');render(<OriginalSourceLink url="https://facebook.com.example.invalid/post"/>);expect(screen.getByRole('link',{name:'Original source'})).toHaveAttribute('href','https://facebook.com.example.invalid/post');expect(screen.queryByText('View original Facebook post')).not.toBeInTheDocument();
+ localStorage.setItem('user-locale','en-US');render(<OriginalSourceLink url="https://facebook.com.example.invalid/post"/>);expect(screen.getByRole('link',{name:'View on the original site'})).toHaveAttribute('href','https://facebook.com.example.invalid/post');expect(screen.queryByText(/Facebook/)).not.toBeInTheDocument();
+});
+it.each([
+ ['https://shopee.tw/x-i.1.2','到蝦皮看原賣場','View listing on Shopee'],['https://www.facebook.com/groups/1/posts/2','到 Facebook 看原文','View post on Facebook'],
+ ['https://www.threads.com/@a/post/b','到 Threads 看原文','View post on Threads'],['https://www.dcard.tw/f/buyonline/p/1','到 Dcard 看原文','View post on Dcard'],
+ ['https://tw.carousell.com/p/x-1','到旋轉拍賣看原賣場','View listing on Carousell'],['https://www.ruten.com.tw/item/1/','到露天看原賣場','View listing on Ruten'],
+])('names the platform a source link opens, without printing the address: %s',(url,zh,en)=>{
+ for(const [locale,name] of [['zh-TW',zh],['en-US',en]]){localStorage.setItem('user-locale',locale);const view=render(<OriginalSourceLink url={url}/>);expect(screen.getByRole('link',{name})).toHaveAttribute('href',url);expect(view.container).not.toHaveTextContent('http');view.unmount();}
 });

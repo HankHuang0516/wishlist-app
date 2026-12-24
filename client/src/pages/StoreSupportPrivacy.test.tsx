@@ -15,6 +15,14 @@ describe('store-facing support and privacy pages', () => {
     vi.spyOn(localStorage,'getItem').mockImplementation(()=>{throw Error('storage unavailable');});render(<MemoryRouter><Page/></MemoryRouter>);
     expect(screen.getByRole('button',{name:'Go back'})).toHaveClass('min-h-11','min-w-11');expect(screen.getByRole('heading',{level:1}).textContent).not.toMatch(/[\u4e00-\u9fff]/);
   });
+  // The date under the terms stayed at 2026-10-03 through three later changes. Whoever changes the wording meets this and changes the
+  // date (both languages) with it, then the number of characters and the sum here.
+  it.each([['zh-TW','使用條款 (Terms of Use)','最後更新日期：2026-12-24',1336,296597],['en-US','Terms of Use','Last updated: 2026-12-24',3853,555667]])('dates the terms by their last change of wording in %s',(locale,title,date,length,sum)=>{
+    localStorage.setItem('user-locale',locale);const {container}=render(<MemoryRouter><TermsOfUse/></MemoryRouter>);
+    expect(screen.getByRole('heading',{level:1,name:title})).toBeInTheDocument();expect(container).toHaveTextContent(date);
+    const words=container.textContent!.replace(date,'').replace(/\s+/g,'');
+    expect([words.length,[...words].reduce((n,c,i)=>(n+c.codePointAt(0)!*(i%97+1))%1000003,0)],'The terms changed: update their date in both languages, then these two numbers.').toEqual([length,sum]);
+  });
   it('describes current photo, location, chat, AI, and deletion processing in Chinese', () => {
     localStorage.setItem('user-locale', 'zh-TW');
     render(<MemoryRouter><PrivacyPolicy /></MemoryRouter>);

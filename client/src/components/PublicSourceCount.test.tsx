@@ -7,25 +7,29 @@ vi.mock('../lib/marketplaceApi', () => reads);
 beforeEach(() => { localStorage.setItem('user-locale', 'zh-TW'); reads.publicApi.mockReset(); });
 afterEach(() => { localStorage.clear(); });
 const mount = () => render(<MemoryRouter><PublicSourceCount /></MemoryRouter>);
-it('displays the live public count and links to Explore without claiming stock', async () => {
- reads.publicApi.mockResolvedValue({ count: 475, enabled: true }); mount();
- expect(await screen.findByRole('link', { name: '公開來源：475 筆' })).toHaveAttribute('href', '/explore');
- expect(screen.getByText('資料參考 · 庫存待確認')).toBeInTheDocument();
+it('says in plain words how many second-hand items there are and links to them', async () => {
+ reads.publicApi.mockResolvedValue({ count: 79140, enabled: true }); const view=mount();
+ expect(await screen.findByRole('link', { name: '站上有 79,140 件二手商品可以逛' })).toHaveAttribute('href', '/explore');
+ expect(view.container).not.toHaveTextContent('庫存待確認');
  expect(reads.publicApi).toHaveBeenCalledWith('/source-leads/summary', { signal: expect.any(AbortSignal) });
 });
-it('localizes the actual count in English', async () => {
- localStorage.setItem('user-locale', 'en-US'); reads.publicApi.mockResolvedValue({ count: 1234, enabled: true }); mount();
- expect(await screen.findByRole('link', { name: 'Public sources: 1,234 records' })).toBeInTheDocument();
+it.each(['en-US','en-GB','ja-JP'])('says it in English for a visitor who does not read Chinese (%s)', async locale => {
+ localStorage.setItem('user-locale', locale); reads.publicApi.mockResolvedValue({ count: 1234, enabled: true }); const view=mount();
+ expect(await screen.findByRole('link', { name: 'Browse 1,234 second-hand items' })).toBeInTheDocument();expect(view.container).not.toHaveTextContent(/[\u4e00-\u9fff]/);
 });
-it.each([{count:0,enabled:true},{count:475,enabled:false},{count:-1,enabled:true},{count:1.5,enabled:true},{count:'475',enabled:true},null])('omits zero, disabled and invalid data: %j', async value => {
+it.each([{count:0,enabled:true},{count:475,enabled:false}])('says nothing when nothing is public: %j', async value => {
  reads.publicApi.mockResolvedValue(value); const view=mount();
- await waitFor(() => expect(reads.publicApi).toHaveBeenCalled()); expect(view.container).toBeEmptyDOMElement();
+ await waitFor(() => expect(view.container).toBeEmptyDOMElement());
 });
-it('does not invent zero while loading or on failure', async () => {
+it.each([{count:-1,enabled:true},{count:1.5,enabled:true},{count:'475',enabled:true},null])('shows no number for an answer that cannot be read: %j', async value => {
+ reads.publicApi.mockResolvedValue(value); mount(); await waitFor(() => expect(reads.publicApi).toHaveBeenCalled());
+ expect(await screen.findByRole('link', { name: '站上有二手商品可以逛' })).toHaveAttribute('href', '/explore');
+});
+it('shows no number while reading or after a failed read', async () => {
  let reject!: (reason: Error) => void;
  reads.publicApi.mockReturnValue(new Promise((_resolve,no)=>{reject=no;})); const view=mount();
- expect(view.container).toBeEmptyDOMElement(); reject(Error('synthetic offline'));
- await waitFor(()=>expect(view.container).toBeEmptyDOMElement());
+ expect(view.container).not.toHaveTextContent(/\d/); reject(Error('synthetic offline'));
+ await Promise.resolve(); await Promise.resolve(); expect(view.container).not.toHaveTextContent(/\d/);expect(screen.getByRole('link', { name: '站上有二手商品可以逛' })).toBeInTheDocument();
 });
 it('aborts a departed page so a late count cannot update it', () => {
  reads.publicApi.mockReturnValue(new Promise(()=>{})); const view=mount(); const signal=reads.publicApi.mock.calls[0][1].signal;

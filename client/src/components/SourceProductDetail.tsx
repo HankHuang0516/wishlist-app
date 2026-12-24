@@ -5,6 +5,7 @@ import { MapPin, Info } from 'lucide-react';
 import { ListingPhotoGallery } from './ListingPhoto';
 import OriginalSourceLink from './OriginalSourceLink';
 import ScamLabel from './ScamLabel';
+import { sourceDescription } from '../lib/sourceDescription';
 import { sourceLeadPrice } from '../lib/sourceLeadPrice';
 import { sourceLeadText as text, sourceLeadRoutingReason } from '../lib/sourceLeadCopy';
 import { isLocatedLead, sourceLocationLabel, type SourceLead } from '../lib/sourceLeadData';
@@ -23,7 +24,7 @@ export default function SourceProductDetail({ item }: { item: SourceLead }) {
     <ProductInterest kind="source" id={item.id}/><div className="grid min-w-0 gap-6 md:grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)]">
       <section className="min-w-0" aria-label={text('商品照片')}><ListingPhotoGallery photos={item.media ?? []} title={item.title} completeness={item.photoCompleteness} /></section>
       <div className="min-w-0 space-y-5">
-        <section className="space-y-2"><h4 className="font-semibold text-stone-900">{text('商品說明')}</h4><p className="whitespace-pre-wrap break-words text-sm leading-7 text-stone-700">{item.summary}</p></section>
+        <section className="space-y-2"><h4 className="font-semibold text-stone-900">{text('商品說明')}</h4><p className="whitespace-pre-wrap break-words text-sm leading-7 text-stone-700">{sourceDescription(item.summary)}</p></section>
         <section className="rounded-2xl border border-stone-200 p-4"><h4 className="mb-2 flex items-center gap-2 font-semibold"><MapPin className="h-4 w-4" aria-hidden="true" />{text('地點資訊')}</h4><p className="text-sm leading-6 text-stone-700">{isLocatedLead(item) ? item.county + ' · ' + item.district : text(sourceLocationLabel(item))}</p>{isLocatedLead(item) && <><p className="mt-1 text-sm leading-6 text-stone-600">{text(sourceLocationLabel(item))}：{item.publicPlaceName}</p><p className="mt-1 text-xs leading-5 text-stone-500">{text('不是商品或賣家所在地。')}</p></>}</section>
         <section className="space-y-2 border-t border-stone-100 pt-4"><h4 className="font-semibold">{text('來源資訊')}</h4>{item.publicFacts?.originalDateLabel && <p className="text-sm leading-6 text-stone-600">{item.publicFacts.originalDateLabel}</p>}{item.publicFacts?.sourceAccessNotice && <p className="text-xs leading-5 text-stone-500">{item.publicFacts.sourceAccessNotice}</p>}</section>
       </div>

@@ -393,6 +393,9 @@ const currentScam = (product: DiscoveryProduct): DiscoveryProduct =>
 const withMap = (row: { product: unknown; mapLocation: unknown; located: boolean }) => ({ ...currentScam(row.product as DiscoveryProduct), mapLocation: row.located ? row.mapLocation as MapLocation : null });
 // Newest first, ties by key. Keys are lowercase ASCII, where byte order is the order localeCompare gives.
 const NEWEST = Prisma.sql`r."date" DESC, r."key" COLLATE "C" ASC`;
+// 最新 (sort=newest): a product without a photo stands as if it were a day older. The same as discovery.ts shownDate.
+const HAS_PHOTO = Prisma.sql`(coalesce(r."thumbnailUrl", '') <> '')`;
+const SHOWN_DATE = Prisma.sql`(CASE WHEN ${HAS_PHOTO} THEN r."date" ELSE r."date" - interval '1 day' END)`;
 
 // Readers call catalogReady(now) first and pass synced; called on their own they check for themselves.
 const insist = async (now: Date, synced: boolean) => { if (!synced && !(await catalogSync(now))) throw new DiscoveryError(503, 'DISCOVERY_UNAVAILABLE'); };
@@ -458,7 +461,13 @@ export async function catalogEach(visit: (batch: DiscoveryProduct[]) => void | P
 // same order as catalogDiscoveryPage(discoveryQuery({})), without the facets and totals that make that one slow;
 // publicCatalog.integration.ts holds the two together. Call catalogReady(now) first.
 export async function catalogFirstPage(now = new Date(), limit = 24): Promise<Array<{ key: string; thumbnailUrl: string | null }>> {
-  return prisma.$queryRaw`SELECT r."key", r."thumbnailUrl" FROM "PublicCatalogEntry" r WHERE ${scope(now, Prisma.raw('r'))} ORDER BY ${NEWEST} LIMIT ${limit}`;
+  // The page is some of the newest with a photo and some of the newest without, so each is read off the index on date. One
+  // without, older than the last of those with one, cannot be on the page: it stands a day older still.
+  const of = (photo: Prisma.Sql) => Prisma.sql`SELECT r."key", r."thumbnailUrl", r."date" FROM "PublicCatalogEntry" r WHERE ${scope(now, Prisma.raw('r'))} AND ${photo}`;
+  return prisma.$queryRaw`WITH pictured AS MATERIALIZED (${of(HAS_PHOTO)} ORDER BY ${NEWEST} LIMIT ${limit})
+    SELECT r."key", r."thumbnailUrl" FROM (SELECT * FROM pictured UNION ALL (${of(Prisma.sql`NOT ${HAS_PHOTO}`)}
+      AND r."date" >= coalesce((SELECT CASE WHEN count(*) = ${limit} THEN min(p."date") END FROM pictured p), '-infinity'::timestamp) ORDER BY ${NEWEST} LIMIT ${limit})) r
+    ORDER BY ${SHOWN_DATE} DESC, ${NEWEST} LIMIT ${limit}`;
 }
 // Every public product, in the order the full scan returns them. No request path asks for this any more (see
 // "part of the catalogue" above); it is what the part readers are checked against, and what loadDiscovery() gives.
@@ -573,6 +582,7 @@ export async function catalogDiscoveryPage(query: DiscoveryQuery, now = new Date
     'price-asc': Prisma.sql`(r."price" IS NULL) ASC, r."price" ASC,`, 'price-desc': Prisma.sql`(r."price" IS NULL) ASC, r."price" DESC,`,
     'retail-ratio-asc': Prisma.sql`(r."ratio" IS NULL) ASC, r."ratio" ASC,`, 'retail-ratio-desc': Prisma.sql`(r."ratio" IS NULL) ASC, r."ratio" DESC,`,
     'retail-savings-desc': Prisma.sql`(r."savings" IS NULL) ASC, r."savings" DESC,`,
+    newest: Prisma.sql`${SHOWN_DATE} DESC,`,
   };
   const order = Prisma.sql`${map ? Prisma.sql`r."located" DESC,` : Prisma.empty}
     ${sorted[query.sort] ?? Prisma.empty} ${newest}`;

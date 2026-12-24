@@ -7,7 +7,7 @@ export default function MarketplaceDialog({ title, children, onClose, closeLabel
     document.body.style.overflow = 'hidden'; panel.current?.focus();
     return () => { document.body.style.overflow = overflow; if (before?.isConnected) before.focus(); };
   }, []);
-  return <div className={'fixed inset-0 z-[80] flex justify-center bg-black/40 '+(placement==='bottom'?'items-end p-0 sm:p-3':'items-center p-3')} style={{ paddingTop: 'max(0.75rem, env(safe-area-inset-top))', paddingBottom: 'max(0.75rem, env(safe-area-inset-bottom))' }} onKeyDown={event => {
+  return <div className={'fixed inset-0 z-[80] flex justify-center bg-black/40 '+(placement==='bottom'?'items-end p-0 sm:p-3':'items-center p-3')} style={{ margin: 0 /* a parent’s spacing (space-y-*) must not push the full-screen cover down */, paddingTop: 'max(0.75rem, env(safe-area-inset-top))', paddingBottom: 'max(0.75rem, env(safe-area-inset-bottom))' }} onKeyDown={event => {
     if (event.key === 'Escape') { event.stopPropagation(); if (!closeDisabled) close.current(); }
     if (event.key !== 'Tab') return;
     const elements = [...panel.current!.querySelectorAll<HTMLElement>('button:not(:disabled), a[href], input:not(:disabled), textarea:not(:disabled), select:not(:disabled), [tabindex="0"]')].filter(el => !el.hidden && !el.closest('[hidden]'));

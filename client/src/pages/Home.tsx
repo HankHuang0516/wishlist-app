@@ -17,9 +17,9 @@ export default function Home() {
             <div className="mx-auto max-w-6xl">
                 <PublicSourceCount />
                 {token && user && <WishHomeWeb key={`${user.id}:${token}`} token={token} userId={user.id}>
-                <div className="flex flex-wrap justify-center gap-3">
-                    <Link to="/wishes" className="inline-flex min-h-11 items-center justify-center rounded-md bg-muji-primary px-12 py-2 text-sm font-medium text-white shadow-sm hover:bg-opacity-90 focus-visible:outline focus-visible:outline-2 focus-visible:outline-muji-primary">{homeText('wishes')}</Link>
-                    <Link to="/sell" className="inline-flex min-h-11 items-center justify-center rounded-md border border-muji-border px-12 py-2 text-sm font-medium hover:bg-white focus-visible:outline focus-visible:outline-2 focus-visible:outline-muji-primary">{homeText('sell')}</Link>
+                <div className="grid grid-cols-2 gap-3 sm:flex sm:justify-center">
+                    <Link to="/wishes" className="inline-flex min-h-11 items-center justify-center rounded-md bg-muji-primary px-3 py-2 text-center text-sm sm:px-12 font-medium text-white shadow-sm hover:bg-opacity-90 focus-visible:outline focus-visible:outline-2 focus-visible:outline-muji-primary">{homeText('wishes')}</Link>
+                    <Link to="/sell" className="inline-flex min-h-11 items-center justify-center rounded-md border border-muji-border px-3 py-2 text-center text-sm sm:px-12 font-medium hover:bg-white focus-visible:outline focus-visible:outline-2 focus-visible:outline-muji-primary">{homeText('sell')}</Link>
                 </div>
 
                 <div className="home-reminders grid grid-cols-1 sm:grid-cols-2 gap-3">

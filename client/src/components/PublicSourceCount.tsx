@@ -25,6 +25,6 @@ export default function PublicSourceCount() {
     <Link to="/explore" className="mr-3 inline-flex min-h-11 items-center font-medium text-green-800 underline underline-offset-4">
       {chinese ? number ? `站上有 ${number} 件二手商品可以逛` : '站上有二手商品可以逛' : number ? `Browse ${number} second-hand items` : 'Browse second-hand items'}
     </Link>
-    <span className="whitespace-nowrap text-xs">{chinese ? '公開來源資料參考' : 'Reference information from public sources'}</span>
+    <span className="whitespace-nowrap text-xs">{chinese ? '從公開網站整理來的' : 'Gathered from public websites'}</span>
   </p>;
 }

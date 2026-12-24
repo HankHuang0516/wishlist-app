@@ -5,6 +5,8 @@ const english = {
   '到{site}看原文': 'View post on {en}',
   '到{site}看原賣場': 'View listing on {en}',
   '到原網站看': 'View on the original site',
+  '看原賣場': 'View listing',
+  '看原文': 'View post',
   '外部來源商品': 'External-source item',
   '庫存待確認': 'Stock unconfirmed',
   '原文價格資訊': 'Price from the original post',

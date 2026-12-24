@@ -29,15 +29,21 @@ export function useGoBack(fallback: string) {
 }
 
 /** Panels over a page (篩選, 分類…), each a step of its own at the same address: Back closes the panel and leaves the page as it was,
- *  and closing it takes that same step back, so nothing extra is left in the history. The entry's state names the open panel. */
-export function useHistoryPanel<T extends string>(): [T | null, (panel: T) => void, () => void] {
+ *  and closing it takes that same step back, so nothing extra is left in the history. The entry's state names the open panel.
+ *  A place inside a panel that covers what was there (a phone's 子分類) is one more step, `inner`: Back shows the panel's first
+ *  view again, and closing takes both steps. */
+export function useHistoryPanel<T extends string>() {
   const { pathname, search, state } = useLocation(), navigate = useNavigate();
-  const panel = (state as { panel?: T } | null)?.panel ?? null;
+  const at = (state as { panel?: T; inner?: string } | null) ?? {}, panel = at.panel ?? null, inner = panel === null ? null : at.inner ?? null;
   // Where the last step leads, before it has landed, so a second click does not take a second step.
-  const heading = useRef(panel); useEffect(() => { heading.current = panel; }, [panel]);
-  function open(next: T) { if (heading.current === next) return; heading.current = next; navigate(pathname + search, { state: { panel: next } }); }
-  function close() { if (heading.current === null) return; heading.current = null; navigate(-1); }
-  return [panel, open, close];
+  const heading = useRef({ panel, inner }); useEffect(() => { heading.current = { panel, inner }; }, [panel, inner]);
+  function go(next: { panel: T; inner: string | null }) { heading.current = next; navigate(pathname + search, { state: next.inner === null ? { panel: next.panel } : next }); }
+  function open(next: T) { if (heading.current.panel !== next) go({ panel: next, inner: null }); }
+  function enter(next: string) { const now = heading.current; if (now.panel !== null && now.inner === null) go({ panel: now.panel, inner: next }); }
+  /** The panel's own 返回: the same step as the browser's Back. */
+  function leaveInner() { const now = heading.current; if (now.inner === null) return; heading.current = { ...now, inner: null }; navigate(-1); }
+  function close() { const now = heading.current; if (now.panel === null) return; heading.current = { panel: null, inner: null }; navigate(now.inner === null ? -1 : -2); }
+  return { panel, inner, open, enter, leaveInner, close };
 }
 
 const leftBehind = new WeakMap<object, { entry: string; value: unknown }>();

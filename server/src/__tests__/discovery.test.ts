@@ -45,6 +45,17 @@ test('sorts source post dates with site publication dates; unknown prices stay l
  expect(discoveryPage(all,discoveryQuery({max:'300'})).total).toBe(2);
  expect(discoveryPage(all,discoveryQuery({condition:'USED'})).total).toBe(0);
 });
+test('最新 puts a product without a photo a day back, so an empty tile never opens the list; no other order moves it',()=>{
+ const photo='https://example.invalid/p.webp',at=(id:number,date:string,thumbnailUrl:string|null)=>product(id,{date,thumbnailUrl,price:100});
+ const all=[at(1,'2026-12-24T14:00:00Z',null),at(2,'2026-12-24T13:00:00Z',photo),at(3,'2026-12-24T01:00:00Z',photo),at(4,'2026-12-23T20:00:00Z',photo),at(5,'2026-12-23T10:00:00Z',photo),at(6,'2026-12-24T12:00:00Z',''),at(7,'2026-12-23T14:00:00Z',photo)];
+ const ids=(raw:Record<string,string>)=>discoveryPage(all,discoveryQuery(raw)).items.map(p=>p.id);
+ // 1 (12/24 14:00) stands at 12/23 14:00, level with 7 and before it, being newer; 6 at 12/23 12:00.
+ expect(ids({})).toEqual(['2','3','4','1','7','6','5']);
+ expect(ids({limit:'3'})).toEqual(['2','3','4']);
+ expect(ids({sort:'price-asc'})).toEqual(['1','2','6','3','4','7','5']);
+ // With nothing newer than a day that has one, it is shown in its own place.
+ expect(discoveryPage([all[0],all[4]],discoveryQuery({})).items.map(p=>p.id)).toEqual(['1','5']);
+});
 const reference=(price:number)=>({id:'r'+price,key:'retail:r'+price,productKey:'x',bindingHash:'h',identity:'i',price,currency:'TWD' as const,priceType:'MANUFACTURER_MSRP' as const,sourceUrl:'https://www.apple.com/tw/',sourceTitle:'t',sourceProductTitle:'t',evidenceQuote:'q',sourcePeriod:null,checkedAt:'2026-11-10T00:00:00Z'});
 test('orders by the reference-price comparison the card shows; products without one stay last in every direction',()=>{
  // 1: 1.8 折 (save 820)  2: 5 折 (save 10000)  3: 9 折 (save 100)  4: no reference  5: price above the reference  6: reference but price unknown
@@ -108,7 +119,7 @@ test('map presentation counts every placed product by place, and one stack reads
  const stack=discoveryQuery({presentation:'map',limit:'2',at:a.join(',')});
  const keys:string[]=[];let one=discoveryPage(all,stack);expect(one.total).toBe(5);expect(one.mapTotals).toEqual({located:5,unmapped:0});
  for(;;){keys.push(...one.items.map(p=>p.id));if(!one.nextCursor)break;one=discoveryPage(all,{...stack,cursor:one.nextCursor});}
- expect(keys).toEqual(['5','4','3','2','1']);
+ expect(keys).toEqual(['5','3','2','1','4']); // 4 has no photo
  expect(discoveryPage(all,discoveryQuery({presentation:'map',at:a.join(',')+';'+b.join(',')})).total).toBe(7);
  expect(discoveryPage(all,discoveryQuery({presentation:'map',at:'121.5654,25.033'})).total).toBe(5);
  expect(discoveryPage(all,discoveryQuery({presentation:'map',at:'121.5655,25.033'})).total).toBe(0);

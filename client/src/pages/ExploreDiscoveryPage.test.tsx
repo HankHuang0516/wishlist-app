@@ -7,6 +7,7 @@ vi.mock('../components/DiscoveryMap',()=>({default:({page,onSearchBounds,loadSta
 import {ApiFailure} from '../lib/marketplaceApi';
 import {isLegacyExplore,readDiscovery} from '../lib/discovery';
 import DiscoveryCategoryPicker from '../components/DiscoveryCategoryPicker';
+import {GiftWatchDialog} from '../components/GiftWatchControls';
 const {publicApi,api}=vi.hoisted(()=>({publicApi:vi.fn(),api:vi.fn()}));
 vi.mock('../lib/marketplaceApi',async original=>({...await original<typeof import('../lib/marketplaceApi')>(),publicApi,api}));
 const auth={token:'fixture',user:{id:42,phoneNumber:'synthetic'},isAuthenticated:true,login:vi.fn(),logout:vi.fn(),refreshUser:vi.fn()};
@@ -16,7 +17,7 @@ const page={items:[p],categories,nextCursor:null,snapshot:'fixed',total:1,counts
 function Location(){return <output data-testid="location">{useLocation().search}</output>;}
 function view(path='/explore'){return <MemoryRouter initialEntries={[path]}><AuthContext.Provider value={auth}><ExploreDiscoveryPage/><Location/></AuthContext.Provider></MemoryRouter>;}
 beforeEach(()=>{localStorage.clear();localStorage.setItem('user-locale','zh-TW');publicApi.mockReset().mockResolvedValue(page);api.mockReset().mockImplementation(async(_token,path,options)=>path.startsWith('/discovery')?publicApi(path,options):{lists:[],saved:[]});});
-afterEach(()=>{vi.useRealTimers();vi.restoreAllMocks();localStorage.clear();});
+afterEach(()=>{vi.useRealTimers();vi.restoreAllMocks();vi.unstubAllGlobals();localStorage.clear();});
 it('applies a subcategory, closes the picker, records recents, and restores URL filters',async()=>{
  render(view('/explore?max=1500&sort=price-asc'));await screen.findByText('BenQ 合成螢幕');
  fireEvent.click(screen.getByRole('button',{name:'所有分類'}));await screen.findByRole('dialog');
@@ -30,8 +31,8 @@ it('applies a subcategory, closes the picker, records recents, and restores URL 
  fireEvent.click(screen.getByRole('button',{name:'清除分類'}));await waitFor(()=>expect(screen.getByTestId('location').textContent).not.toContain('main='));
 });
 it('shows positive public counts, original photos and a safe contact route',async()=>{
- render(view());await screen.findByText('1 筆公開來源');expect(screen.queryByText(/0 件站內商品/)).not.toBeInTheDocument();
- fireEvent.click(screen.getByRole('button',{name:'查看商品：BenQ 合成螢幕'}));const dialog=await screen.findByRole('dialog');expect(dialog).toHaveTextContent('庫存與交易待確認');
+ render(view());await screen.findByText('網路上找到 1 件');expect(screen.queryByText(/會員刊登 0 件/)).not.toBeInTheDocument();
+ fireEvent.click(screen.getByRole('button',{name:'查看商品：BenQ 合成螢幕'}));const dialog=await screen.findByRole('dialog');expect(dialog).toHaveTextContent('價格、還有沒有貨、怎麼交易，請跟原賣家確認。');expect(dialog.textContent!.match(/確認/g)).toHaveLength(2);
  fireEvent.click(screen.getByRole('button',{name:'下一張照片'}));expect(dialog).toHaveTextContent('2 / 2');
  expect(screen.getAllByRole('link',{name:'到原網站看'}).at(-1)).toHaveAttribute('href','https://example.invalid/product');
  expect(screen.getByRole('link',{name:'請 Wishlist AI 代問'})).toHaveAttribute('href','/chat?source='+p.id);
@@ -75,7 +76,7 @@ it('reads CP results without triggering AI and evaluates only after an explicit 
 it('does not change the submenu when the pointer only crosses another parent on its way to a child',()=>{
  vi.useFakeTimers();
  const home={id:'home',label:'家具家居',en:'Home',icon:'home',count:1,children:[{id:'storage',label:'收納整理',en:'Storage',count:1,thumbnailUrl:null}]};
- render(<DiscoveryCategoryPicker open categories={[...categories,home]} main="" sub="" onOpen={vi.fn()} onClose={vi.fn()} onChange={vi.fn()} storageKey="synthetic-recents"/>);
+ render(<DiscoveryCategoryPicker open inner={null} onEnter={vi.fn()} onLeaveInner={vi.fn()} categories={[...categories,home]} main="" sub="" onOpen={vi.fn()} onClose={vi.fn()} onChange={vi.fn()} storageKey="synthetic-recents"/>);
  const parent=screen.getByRole('button',{name:'家具家居',exact:true});fireEvent.mouseEnter(parent);fireEvent.mouseLeave(parent);act(()=>vi.advanceTimersByTime(250));
  expect(screen.getByText('電腦螢幕')).toBeInTheDocument();expect(screen.queryByText('收納整理')).not.toBeInTheDocument();
  fireEvent.mouseEnter(parent);act(()=>vi.advanceTimersByTime(250));expect(screen.getByText('收納整理')).toBeInTheDocument();
@@ -194,7 +195,7 @@ it('keeps a 429 inside the page, disables repeated retries, then allows one expl
  const button=screen.getByRole('button',{name:/請等候/});expect(button).toBeDisabled();fireEvent.click(button);expect(publicApi).toHaveBeenCalledTimes(1);
  await act(async()=>{await vi.advanceTimersByTimeAsync(1000);});
  const retry=screen.getByRole('button',{name:'重新讀取'});await act(async()=>{fireEvent.click(retry);});
- expect(screen.getByText('1 筆公開來源')).toBeInTheDocument();expect(screen.getByTestId('location')).toHaveTextContent('main=electronics');expect(publicApi).toHaveBeenCalledTimes(2);
+ expect(screen.getByText('網路上找到 1 件')).toBeInTheDocument();expect(screen.getByTestId('location')).toHaveTextContent('main=electronics');expect(publicApi).toHaveBeenCalledTimes(2);
 });
 
 it('shows same-model original-new price and deterministic savings with an attributable source',async()=>{
@@ -206,11 +207,11 @@ it('shows same-model original-new price and deterministic savings with an attrib
  await act(async()=>{});
  fireEvent.click(badge);expect(screen.getByText('NT$ 4,990')).toBeVisible();expect(screen.getByRole('link',{name:'原廠建議售價依據'})).toHaveAttribute('href',retail.sourceUrl);expect(api.mock.calls.some(c=>c[2]?.method==='POST')).toBe(false);
 });
-it.each([['zh-TW','到 Facebook 看原文','請 Wishlist AI 代問'],['en-US','View post on Facebook','Ask Wishlist AI to inquire']])('keeps the exact FB original on the card and, under the photos, in the item in %s without starting an inquiry',async(locale,original,inquire)=>{
+it.each([['zh-TW','看原文','到 Facebook 看原文','請 Wishlist AI 代問'],['en-US','View post','View post on Facebook','Ask Wishlist AI to inquire']])('keeps the exact FB original on the card and, under the photos, in the item in %s without starting an inquiry',async(locale,short,original,inquire)=>{
  localStorage.setItem('user-locale',locale);
  const url='https://www.facebook.com/groups/254672985639737/posts/1775766086863745';
  publicApi.mockResolvedValue({...page,items:[{...p,canonicalUrl:url}]});render(view());
- const cardLink=await screen.findByRole('link',{name:original});expect(cardLink).toHaveAttribute('href',url);expect(cardLink).toHaveAttribute('target','_blank');expect(cardLink).toHaveAttribute('rel','noopener noreferrer');
+ const cardLink=await screen.findByRole('link',{name:short});expect(cardLink.closest('article')).toHaveTextContent('Facebook');expect(cardLink).toHaveAttribute('href',url);expect(cardLink).toHaveAttribute('target','_blank');expect(cardLink).toHaveAttribute('rel','noopener noreferrer');
  fireEvent.click(screen.getByRole('button',{name:locale==='zh-TW'?'查看商品：BenQ 合成螢幕':'View product: BenQ 合成螢幕'}));
  const dialog=await screen.findByRole('dialog');const link=within(dialog).getByRole('link',{name:original});
  expect(link).toHaveAttribute('href',url);expect(link.compareDocumentPosition(within(dialog).getAllByRole('img')[0]) & Node.DOCUMENT_POSITION_PRECEDING).toBeTruthy();
@@ -345,7 +346,7 @@ it('opening the catalogue again from a link reads it afresh from the top',async(
  fireEvent.click(screen.getByText('離開'));await screen.findByText('別的頁面');fireEvent.click(screen.getByText('探索連結'));await screen.findByText('BenQ 合成螢幕');
  expect(publicApi.mock.calls.length).toBe(reads+1);expect(scrolled).not.toHaveBeenCalled();
 });
-it.each([['zh-TW','大家在賣、在送的二手好物，看到喜歡的，可以請 Wishlist AI 幫你代問。','12,345 筆公開來源','已顯示 1 / 12,345'],['en-US','Second-hand finds people are selling or giving away. See one you like? Wishlist AI can ask the seller for you.','12,345 public references','1 of 12,345 shown']])('says what the page is and separates thousands in %s',async(locale,intro,count,shown)=>{
+it.each([['zh-TW','大家在賣、在送的二手好物，看到喜歡的，可以請 Wishlist AI 幫你代問。','網路上找到 12,345 件','已顯示 1 / 12,345'],['en-US','Second-hand finds people are selling or giving away. See one you like? Wishlist AI can ask the seller for you.','12,345 items found on the web','1 of 12,345 shown']])('says what the page is and separates thousands in %s',async(locale,intro,count,shown)=>{
  localStorage.setItem('user-locale',locale);publicApi.mockResolvedValue({...page,total:12345,counts:{listing:0,source:12345,external:0},nextCursor:'next'});
  render(view());expect(await screen.findByText(count)).toBeInTheDocument();expect(screen.getByText(shown)).toBeInTheDocument();expect(screen.getByText(intro)).toBeInTheDocument();
 });
@@ -396,4 +397,69 @@ it.each([
  const order=[within(dialog).getByRole('heading',{name:'BenQ 合成螢幕'}),within(dialog).getAllByRole('img')[0],within(dialog).getByText('NT$ 1,200'),within(dialog).getByRole('link',{name:locale==='zh-TW'?'到蝦皮看原賣場':'View listing on Shopee'})];
  for(let i=1;i<order.length;i++)expect(order[i-1].compareDocumentPosition(order[i])&Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
  expect(order[3]).toHaveAttribute('href',url);
+});
+
+// Half a phone wide: the button says only what opens, and the line above the name says where the item is from.
+it.each([
+ ['zh-TW','https://shopee.tw/x-i.1.2','蝦皮','看原賣場'],['zh-TW','https://tw.carousell.com/p/x-1','旋轉拍賣','看原賣場'],['zh-TW','https://www.ruten.com.tw/item/1/','露天','看原賣場'],
+ ['zh-TW','https://www.threads.com/@a/post/b','Threads','看原文'],['zh-TW','https://www.dcard.tw/f/x/p/1','Dcard','看原文'],['zh-TW','https://example.invalid/x','其他網站','看原文'],
+ ['en-US','https://tw.carousell.com/p/x-1','Carousell','View listing'],['en-US','https://example.invalid/x','Another site','View post'],
+])('a card names its source and has a short button (%s %s)',async(locale,url,site,label)=>{
+ localStorage.setItem('user-locale',locale);publicApi.mockResolvedValue({...page,items:[{...p,canonicalUrl:url}]});render(view());
+ const link=await screen.findByRole('link',{name:label}),card=link.closest('article')!;expect(link).toHaveAttribute('href',url);expect(link.firstElementChild).toHaveClass('whitespace-nowrap');
+ expect(card.querySelector('.discovery-card-category')).toHaveTextContent(new RegExp('^'+site+'$'));expect(card).not.toHaveTextContent(/庫存待確認|Stock unconfirmed/);
+});
+it.each([
+ ['zh-TW',{listing:1,source:79290,external:3},'會員刊登 1 件，網路上找到 79,293 件'],['zh-TW',{listing:2,source:0,external:0},'會員刊登 2 件'],
+ ['en-US',{listing:1,source:79293,external:0},'1 item listed by members, 79,293 items found on the web'],
+])('counts what members listed and what was found on the web (%s %j)',async(locale,counts,line)=>{
+ localStorage.setItem('user-locale',locale);publicApi.mockResolvedValue({...page,counts,total:Object.values(counts).reduce((a,b)=>a+b,0)});render(view());
+ expect(await screen.findByText(line)).toBeInTheDocument();
+});
+it.each([
+ ['zh-TW','篩選商品','預算','賣家沒寫價格或狀況的，用價格或狀況篩選時不會列出來。','賣家沒寫價格的，設了預算就不會列出來。'],
+ ['en-US','Filter products','Budget','Items whose seller did not state a price or condition are left out when you filter by it.','Items without a stated price are left out when you set a budget.'],
+])('says in plain words what a filter leaves out (%s)',async(locale,filter,budget,both,priceOnly)=>{
+ localStorage.setItem('user-locale',locale);render(view());await screen.findByText('BenQ 合成螢幕');
+ fireEvent.click(screen.getByRole('button',{name:filter}));const dialog=await screen.findByRole('dialog');expect(dialog).toHaveTextContent(both);expect(dialog).not.toHaveTextContent(/明示|公開來源|stated\)/);
+ fireEvent.keyDown(dialog,{key:'Escape'});await waitFor(()=>expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+ fireEvent.click(screen.getByRole('button',{name:budget}));expect(await screen.findByRole('dialog')).toHaveTextContent(priceOnly);
+});
+
+// On a phone the subcategories cover the main categories, so they are a step of their own: Back shows the main categories again.
+const phone=(on:boolean)=>{vi.stubGlobal('matchMedia',(query:string)=>({matches:on&&query.includes('700px'),addEventListener(){},removeEventListener(){}}));};
+const childShown=()=>screen.getByRole('dialog').querySelector('.category-columns')!.classList.contains('mobile-child');
+const openChild=async()=>{fireEvent.click(screen.getByRole('button',{name:'所有分類'}));fireEvent.click(within(await screen.findByRole('dialog')).getAllByRole('button',{name:/^3C數位/})[0]);await waitFor(()=>expect(childShown()).toBe(true));};
+it('Back from a phone’s 子分類 shows the main categories, then the list, then leaves',async()=>{
+ phone(true);render(tab(['/before','/explore?max=1500']));await screen.findByText('BenQ 合成螢幕');const reads=publicApi.mock.calls.length;
+ await openChild();back();expect(childShown()).toBe(false);expect(address()).toBe('/explore?max=1500');
+ forward();expect(childShown()).toBe(true);
+ // The window's own 返回 is the same step, also when pressed twice.
+ const own=within(screen.getByRole('dialog')).getByRole('button',{name:'返回'});act(()=>{own.click();own.click();});await waitFor(()=>expect(childShown()).toBe(false));
+ back();expect(screen.queryByRole('dialog')).not.toBeInTheDocument();expect(address()).toBe('/explore?max=1500');expect(publicApi.mock.calls.length).toBe(reads);
+ // Closing it from there takes both steps back.
+ await openChild();const close=within(screen.getByRole('dialog')).getByRole('button',{name:'關閉分類'});act(()=>{close.click();close.click();});await waitFor(()=>expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+ back();expect(address()).toBe('/before');
+});
+it('a 子分類 chosen on a phone stands right after the list it was chosen from',async()=>{
+ phone(true);render(tab(['/before','/explore?max=1500']));await screen.findByText('BenQ 合成螢幕');
+ await openChild();fireEvent.click(within(screen.getByRole('dialog')).getByRole('button',{name:/^電腦螢幕/}));
+ await waitFor(()=>expect(address()).toContain('sub=monitors'));expect(address()).toContain('max=1500');expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+ back();expect(address()).toBe('/explore?max=1500');expect(screen.queryByRole('dialog')).not.toBeInTheDocument();back();expect(address()).toBe('/before');
+});
+it('on a wide screen both columns are shown, so a main category is not a step',async()=>{
+ phone(false);render(tab(['/before','/explore']));await screen.findByText('BenQ 合成螢幕');
+ fireEvent.click(screen.getByRole('button',{name:'所有分類'}));fireEvent.click(within(await screen.findByRole('dialog')).getAllByRole('button',{name:/^3C數位/})[0]);
+ back();expect(screen.queryByRole('dialog')).not.toBeInTheDocument();expect(address()).toBe('/explore');back();expect(address()).toBe('/before');
+});
+it('贈物通知 offers to stop only to someone who follows something',async()=>{
+ withGiftWatch([]);render(view('/explore?main=gifts'));fireEvent.click(await screen.findByRole('button',{name:/關注贈物通知/}));
+ const dialog=await screen.findByRole('dialog',{name:'贈物通知'});expect(await within(dialog).findByRole('button',{name:'儲存贈物通知'})).toBeDisabled();
+ expect(within(dialog).queryByRole('button',{name:'停止贈物通知'})).not.toBeInTheDocument();
+ // The cover starts at the top of the screen whatever spacing the page around it gives its children.
+ expect(dialog.parentElement!.style.margin).toBe('0px');
+});
+it('stops 贈物通知 once every followed kind is taken off',async()=>{
+ withGiftWatch(['home']);render(<GiftWatchDialog token="fixture" onClose={vi.fn()}/>);
+ fireEvent.click(await screen.findByRole('button',{name:'家具家居'}));expect(screen.getByRole('button',{name:'停止贈物通知'})).toBeEnabled();
 });

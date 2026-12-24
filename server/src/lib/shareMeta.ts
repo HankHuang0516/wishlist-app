@@ -1,5 +1,6 @@
 import type { DiscoveryProduct } from './discovery';
 import { scamCaseUrlFor } from './scamBlacklist';
+import { sourceDescription } from './sourceDescription';
 import type { SharedWish } from './wishShare';
 
 // A shared address shows its own name, price and picture in the preview LINE and other apps draw before anyone opens
@@ -45,7 +46,7 @@ export const productPriceLabel = (product: Pick<DiscoveryProduct, 'price' | 'cur
 
 /** A public-source or partner product's own page: /products/<kind>/<id>. */
 export function productShareMeta(product: DiscoveryProduct, siteUrl: string): ShareMeta {
-    const origin = new URL(siteUrl).origin, price = productPriceLabel(product), details = oneLine(product.description, 160);
+    const origin = new URL(siteUrl).origin, price = productPriceLabel(product), details = oneLine(product.kind === 'source' ? sourceDescription(product.description) : product.description, 160);
     // A blacklisted seller's product stays listed with a red 疑似詐騙 label; the share preview must say so too,
     // or a forwarded link would look like an ordinary listing. Always derive from the source URL when there
     // is one: a stored scamCaseUrl may predate the case being published or withdrawn.

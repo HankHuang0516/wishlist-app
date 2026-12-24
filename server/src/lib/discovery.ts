@@ -248,6 +248,9 @@ export function filterDiscovery(all: DiscoveryProduct[], query: DiscoveryQuery,c
 // A value that is missing sorts after every present one, in both directions; ties fall back to newest first.
 const known = (a: number | null | undefined, b: number | null | undefined, direction: 1 | -1) =>
   a === null || a === undefined ? (b === null || b === undefined ? 0 : 1) : b === null || b === undefined ? -1 : (a - b) * direction;
+// 最新: a product without a photo stands where it would if it were a day older, behind that day's products with one, so the
+// list never opens with an empty tile while anything with a photo came in during the last day. publicCatalog.ts SHOWN_DATE.
+const shownDate = (p: DiscoveryProduct) => Date.parse(p.date) - (p.thumbnailUrl ? 0 : 86_400_000);
 /** The order of a product list. publicCatalog.ts catalogDiscoveryPage gives the same order in SQL. */
 export function discoveryOrder(query: Pick<DiscoveryQuery, 'sort' | 'presentation'>) {
   const value = (p: DiscoveryProduct): [number | null | undefined, 1 | -1] | null => {
@@ -259,6 +262,7 @@ export function discoveryOrder(query: Pick<DiscoveryQuery, 'sort' | 'presentatio
       case 'retail-savings-desc': return [retailStanding(p)?.savings, -1];
       case 'cp': return [p.cp?.score ?? 0, -1];
       case 'recommended': return [p.match?.score ?? 0, -1];
+      case 'newest': return [shownDate(p), -1];
       default: return null;
     }
   };

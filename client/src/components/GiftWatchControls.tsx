@@ -12,7 +12,7 @@ const toggle=(on:boolean,label:string,disabled:boolean,change:(v:boolean)=>void)
 export function GiftWatchDialog({token,preset,onClose}:{token:string;preset?:string;onClose:()=>void}){
   const w=useGiftWatch(token,preset),d=w.draft;
   const footer=d&&w.saved?<div className="gift-watch-footer">{w.saved.types.length>0&&!w.changed&&!w.saving?<span className="gift-ok"><Check size={15} aria-hidden="true"/>{say(`已關注 ${w.saved.types.length} 類`,`Following ${w.saved.types.length}`)}</span>:<span/>}
-    <button className="gift-save" disabled={!!w.saving||!w.changed} onClick={()=>w.save({...d,email:d.email&&w.saved!.emailAvailable&&d.types.length>0,autoAsk:d.autoAsk&&d.types.length>0})}><Bell size={16} aria-hidden="true"/>{w.saving==='again'?say('正在重新傳送…','Sending again…'):w.saving?say('儲存中…','Saving…'):d.types.length?say('儲存贈物通知','Save giveaway notices'):say('停止贈物通知','Stop giveaway notices')}</button></div>:undefined;
+    <button className="gift-save" disabled={!!w.saving||!w.changed} onClick={()=>w.save({...d,email:d.email&&w.saved!.emailAvailable&&d.types.length>0,autoAsk:d.autoAsk&&d.types.length>0})}><Bell size={16} aria-hidden="true"/>{w.saving==='again'?say('正在重新傳送…','Sending again…'):w.saving?say('儲存中…','Saving…'):d.types.length||!w.saved.types.length?say('儲存贈物通知','Save giveaway notices'):say('停止贈物通知','Stop giveaway notices')}</button></div>:undefined;
   return <MarketplaceDialog title={say('贈物通知','Giveaway notices')} closeLabel={say('關閉','Close')} onClose={onClose} footer={footer}><GiftWatchFields w={w}/></MarketplaceDialog>;
 }
 function GiftWatchFields({w}:{w:ReturnType<typeof useGiftWatch>}){

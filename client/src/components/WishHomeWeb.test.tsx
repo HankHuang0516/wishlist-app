@@ -1,5 +1,5 @@
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { MemoryRouter, useLocation } from 'react-router-dom';
+import { MemoryRouter, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import WishHomeWeb from './WishHomeWeb';
 import { responseOk } from '../__tests__/fixtures/marketplace';
@@ -33,7 +33,7 @@ describe('the signed-in home page matches every wish as it opens', () => {
     expect(fetcher.mock.calls[0]).toEqual([expect.stringMatching(/\/api\/discovery\/wish-matches$/), expect.objectContaining({ headers: expect.objectContaining({ Authorization: 'Bearer fixture' }) })]);
     expect(screen.getByRole('heading', { name: /電腦螢幕.*預算 NT\$ 1,000/ })).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: '無線耳機' })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: /BenQ 合成電腦螢幕.*NT\$ 900.*公開來源 · 臺北市 · 符合願望與預算/ })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /BenQ 合成電腦螢幕.*NT\$ 900.*其他網站 · 臺北市 · 符合願望與預算/ })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /Sony 合成耳機.*符合願望名稱/ })).toBeInTheDocument();
     // Only the best of each wish until it is expanded.
     expect(screen.queryByRole('button', { name: /另一台合成螢幕/ })).not.toBeInTheDocument();
@@ -61,6 +61,35 @@ describe('the signed-in home page matches every wish as it opens', () => {
     expect(screen.getByTestId('location')).toHaveTextContent(/^\/$/);
     fireEvent.click(within(dialog).getByRole('button', { name: '關閉' }));
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  });
+
+  // 返回是回到上一動: the open match is a step of its own.
+  const Steps = () => { const go = useNavigate(); return <><button onClick={() => go(-1)}>瀏覽器返回</button><button onClick={() => go(1)}>瀏覽器前進</button></>; };
+  const visit = () => render(<MemoryRouter initialEntries={['/before', '/']} initialIndex={1}><Steps /><Location />
+    <Routes><Route path="/" element={<WishHomeWeb token="fixture" userId={19} />} /><Route path="*" element={<p>別的頁面</p>} /></Routes></MemoryRouter>);
+  const back = () => fireEvent.click(screen.getByText('瀏覽器返回')), at = () => screen.getByTestId('location').textContent;
+  it('Back closes the open match and stays on the home page; a second Back leaves', async () => {
+    const monitor = product('BenQ 合成電腦螢幕', 1);
+    vi.stubGlobal('fetch', vi.fn(async (url: string) => url.includes('/wish-matches') ? answer([group(1, '電腦螢幕', [monitor])]) : new Promise(() => undefined)));
+    visit(); const card = () => screen.getByRole('button', { name: /BenQ 合成電腦螢幕/ });
+    await screen.findByRole('button', { name: /BenQ 合成電腦螢幕/ });
+    fireEvent.click(card()); expect(screen.getByRole('dialog', { name: '商品詳情' })).toBeInTheDocument();
+    back(); expect(screen.queryByRole('dialog')).not.toBeInTheDocument(); expect(at()).toBe('/');
+    // Closing it by hand, twice over, is the same single step.
+    fireEvent.click(card()); const close = within(screen.getByRole('dialog')).getByRole('button', { name: '關閉' }); act(() => { close.click(); close.click(); });
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument()); expect(at()).toBe('/');
+    // From its 代問, Back shows the same match again.
+    fireEvent.click(card()); fireEvent.click(screen.getByRole('link', { name: '請 Wishlist AI 代問' })); expect(at()).toMatch(/^\/chat/);
+    back(); expect(await screen.findByRole('dialog', { name: '商品詳情' })).toHaveTextContent('BenQ 合成電腦螢幕');
+    back(); expect(screen.queryByRole('dialog')).not.toBeInTheDocument(); expect(at()).toBe('/');
+    back(); expect(at()).toBe('/before');
+  });
+  it('coming back to a match that is gone shows the home page, with no empty step before leaving it', async () => {
+    let items = [product('BenQ 合成電腦螢幕', 1)];
+    vi.stubGlobal('fetch', vi.fn(async (url: string) => url.includes('/wish-matches') ? answer([group(1, '電腦螢幕', items)]) : new Promise(() => undefined)));
+    visit(); fireEvent.click(await screen.findByRole('button', { name: /BenQ 合成電腦螢幕/ })); fireEvent.click(screen.getByRole('link', { name: '請 Wishlist AI 代問' }));
+    items = [product('另一台合成螢幕', 1)]; back(); await screen.findByRole('button', { name: /另一台合成螢幕/ });
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument(); expect(at()).toBe('/'); back(); expect(at()).toBe('/before');
   });
 
   it('shows the first twelve of a long list and points to the wish picks in Explore for the rest', async () => {
@@ -139,7 +168,7 @@ describe('the signed-in home page matches every wish as it opens', () => {
     localStorage.setItem('user-locale', 'en-US');
     vi.stubGlobal('fetch', vi.fn(async () => answer([group(1, 'Monitor', [product('BenQ monitor', 1, { budget: true }), product('Other monitor', 1)], 2, 1500), group(2, 'Violin', [], 0)])));
     render(view());
-    expect(await screen.findByRole('button', { name: /BenQ monitor.*Public reference.*Matches the wish and its budget/ })).toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: /BenQ monitor.*Another site.*Matches the wish and its budget/ })).toBeInTheDocument();
     expect(screen.getByText('Every wish is matched against all items for you.')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'View all 2' })).toBeInTheDocument();
     expect(screen.getByText('No matching items yet for: Violin')).toBeInTheDocument();

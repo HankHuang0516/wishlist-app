@@ -221,6 +221,15 @@ it('names the same first page, in the same order and with the same thumbnails, a
   await prisma.externalSourceLead.update({ where: { id: added.id }, data: { status: 'WITHDRAWN' } });
   await prisma.listingMedia.delete({ where: { id: media.id } });
   await same();
+
+  // With enough photos the page is read from the newest dates only; the ones without stand a day back there too.
+  const pictured = Array.from({ length: 30 }, () => randomUUID()), date = (n: number) => new Date(Date.now() - 3_600_000 * (2 + n * 1.7));
+  await prisma.publicCatalogEntry.createMany({ data: pictured.map((id, n) => ({ key: 'listing:' + id, kind: 'listing', refId: id, kindRank: 0, visible: true, searchText: 'synthetic', mainId: 'home', subId: 'other', condition: 'USED', price: 100, contentHash: id,
+    date: date(n), thumbnailUrl: 'https://example.invalid/' + id + '.webp', product: { kind: 'listing', id, key: 'listing:' + id, title: 'synthetic', date: date(n).toISOString(), thumbnailUrl: 'https://example.invalid/' + id + '.webp', canonicalUrl: null } })) });
+  try {
+    const page = await same(), photos = page.items.map(item => !!item.thumbnailUrl);
+    expect(photos[0]).toBe(true); expect(photos.filter(Boolean).length).toBeGreaterThan(12); expect(photos).toContain(false);
+  } finally { await prisma.publicCatalogEntry.deleteMany({ where: { refId: { in: pictured } } }); }
 });
 
 // The home page matches every wish at once (lib/discovery.ts wishMatchGroups), reading only candidate products.

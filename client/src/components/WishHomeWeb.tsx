@@ -5,6 +5,8 @@ import { api } from '../lib/marketplaceApi';
 import { productPrice, type DiscoveryProduct } from '../lib/discovery';
 import { parseWishMatches, type WishMatchGroup } from '../lib/wishMatches';
 import { homeText } from '../lib/homeText';
+import { useHistoryPanel } from '../lib/goBack';
+import { productOrigin } from '../lib/sourcePlatform';
 import { getDisplayLocale } from '../utils/localization';
 import MarketplaceDialog from './MarketplaceDialog';
 import DiscoveryProductDetail, { DiscoveryProductActions } from './DiscoveryProductDetail';
@@ -26,7 +28,7 @@ function Match({ item, hero = false, onOpen }: { item: DiscoveryProduct; hero?: 
     <span className={`block min-w-0 ${hero ? 'space-y-1 p-2 text-sm' : ''}`}>
       <span className="block break-words font-semibold text-gray-900">{item.title}</span>
       <span className="block font-semibold text-muji-primary">{price(item)}</span>
-      <span className="block text-xs text-gray-500">{homeText(item.kind === 'listing' ? 'onSite' : 'reference')}{item.county ? ' · ' + item.county : ''} · {homeText(item.match?.reasons.includes('BUDGET') ? 'budgetReason' : 'nameReason')}</span>
+      <span className="block text-xs text-gray-500">{productOrigin(item)}{item.county ? ' · ' + item.county : ''} · {homeText(item.match?.reasons.includes('BUDGET') ? 'budgetReason' : 'nameReason')}</span>
     </span>
   </button>{item.scamCaseUrl && <p className={hero ? 'px-2 pb-2' : 'px-2 pb-1'}><ScamLabel url={item.scamCaseUrl} /></p>}</div>;
 }
@@ -39,7 +41,14 @@ export default function WishHomeWeb({ token, userId, children }: { token: string
   const [query, setQuery] = useState('');
   const [groups, setGroups] = useState<WishMatchGroup[] | null>(null), [expanded, setExpanded] = useState<number | null>(null);
   const [busy, setBusy] = useState(true), [error, setError] = useState(false), [refresh, setRefresh] = useState(0);
-  const [detail, setDetail] = useState<DiscoveryProduct | null>(null);
+  // The open match is a step of its own, as in 探索: Back closes it and stays here, and Back from its 代問 shows it again.
+  const { panel: openKey, open: openMatch, close: closeMatch } = useHistoryPanel<string>(), [detail, setDetail] = useState<DiscoveryProduct | null>(null);
+  const open = (item: DiscoveryProduct) => { setDetail(item); openMatch(item.key); };
+  // Matching again while it is open leaves what is being read alone; without it (back from another page) it is taken from the matches.
+  const shown = openKey === null ? null : detail?.key === openKey ? detail : groups?.flatMap(group => group.items).find(item => item.key === openKey) ?? null;
+  // An item that no longer matches has nothing to show: its step is taken back rather than left as a Back that does nothing.
+  const gone = openKey !== null && groups !== null && shown === null;
+  useEffect(() => { if (gone) closeMatch(); }, [gone]);
   const inFlight = useRef(false);
   // A new match starts busy; the first one does by its initial state.
   const again = () => { setBusy(true); setError(false); setRefresh(n => n + 1); };
@@ -68,21 +77,21 @@ export default function WishHomeWeb({ token, userId, children }: { token: string
       {busy && <p role="status">{homeText('reading')}</p>}
       {error && <p role="alert" className="text-red-700">{homeText('failed')}</p>}
       <div className="grid gap-3 sm:grid-cols-3">{matched.map(group => {
-        const open = expanded === group.wish.id;
+        const all = expanded === group.wish.id;
         return <article key={group.wish.id} className="min-w-0 overflow-hidden rounded-md border border-gray-200 bg-white">
           <h3 className="flex flex-wrap items-baseline justify-between gap-x-2 border-b bg-gray-50 px-2 py-1 text-xs text-gray-600">
             <span className="min-w-0 break-words font-semibold text-gray-800">{group.wish.name}</span>
             {group.wish.maxPrice !== null && group.wish.priceCurrency === 'TWD' && <span>{homeText('budget', { price: money(group.wish.maxPrice) })}</span>}
           </h3>
-          <Match item={group.items[0]} hero onOpen={setDetail} />
-          {group.total > 1 && <button type="button" aria-expanded={open} onClick={() => setExpanded(old => old === group.wish.id ? null : group.wish.id)}
+          <Match item={group.items[0]} hero onOpen={open} />
+          {group.total > 1 && <button type="button" aria-expanded={all} onClick={() => setExpanded(old => old === group.wish.id ? null : group.wish.id)}
             className="flex min-h-11 w-full items-center gap-2 border-t px-2 text-left text-sm font-medium text-blue-700 hover:bg-gray-50">
             <span className="flex -space-x-2">{group.items.slice(1, 4).map(item => item.thumbnailUrl && <img key={item.key} src={item.thumbnailUrl} alt="" loading="lazy" referrerPolicy="no-referrer" className="h-8 w-6 rounded border-2 border-white object-cover" />)}</span>
-            <span className="flex-1">{homeText(open ? 'collapse' : 'viewAll', { count: group.total })}</span>
-            <ChevronDown className={`h-4 w-4 ${open ? 'rotate-180' : ''}`} aria-hidden="true" />
+            <span className="flex-1">{homeText(all ? 'collapse' : 'viewAll', { count: group.total })}</span>
+            <ChevronDown className={`h-4 w-4 ${all ? 'rotate-180' : ''}`} aria-hidden="true" />
           </button>}
-          {open && <div className="space-y-2 border-t p-2">
-            {group.items.slice(1).map(item => <Match key={item.key} item={item} onOpen={setDetail} />)}
+          {all && <div className="space-y-2 border-t p-2">
+            {group.items.slice(1).map(item => <Match key={item.key} item={item} onOpen={open} />)}
             {group.total > group.items.length && <Link to="/explore?feed=for-you" className="inline-flex min-h-11 items-center text-sm text-blue-700 underline">{homeText('more')}</Link>}
           </div>}
         </article>;
@@ -93,7 +102,7 @@ export default function WishHomeWeb({ token, userId, children }: { token: string
     </div>
     {children}
     <div className="space-y-3">
-      <h2 className="font-semibold">{homeText('shortcuts')} <span className="ml-1 text-xs font-normal text-gray-500">{homeText('optional')}</span></h2>
+      <h2 className="font-semibold">{homeText('shortcuts')}</h2>
       <div className="grid gap-3 sm:grid-cols-2">
         <Link to="/wishes" className="flex min-h-11 items-center gap-3 rounded-md border bg-white px-4 text-sm hover:bg-gray-50"><Camera className="h-5 w-5" aria-hidden="true" /><span>{homeText('addPhoto')}</span></Link>
         <Link to="/sell" className="flex min-h-11 items-center gap-3 rounded-md border bg-white px-4 text-sm hover:bg-gray-50"><Images className="h-5 w-5" aria-hidden="true" /><span>{homeText('burst')}</span></Link>
@@ -103,6 +112,6 @@ export default function WishHomeWeb({ token, userId, children }: { token: string
       <div className="relative min-w-0 flex-1"><Search className="absolute left-3 top-3 h-5 w-5 text-gray-400" aria-hidden="true" /><label htmlFor="home-search" className="sr-only">{homeText('search')}</label><input id="home-search" maxLength={100} value={query} onChange={event => setQuery(event.target.value)} placeholder={homeText('searchPlaceholder')} className="h-11 w-full rounded-md border border-gray-200 pl-10 pr-3 focus-visible:outline-muji-primary" /></div>
       <button type="submit" className="flex min-h-11 items-center gap-2 rounded-md px-3 text-sm text-blue-700 hover:bg-gray-50"><Search className="h-5 w-5" aria-hidden="true" />{homeText('searchButton')}</button>
     </form>
-    {detail && <OwnerProductWishProvider token={token} userId={userId}><MarketplaceDialog wide title={homeText('detail')} closeLabel={homeText('close')} onClose={() => setDetail(null)} footer={<DiscoveryProductActions item={detail} />}><DiscoveryProductDetail key={detail.key} item={detail} /></MarketplaceDialog></OwnerProductWishProvider>}
+    {shown && <OwnerProductWishProvider token={token} userId={userId}><MarketplaceDialog wide title={homeText('detail')} closeLabel={homeText('close')} onClose={closeMatch} footer={<DiscoveryProductActions item={shown} />}><DiscoveryProductDetail key={shown.key} item={shown} /></MarketplaceDialog></OwnerProductWishProvider>}
   </section>;
 }

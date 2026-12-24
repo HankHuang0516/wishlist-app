@@ -145,8 +145,8 @@ describe('actual Explore query evidence display and download',()=>{
   for(const width of [1280,390]){
    await page.setViewport({width,height:900});await page.goto(origin+'/explore',{waitUntil:'domcontentloaded'});
    await page.waitForFunction(()=>document.querySelectorAll('[data-testid="discovery-products"] article').length===4);
-   expect(await page.$eval('.discovery-results-heading',(el:Element)=>el.textContent)).toContain('4 件站內商品');
-   expect(await page.$eval('body',(el:Element)=>el.textContent)).not.toMatch(/0 件站內商品|0 筆公開來源/);
+   expect(await page.$eval('.discovery-results-heading',(el:Element)=>el.textContent)).toContain('會員刊登 4 件');
+   expect(await page.$eval('body',(el:Element)=>el.textContent)).not.toMatch(/會員刊登 0 件|網路上找到 0 件/);
    await page.click('.category-trigger');await page.waitForSelector('.category-popover');await page.click('.category-parents button:last-child');await page.click('.category-child-grid button:last-child');
    await page.waitForFunction(()=>new URLSearchParams(location.search).get('main')==='other'&&new URLSearchParams(location.search).get('sub')==='misc'&&!document.querySelector('.category-popover'));
    await page.reload({waitUntil:'domcontentloaded'});await page.waitForFunction(()=>document.querySelectorAll('[data-testid="discovery-products"] article').length===4);

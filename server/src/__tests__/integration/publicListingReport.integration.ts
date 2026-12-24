@@ -38,8 +38,8 @@ describe('public listing report against raw records (isolated only)', () => {
     require('../../../../scripts/assert-test-database.cjs').assertTestDatabase(process.env.TEST_DATABASE_URL);
     if (process.env.DATABASE_URL !== process.env.TEST_DATABASE_URL) throw Error('Equal isolated DB required');
     process.env.SOURCE_LEADS_PUBLIC_ENABLED = '1'; delete process.env.PUBLIC_CATALOG_DISABLED;
-    await buildCatalog();
-  });
+    await buildCatalog(); // may first have to clear what the suites before this one left
+  }, 120_000);
   const cleanup = async () => {
     const rows = await prisma.externalSourceLead.findMany({ where: { archiveItemId: { startsWith: prefix } }, select: { id: true } });
     await prisma.sourceLeadRecordEvent.deleteMany({ where: { leadId: { in: rows.map(r => r.id) } } });

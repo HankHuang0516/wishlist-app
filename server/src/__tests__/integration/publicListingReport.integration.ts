@@ -4,15 +4,17 @@ import { randomUUID } from 'crypto';
 import { createLoopbackRequest } from './loopbackHttp';
 import prisma from '../../lib/prisma';
 import { createSourceLeadAdmin, createSourceLeadRoutes } from '../../routes/sourceLeadRoutes';
-import { buildListingReport, loadListingSnapshot } from '../../lib/publicListingReport';
-import { createPublicListingReportRoutes } from '../../routes/publicListingReportRoutes';
+import { buildListingReport, createVisibleCounter, loadListingSnapshot } from '../../lib/publicListingReport';
+import { buildCatalog } from '../../lib/publicCatalog';
+import { leadCurrent } from '../../lib/sourceLeadRules';
+import { countPublicReferences, createPublicListingReportRoutes } from '../../routes/publicListingReportRoutes';
 import { adminRequestBudget } from '../../middleware/websiteRateLimits';
 
 // Real routes and real SQL against an isolated database: every expected number
 // is recomputed here from the raw rows, independently of the report's own query.
 describe('public listing report against raw records (isolated only)', () => {
   const admin = 'synthetic-report-admin', prefix = 'SYNTHETIC-REPORT-', SECRET_TITLE = '合成私密商品名稱不可外洩';
-  const previous = process.env.SOURCE_LEADS_PUBLIC_ENABLED;
+  const previous = process.env.SOURCE_LEADS_PUBLIC_ENABLED, previousCatalog = process.env.PUBLIC_CATALOG_DISABLED;
   const app = express();
   app.use(express.json());
   app.use(adminRequestBudget(() => admin)); // as in production, so a verified key skips the 30/min guard
@@ -28,11 +30,16 @@ describe('public listing report against raw records (isolated only)', () => {
   const createPublished = async (id: string, f = facts(id)) => { const saved = await save(id, f); expect(saved.status).toBe(200); const r = await read(saved.body.results[0].id); const op = randomUUID(); expect((await publish(r, op)).status).toBe(200); return { id: r.id as string, op, row: r }; };
   const backdateFreshPublishes = (date: string) => prisma.$executeRaw`UPDATE "SourceLeadRecordEvent" SET "createdAt" = ${date}::timestamp WHERE action = 'PUBLISH' AND "leadId" IN (SELECT id FROM "ExternalSourceLead" WHERE "archiveItemId" LIKE ${prefix + '%'}) AND "createdAt" > now() AT TIME ZONE 'UTC' - interval '1 minute'`;
 
-  beforeAll(() => {
+  const readVisible = () => createVisibleCounter({ count: countPublicReferences })();
+  // The way the report counted before it used the read model: every published row, through the eligibility check itself.
+  const everyRowChecked = async (now = new Date()) => (await prisma.externalSourceLead.findMany({ where: { status: 'PUBLISHED' } })).filter(row => leadCurrent(row, now)).length;
+
+  beforeAll(async () => {
     require('../../../../scripts/assert-test-database.cjs').assertTestDatabase(process.env.TEST_DATABASE_URL);
     if (process.env.DATABASE_URL !== process.env.TEST_DATABASE_URL) throw Error('Equal isolated DB required');
-    process.env.SOURCE_LEADS_PUBLIC_ENABLED = '1';
-  });
+    process.env.SOURCE_LEADS_PUBLIC_ENABLED = '1'; delete process.env.PUBLIC_CATALOG_DISABLED;
+    await buildCatalog(); // may first have to clear what the suites before this one left
+  }, 120_000);
   const cleanup = async () => {
     const rows = await prisma.externalSourceLead.findMany({ where: { archiveItemId: { startsWith: prefix } }, select: { id: true } });
     await prisma.sourceLeadRecordEvent.deleteMany({ where: { leadId: { in: rows.map(r => r.id) } } });
@@ -41,6 +48,7 @@ describe('public listing report against raw records (isolated only)', () => {
   afterEach(cleanup);
   afterAll(async () => {
     if (previous === undefined) delete process.env.SOURCE_LEADS_PUBLIC_ENABLED; else process.env.SOURCE_LEADS_PUBLIC_ENABLED = previous;
+    if (previousCatalog === undefined) delete process.env.PUBLIC_CATALOG_DISABLED; else process.env.PUBLIC_CATALOG_DISABLED = previousCatalog;
     await prisma.$disconnect();
   });
 
@@ -98,7 +106,7 @@ describe('public listing report against raw records (isolated only)', () => {
     await autoEvent(await pendingForAuto(), 'DISPLAYED');
     await autoEvent(await pendingForAuto(), 'HELD');
 
-    const snapshot = await loadListingSnapshot(prisma, true);
+    const snapshot = await loadListingSnapshot(prisma, true, readVisible);
     const report = buildListingReport(snapshot, { hours: 24, servedAt: Date.now(), stale: false, targetPerHour: null });
     const truth = await rawTruth();
 
@@ -116,7 +124,8 @@ describe('public listing report against raw records (isolated only)', () => {
 
     // Visible count agrees with the existing public summary for the same data.
     const summary = await http.get('/leads/summary');
-    expect(report.live.publiclyVisible).toEqual({ count: summary.body.count, publicSearchEnabled: true });
+    expect(report.live.publiclyVisible).toEqual({ count: summary.body.count, asOf: expect.any(String), publicSearchEnabled: true });
+    expect(summary.body.count).toBeGreaterThan(0);
 
     // Aggregates only: nothing from the private rows reaches the public report.
     const text = JSON.stringify(report);
@@ -130,12 +139,11 @@ describe('public listing report against raw records (isolated only)', () => {
     await createPublished(prefix + randomUUID());
     await backdateFreshPublishes('2026-09-01T16:00:00');
     const inZone = (zone: string) => ({
-      externalSourceLead: prisma.externalSourceLead,
       $transaction: (run: any, options: any) => prisma.$transaction(async tx => { await tx.$executeRawUnsafe(`SET LOCAL TIME ZONE '${zone}'`); return run(tx); }, options),
     }) as any;
     const shapes = [];
     for (const zone of ['UTC', 'Asia/Taipei', 'Pacific/Auckland']) {
-      const snapshot = await loadListingSnapshot(inZone(zone), false);
+      const snapshot = await loadListingSnapshot(inZone(zone), false, readVisible);
       const report = buildListingReport(snapshot, { hours: 1, servedAt: Date.now(), stale: false, targetPerHour: null });
       const dayOne = report.daily.find(d => d.date === '2026-09-01'), dayTwo = report.daily.find(d => d.date === '2026-09-02');
       expect(dayOne?.firstPublished).toBeGreaterThanOrEqual(1);
@@ -148,23 +156,59 @@ describe('public listing report against raw records (isolated only)', () => {
     expect(new Set(shapes).size).toBe(1);
   });
 
-  test('a disabled public search reports zero visible without scanning', async () => {
+  test('a disabled public search reports zero visible without counting', async () => {
     await createPublished(prefix + randomUUID());
-    const snapshot = await loadListingSnapshot(prisma, false);
+    const count = jest.fn();
+    const snapshot = await loadListingSnapshot(prisma, false, count);
     expect(snapshot.publicSearchEnabled).toBe(false);
-    expect(snapshot.publiclyVisible).toBe(0);
+    expect(snapshot.publiclyVisible).toEqual({ count: 0, asOf: snapshot.asOf, stale: false });
+    expect(count).not.toHaveBeenCalled();
     expect(snapshot.records.published).toBeGreaterThan(0);
   });
 
-  test('a failed visibility scan gives null, not a lost report or a zero', async () => {
+  test('the visible count equals checking every published row, whatever keeps a row from the public', async () => {
+    const before = await everyRowChecked();
+    const raw = (id: string, data: object) => prisma.externalSourceLead.update({ where: { id }, data });
+    const rows = [];
+    for (let index = 0; index < 8; index++) rows.push((await createPublished(prefix + randomUUID())).id);
+    await raw(rows[1], { contentHash: '0'.repeat(64) }); // PUBLISHED, but not what was reviewed
+    await raw(rows[2], { evidence: { ...(await prisma.externalSourceLead.findUniqueOrThrow({ where: { id: rows[2] } })).evidence as object, reviewRef: 'not a reference' } }); // evidence that no longer passes
+    await raw(rows[3], { title: '合成改過的標題' }); // changed without a new review
+    await raw(rows[4], { status: 'PRIVATE_PENDING' });
+    await raw(rows[5], { status: 'WITHDRAWN' });
+    await raw(rows[6], { checkedAt: new Date(Date.now() + 90 * 86_400_000) }); // checked in the future
+    const published = await prisma.externalSourceLead.count({ where: { status: 'PUBLISHED' } });
+
+    expect(await everyRowChecked()).toBe(before + 2); // rows 0 and 7
+    expect(published).toBeGreaterThan(before + 2); // so counting PUBLISHED rows alone would be wrong
+    expect((await readVisible()).count).toBe(before + 2);
+
+    // A withdrawal is counted at the next read, and an archive row leaves when its 14 days are over, without a write.
+    await raw(rows[7], { status: 'WITHDRAWN' });
+    const legacyId = prefix + randomUUID(), { sourceCheckRef: _ignored, ...legacyEvidence } = facts(legacyId).evidence;
+    expect((await http.post('/api/admin/import').set('x-admin-key', admin).send({ items: [{ ...facts(legacyId), evidence: legacyEvidence, archiveItemId: legacyId, libraryFileId: 'libfile_' + 'a'.repeat(32), archiveVersion: 16, archiveSha256: 'a'.repeat(64) }], dryRun: false })).status).toBe(200);
+    expect(await everyRowChecked()).toBe(before + 2); // row 0 and the archive row
+    expect((await readVisible()).count).toBe(before + 2);
+    const later = new Date(Date.now() + 15 * 86_400_000);
+    expect(await everyRowChecked(later)).toBeLessThan(before + 2);
+    expect(await countPublicReferences(later)).toBe(await everyRowChecked(later));
+  });
+
+  test('without the read model the last count stays, with its time, and the rows are not scanned', async () => {
     await createPublished(prefix + randomUUID());
-    const errorLog = jest.spyOn(console, 'error').mockImplementation(() => undefined);
-    const broken = { $transaction: prisma.$transaction.bind(prisma), externalSourceLead: { findMany: async () => { throw new Error('postgres://secret'); } } } as any;
-    const snapshot = await loadListingSnapshot(broken, true);
-    expect(snapshot.publiclyVisible).toBeNull();
-    expect(snapshot.records.published).toBeGreaterThan(0);
-    expect(JSON.stringify(errorLog.mock.calls)).not.toContain('secret');
-    errorLog.mockRestore();
+    let now = Date.now();
+    const read = createVisibleCounter({ count: countPublicReferences, clock: () => now });
+    const first = await read(), warnLog = jest.spyOn(console, 'warn').mockImplementation(() => undefined);
+    const scan = jest.spyOn(prisma.externalSourceLead, 'findMany');
+    process.env.PUBLIC_CATALOG_DISABLED = '1';
+    try {
+      now += 3_600_000;
+      const snapshot = await loadListingSnapshot(prisma, true, read);
+      expect(snapshot.publiclyVisible).toEqual({ count: first.count, asOf: first.asOf, stale: true });
+      expect(snapshot.records.published).toBeGreaterThan(0);
+      expect((await readVisible()).count).toBeNull(); // never counted: unknown, not zero
+      expect(scan).not.toHaveBeenCalled();
+    } finally { delete process.env.PUBLIC_CATALOG_DISABLED; scan.mockRestore(); warnLog.mockRestore(); }
   });
 
   test('the real route serves the report, and the existing admin routes stay protected', async () => {
@@ -176,6 +220,7 @@ describe('public listing report against raw records (isolated only)', () => {
     const r = await local.get('/api/public/listing-report?hours=1').set('User-Agent', 'minimax-monitor-dot/1.0');
     expect(r.status).toBe(200);
     expect(r.body.successfulListings.cumulative.count).toBeGreaterThan(0);
+    expect(r.body.live.publiclyVisible.count).toBe(await everyRowChecked());
     expect((await local.get('/admin/records')).status).toBe(401);
     expect((await local.post('/api/public/listing-report').send({})).status).toBe(405);
   });

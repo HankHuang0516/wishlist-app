@@ -1,7 +1,7 @@
 import express from 'express';
 import request from 'supertest';
 import { accountReadBudget } from '../middleware/websiteRateLimits';
-import { ListingSnapshot, ListingReportUnavailable, buildListingReport, createListingReportProvider } from '../lib/publicListingReport';
+import { ListingSnapshot, ListingReportUnavailable, VISIBLE_REFRESH_MS, buildListingReport, createListingReportProvider, createVisibleCounter } from '../lib/publicListingReport';
 import { LISTING_REPORT_RATE_LIMIT, createPublicListingReportRoutes } from '../routes/publicListingReportRoutes';
 
 const base = (over: Partial<ListingSnapshot> = {}): ListingSnapshot => ({
@@ -15,7 +15,7 @@ const base = (over: Partial<ListingSnapshot> = {}): ListingSnapshot => ({
   privatePendingNotUpdatedIn24h: 0,
   oldestPrivatePendingUpdateAt: null,
   publicSearchEnabled: true,
-  publiclyVisible: 0,
+  publiclyVisible: { count: 0, asOf: '2026-11-05T04:30:00.000Z', stale: false },
   ...over,
 });
 const build = (snapshot: ListingSnapshot, hours = 48, over: { stale?: boolean; servedAt?: number; targetPerHour?: number | null } = {}) =>
@@ -126,10 +126,16 @@ describe('target and unavailable values', () => {
     expect(report.estimates).toBeNull();
   });
 
-  test('an incomplete visibility check is null with a reason and leaves the counts alone', () => {
-    const report = build(base({ publiclyVisible: null, buckets: [bucket('2026-11-05T03:00:00.000Z', 2)] }));
-    expect(report.live.publiclyVisible).toEqual({ count: null, publicSearchEnabled: true, state: 'unavailable', reason: 'VISIBILITY_CHECK_INCOMPLETE' });
+  test('a visible count that was never read is null with a reason and leaves the counts alone', () => {
+    const report = build(base({ publiclyVisible: { count: null, asOf: null, stale: false }, buckets: [bucket('2026-11-05T03:00:00.000Z', 2)] }));
+    expect(report.live.publiclyVisible).toEqual({ count: null, asOf: null, publicSearchEnabled: true, state: 'unavailable', reason: 'VISIBILITY_CHECK_INCOMPLETE' });
     expect(report.successfulListings.cumulative.count).toBe(2);
+  });
+
+  test('the visible count carries its own time, and says so when it is the previous one', () => {
+    const asOf = '2026-11-05T04:20:00.000Z';
+    expect(build(base({ publiclyVisible: { count: 7, asOf, stale: false } })).live.publiclyVisible).toEqual({ count: 7, asOf, publicSearchEnabled: true });
+    expect(build(base({ publiclyVisible: { count: 7, asOf, stale: true } })).live.publiclyVisible).toEqual({ count: 7, asOf, publicSearchEnabled: true, state: 'stale' });
   });
 });
 
@@ -191,6 +197,53 @@ describe('provider', () => {
   test('a hung load times out instead of holding requests forever', async () => {
     const provider = createListingReportProvider({ load: () => new Promise(() => undefined), timeoutMs: 5 });
     await expect(provider()).rejects.toBeInstanceOf(ListingReportUnavailable);
+  });
+});
+
+describe('visible counter', () => {
+  const start = Date.parse('2026-11-05T04:30:00.000Z'), at = (ms: number) => new Date(start + ms).toISOString();
+  const setup = (answer: () => Promise<number | null>) => {
+    let now = start;
+    const count = jest.fn((_now: Date) => answer());
+    return { count, read: createVisibleCounter({ count, clock: () => now }), advance: (ms: number) => { now += ms; } };
+  };
+  let errorLog: jest.SpyInstance;
+  beforeEach(() => { errorLog = jest.spyOn(console, 'error').mockImplementation(() => undefined); });
+  afterEach(() => errorLog.mockRestore());
+
+  test('counts once per interval, however often the report is refreshed, and never twice at a time', async () => {
+    let value = 40;
+    const { count, read, advance } = setup(async () => value++);
+    expect(await Promise.all([read(), read(), read()])).toEqual(Array(3).fill({ count: 40, asOf: at(0), stale: false }));
+    advance(VISIBLE_REFRESH_MS - 1);
+    expect(await read()).toEqual({ count: 40, asOf: at(0), stale: false });
+    expect(count).toHaveBeenCalledTimes(1);
+    advance(1);
+    expect(await read()).toEqual({ count: 41, asOf: at(VISIBLE_REFRESH_MS), stale: false });
+    expect(count).toHaveBeenCalledTimes(2);
+  });
+
+  test.each([['cannot tell', async () => null], ['fails', async () => { throw new Error('postgres://secret'); }]])('keeps the last value and its time when the count %s, and asks again next time', async (_name, broken) => {
+    let answer: () => Promise<number | null> = async () => 500;
+    const { count, read, advance } = setup(() => answer());
+    await read();
+    answer = broken;
+    advance(VISIBLE_REFRESH_MS);
+    expect(await read()).toEqual({ count: 500, asOf: at(0), stale: true });
+    advance(86_400_000);
+    expect(await read()).toEqual({ count: 500, asOf: at(0), stale: true });
+    answer = async () => 0; // a real zero is a value, not a failure
+    expect(await read()).toEqual({ count: 0, asOf: at(VISIBLE_REFRESH_MS + 86_400_000), stale: false });
+    expect(count).toHaveBeenCalledTimes(4);
+    expect(JSON.stringify(errorLog.mock.calls)).not.toContain('secret');
+  });
+
+  test('is null, not zero, until the first count succeeds', async () => {
+    let answer: number | null = null;
+    const { read } = setup(async () => answer);
+    expect(await read()).toEqual({ count: null, asOf: null, stale: false });
+    answer = 5;
+    expect(await read()).toEqual({ count: 5, asOf: at(0), stale: false });
   });
 });
 

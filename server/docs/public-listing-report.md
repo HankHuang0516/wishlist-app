@@ -17,7 +17,7 @@ database load.
 | Withdrawn or sold | History is not rewritten. See `firstPublishedNotPublishedNow` and the daily `stillPublishedNow`. |
 | `0` vs `null` | Inside coverage, `0` means nothing was published through the records flow, whose events are written with the status change. The older `/import` route writes no event, and its rows appear only in `publishedWithoutPublishEvent`. `null` means unknown, such as before the event log began. |
 | Legacy rows (`publishedWithoutPublishEvent`) | Rows written by the older import route. They have no publish time and are excluded from successes. |
-| `publiclyVisible` | The same eligibility check as public search and `/api/source-leads/summary`. Scanned after the other counts, so it can differ from `records.published` by a few. `null` with `VISIBILITY_CHECK_INCOMPLETE` if the scan fails or exceeds 15 seconds. |
+| `publiclyVisible` | The same eligibility check as public search and `/api/source-leads/summary`, read from the public catalogue read model (one indexed `count(*)`). Counted at most every 15 minutes; its own `asOf` says when, so it can differ from `records.published` by a few. If a count fails, the last one is kept with its `asOf` and `state: "stale"`. `null` with `VISIBILITY_CHECK_INCOMPLETE` only when this process has not counted yet, such as just after a deploy that rebuilds the read model, or while `PUBLIC_CATALOG_DISABLED=1`. |
 | `waitingToPublish` | Records now saved as private pending. Its times use the last update, which photo retries and re-saves also bump, so they do not measure the wait. |
 
 All counts come from `SourceLeadRecordEvent` and `ExternalSourceLead`.

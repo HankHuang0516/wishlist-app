@@ -1,7 +1,8 @@
 import { Router } from 'express';
 import rateLimit from 'express-rate-limit';
 import prisma from '../lib/prisma';
-import { DEFAULT_REPORT_HOURS, MAX_REPORT_HOURS, ListingReportUnavailable, buildListingReport, createListingReportProvider, loadListingSnapshot } from '../lib/publicListingReport';
+import { catalogReady, catalogSourceCount } from '../lib/publicCatalog';
+import { DEFAULT_REPORT_HOURS, MAX_REPORT_HOURS, ListingReportUnavailable, buildListingReport, createListingReportProvider, createVisibleCounter, loadListingSnapshot } from '../lib/publicListingReport';
 
 export const LISTING_REPORT_RATE_LIMIT = 60;
 const RETRY_AFTER_SECONDS = 30;
@@ -13,12 +14,17 @@ const configuredTarget = () => {
   return raw !== undefined && /^[1-9]\d{0,5}$/.test(raw) ? Number(raw) : null;
 };
 
+// The same number GET /api/source-leads/summary gives. Without the read model there is no answer here: the full scan that
+// route falls back to reads every row, which a report that is asked for all day must not do.
+export const countPublicReferences = async (now: Date) => await catalogReady(now) ? catalogSourceCount(now, true) : null;
+
 export function createPublicListingReportRoutes(options: {
   provider?: ReturnType<typeof createListingReportProvider>;
   clock?: () => number;
 } = {}) {
+  const readVisible = createVisibleCounter({ count: countPublicReferences });
   const provider = options.provider ?? createListingReportProvider({
-    load: () => loadListingSnapshot(prisma, process.env.SOURCE_LEADS_PUBLIC_ENABLED === '1'),
+    load: () => loadListingSnapshot(prisma, process.env.SOURCE_LEADS_PUBLIC_ENABLED === '1', readVisible),
   });
   const clock = options.clock ?? Date.now;
   const router = Router();

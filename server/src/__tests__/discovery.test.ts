@@ -27,6 +27,12 @@ test('filters all 650 records before pagination and facets retain parent/child c
  while(page.nextCursor){page=discoveryPage(all,discoveryQuery({limit:'60',cursor:page.nextCursor}));for(const p of page.items){expect(ids.has(p.id)).toBe(false);ids.add(p.id);}}
  expect(ids.size).toBe(650);
 });
+test('the area list offers counties and cities only; a product in any other area is still found',()=>{
+ const all=['臺北市','柏翠里','台南市','花蓮縣',null,'臺北市','中正區','constructor'].map((county,i)=>product(i,{county}));
+ const found=discoveryPage(all,discoveryQuery({}));
+ expect(found.counties).toEqual(['台南市','臺北市','花蓮縣']);expect(found.total).toBe(8);
+ expect(discoveryPage(all,discoveryQuery({county:'柏翠里'})).items.map(p=>p.id)).toEqual(['1']);
+});
 test('binds cursors to both query and current public dataset, including withdrawals',()=>{
  const all=[product(1),product(2),product(3)],first=discoveryPage(all,discoveryQuery({limit:'1'}));
  expect(()=>discoveryPage(all,discoveryQuery({limit:'1',cursor:first.nextCursor!,main:'electronics'}))).toThrow('DISCOVERY_RESULTS_CHANGED');

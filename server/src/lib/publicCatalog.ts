@@ -11,7 +11,7 @@ import type { SourceMapSummary } from './sourceLeadMap';
 import { SOURCE_VALIDITY_MS } from './sourceValidity';
 import { normalizeWish } from './wishlistMatch';
 import { discoveryCatalog } from './discoveryCatalog';
-import { candidateProduct, discoveryHash, DiscoveryError, isRetailSort, leadProduct, listingProduct, retailStanding,
+import { candidateProduct, countyOptions, discoveryHash, DiscoveryError, isRetailSort, leadProduct, listingProduct, retailStanding,
   type DiscoveryCandidateRow, type DiscoveryListingRow, type DiscoveryProduct, type DiscoveryQuery, type DiscoveryMapPoint } from './discovery';
 import { retailReferences } from './retailPrices';
 import { retailMsrpTable } from './retailMsrpTable';
@@ -428,12 +428,12 @@ export async function catalogPart(part: CatalogPart, now = new Date(), map = fal
     FROM "PublicCatalogEntry" e WHERE ${scope(now)} AND ${where} ORDER BY e."kindRank", e."refId"`;
   return rows.map(row => map ? withMap(row) : currentScam(row.product as DiscoveryProduct));
 }
-/** The counties of every public product, sorted: the area list of a feed that was built from part of the catalogue. */
+/** The counties of every public product (countyOptions), sorted: the area list of a feed that was built from part of the catalogue. */
 export async function catalogCounties(now = new Date(), synced = false): Promise<string[]> {
   await insist(now, synced);
   const rows: Array<{ county: string }> = await prisma.$queryRaw`
     SELECT e."county" FROM "PublicCatalogEntry" e WHERE ${scope(now)} AND e."county" IS NOT NULL AND e."county" <> '' GROUP BY e."county"`;
-  return rows.map(row => row.county).sort();
+  return countyOptions(rows.map(row => row.county));
 }
 /** Every public product, 500 at a time in the order catalogProducts gives, for the callers that have to look at each
  *  one (the admin counts and queues). A caller keeps what it needs of a batch, not the products, so the catalogue is
@@ -636,7 +636,7 @@ export async function catalogDiscoveryPage(query: DiscoveryQuery, now = new Date
     items, categories,
     nextCursor: more ? Buffer.from(JSON.stringify({ snapshot: signature, query: queryHash, after: items[items.length - 1].key })).toString('base64url') : null,
     snapshot: signature, total: summary.total, counts: { listing: summary.listing, source: summary.source, external: summary.external },
-    counties: [...facts.counties].sort(), complete: true, generatedAt: new Date().toISOString(), unknownPriceExcluded: query.min !== undefined || query.max !== undefined,
+    counties: countyOptions(facts.counties), complete: true, generatedAt: new Date().toISOString(), unknownPriceExcluded: query.min !== undefined || query.max !== undefined,
     ...(map ? { mapTotals: { located: summary.located, unmapped: summary.total - summary.located }, mapPoints: facts.points ?? [], mapPointsUntil: facts.pointsUntil ?? null, geographicScope: query.bbox ?? null } : {}),
   };
 }

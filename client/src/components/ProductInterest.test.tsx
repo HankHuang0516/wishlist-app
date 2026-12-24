@@ -42,3 +42,21 @@ describe('the interest counts of a product, in a browser that holds a sign-in', 
     expect(asked).toEqual([{ path: read, signedIn: true }, { path: read, signedIn: false }]);
   });
 });
+
+describe('the number of people asking', () => {
+  const answer = (over: object) => { counts.items = [{ ...counts.items[0], ...over }]; };
+  const original = counts.items;
+  afterEach(() => { counts.items = original; });
+
+  it('is left out when nobody is asking', async () => {
+    accepted = true; answer({ inquiringCount: 0 }); show();
+    expect(await screen.findByText('3 人喜歡')).toBeInTheDocument();
+    expect(screen.queryByText(/人代問中/)).not.toBeInTheDocument();
+  });
+
+  it('stays, as —, when it is not known: that is not the same as nobody', async () => {
+    accepted = true; answer({ inquiringCount: null }); show();
+    expect(await screen.findByText('3 人喜歡')).toBeInTheDocument();
+    expect(screen.getByText('— 人代問中')).toBeInTheDocument();
+  });
+});

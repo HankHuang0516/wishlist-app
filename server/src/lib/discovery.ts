@@ -10,6 +10,7 @@ import { externalCandidateSelect, publicCandidate } from '../routes/externalList
 import { classifyDiscovery, discoveryCatalog, givenAway, sourcePrice, statedCondition } from './discoveryCatalog';
 import { wishKeywords, normalizeWish } from './wishlistMatch';
 import { privateStorePreviewProducts } from './privateStorePreview';
+import { TAIWAN_DISTRICTS, normalizeTaiwanCounty } from './taiwanAdministrativeDistricts';
 import type { CatalogPart } from './publicCatalog';
 
 export type DiscoveryProduct = {
@@ -278,6 +279,10 @@ export function discoveryMapPoints(rows: readonly DiscoveryProduct[]): Discovery
   }
   return [...points.values()].sort((a, b) => b.count - a.count || a.coordinates[0] - b.coordinates[0] || a.coordinates[1] - b.coordinates[1]);
 }
+// The area list offers Taiwan's counties and cities. A product keeps the area its seller typed, which can be anything (a village,
+// a landmark), so the list takes only the names that are one.
+const COUNTIES=new Set(Object.keys(TAIWAN_DISTRICTS));
+export const countyOptions=(names:(string|null)[])=>[...new Set(names.filter((v):v is string=>!!v&&COUNTIES.has(normalizeTaiwanCounty(v))))].sort();
 export function discoveryPage(all: DiscoveryProduct[], query: DiscoveryQuery) {
   const base=filterDiscovery(all,query,false);
   const categories=discoveryCatalog.map(c=>({...c,count:base.filter(p=>p.mainId===c.id).length,children:c.children.map(s=>({...s,count:base.filter(p=>p.mainId===c.id&&p.subId===s.id).length,thumbnailUrl:base.find(p=>p.mainId===c.id&&p.subId===s.id&&p.thumbnailUrl)?.thumbnailUrl??null}))}));
@@ -289,6 +294,6 @@ export function discoveryPage(all: DiscoveryProduct[], query: DiscoveryQuery) {
   const items=rows.slice(start,start+query.limit), more=start+items.length<rows.length;
   return {items,categories,nextCursor:more?Buffer.from(JSON.stringify({snapshot:signature,query:queryHash,after:items[items.length-1].key})).toString('base64url'):null,
     snapshot:signature,total:rows.length,counts:{listing:rows.filter(p=>p.kind==='listing').length,source:rows.filter(p=>p.kind==='source').length,external:rows.filter(p=>p.kind==='external').length},
-    counties:[...new Set(all.map(p=>p.county).filter((v):v is string=>!!v))].sort(),complete:true,generatedAt:new Date().toISOString(),unknownPriceExcluded:query.min!==undefined||query.max!==undefined,
+    counties:countyOptions(all.map(p=>p.county)),complete:true,generatedAt:new Date().toISOString(),unknownPriceExcluded:query.min!==undefined||query.max!==undefined,
     ...(query.presentation==='map'?{mapTotals:{located:rows.filter(p=>!!p.mapLocation).length,unmapped:rows.filter(p=>!p.mapLocation).length},mapPoints:discoveryMapPoints(rows),mapPointsUntil:rows.reduce<string|null>((first,p)=>p.mapLocation?.visibleUntil&&(first===null||p.mapLocation.visibleUntil<first)?p.mapLocation.visibleUntil:first,null),geographicScope:query.bbox??null}:{})};
 }

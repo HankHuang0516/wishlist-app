@@ -3,7 +3,7 @@ import { randomUUID } from 'crypto';
 import prisma from '../../lib/prisma';
 import { parseLead, leadCurrent } from '../../lib/sourceLeadRules';
 import { countyIllustration, COUNTY_ILLUSTRATION_LABEL, COUNTY_ILLUSTRATION_SOURCE, UNKNOWN_SOURCE_DISTRICT } from '../../lib/sourceCountyIllustration';
-import { discoveryPage, discoveryQuery, recommendDiscovery, recommendedDiscovery, retailStanding, scanDiscovery, wishMatchGroups, WISH_MATCH_ITEMS, type DiscoveryProduct } from '../../lib/discovery';
+import { countyOptions, discoveryPage, discoveryQuery, recommendDiscovery, recommendedDiscovery, retailStanding, scanDiscovery, wishMatchGroups, WISH_MATCH_ITEMS, type DiscoveryProduct } from '../../lib/discovery';
 import { attachCp, cpTargets, evaluateCp, type CpTarget } from '../../lib/discoveryCp';
 import { cpCoverage } from '../../lib/cpCoverage';
 import { normalizeWish } from '../../lib/wishlistMatch';
@@ -75,6 +75,8 @@ beforeAll(async () => {
   leadIds.push(...rows.map(row => row.id));
   await prisma.externalSourceLead.createMany({ data: rows });
   for (let index = 0; index < 9; index++) await listing(index, now);
+  // A seller's own word for the area: the product is public like any other, the area list leaves the word out.
+  await listing(9, now, { location: { create: { county: '柏翠里', district: '中山區', publicLatitude: 25.05, publicLongitude: 121.52 } } });
   await prisma.listingMedia.create({ data: { ownerUserId: userId, listingId: listingIds[0], imageUrl: 'https://example.invalid/a.webp', thumbnailUrl: 'https://example.invalid/a-thumb.webp', contentHash: 'a'.repeat(64), position: 0 } });
   await buildCatalog();
 }, 120_000);
@@ -90,6 +92,13 @@ it('is ready after a complete build and lists the same products in the same orde
   expect(await catalogReady()).toBe(true);
   const now = new Date();
   for (const map of [false, true]) expect(JSON.parse(JSON.stringify(await catalogProducts(now, map)))).toEqual(JSON.parse(JSON.stringify(await scanDiscovery(now, map))));
+});
+
+it('offers only counties and cities as areas, from the read model as from the full scan', async () => {
+  const now = new Date();
+  expect(await catalogCounties(now)).toEqual([...counties].sort());
+  expect((await readModel({}, now)).counties).toEqual([...counties].sort());
+  expect((await readModel({ county: '柏翠里' }, now)).total).toBe(1);
 });
 
 const queries: Array<Record<string, string>> = [
@@ -316,7 +325,7 @@ it('answers the feeds that work on products in memory from part of the catalogue
     expect(batches.length).toBeGreaterThan(1);
     expect(batches.slice(0, -1).every(batch => batch.length === 500)).toBe(true);
     expect(batches.flat()).toEqual(all);
-    expect(await catalogCounties(at)).toEqual([...new Set(all.map(p => p.county).filter((county): county is string => !!county))].sort());
+    expect(await catalogCounties(at)).toEqual(countyOptions(all.map(p => p.county)));
     // 你會想要 from the candidates of the wishes is 你會想要 over every product.
     for (const wish of [undefined, ...wishIds]) for (const map of [false, true])
       expect(await recommendedDiscovery(buyer, wish, at, map)).toEqual(await recommendDiscovery(map ? allMap : all, buyer, wish));

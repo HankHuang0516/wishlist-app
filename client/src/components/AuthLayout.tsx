@@ -6,8 +6,8 @@ import { Input, type InputProps } from './ui/Input';
 import { authText } from '../lib/authFlowWeb';
 
 // One layout for sign-in, registration, password recovery and email verification:
-// a single card holding the title, the form and the few links that belong to that step,
-// with the legal links as one line of small print underneath.
+// a single card holding the title, the form and the few links that belong to that step.
+// The terms and the privacy policy are in the site's footer, on every page.
 const routes = { login: '/login', resend: '/resend-verification', forgot: '/forgot-password', haveVerify: '/verify-email', haveReset: '/reset-password' } as const;
 export type AuthLinkKey = keyof typeof routes;
 
@@ -21,11 +21,6 @@ export function AuthPage({ title, subtitle, children, below }: { title: string; 
       {children}
     </section>
     {below}
-    <p className="mt-1 flex flex-wrap items-center justify-center text-xs text-gray-600">
-      <Link to="/privacy" className="inline-flex min-h-11 items-center px-2 hover:text-muji-primary hover:underline">{authText('privacy')}</Link>
-      <span aria-hidden="true">·</span>
-      <Link to="/terms" className="inline-flex min-h-11 items-center px-2 hover:text-muji-primary hover:underline">{authText('terms')}</Link>
-    </p>
   </div>;
 }
 

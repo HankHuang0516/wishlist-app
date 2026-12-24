@@ -1,4 +1,4 @@
-import { useCallback, useContext, useRef, useState } from 'react';
+import { useCallback, useContext, useEffect, useRef, useState } from 'react';
 import { UNSAFE_NavigationContext, useLocation, useNavigate } from 'react-router-dom';
 
 /* Owner rule (Hank, 2026-12-03): 「返回是回到上一動 不是跳轉到其他地方」.
@@ -26,6 +26,18 @@ export function useGoBack(fallback: string) {
     if (hasInAppPrevious(navigator)) navigate(-1);
     else navigate(fallback, { replace: true });
   }, [navigate, navigator, fallback]);
+}
+
+/** Panels over a page (篩選, 分類…), each a step of its own at the same address: Back closes the panel and leaves the page as it was,
+ *  and closing it takes that same step back, so nothing extra is left in the history. The entry's state names the open panel. */
+export function useHistoryPanel<T extends string>(): [T | null, (panel: T) => void, () => void] {
+  const { pathname, search, state } = useLocation(), navigate = useNavigate();
+  const panel = (state as { panel?: T } | null)?.panel ?? null;
+  // Where the last step leads, before it has landed, so a second click does not take a second step.
+  const heading = useRef(panel); useEffect(() => { heading.current = panel; }, [panel]);
+  function open(next: T) { if (heading.current === next) return; heading.current = next; navigate(pathname + search, { state: { panel: next } }); }
+  function close() { if (heading.current === null) return; heading.current = null; navigate(-1); }
+  return [panel, open, close];
 }
 
 const leftBehind = new WeakMap<object, { entry: string; value: unknown }>();

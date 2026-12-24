@@ -14,7 +14,7 @@ it('keeps one English settings entry, all footer destinations, and functional he
   expect(screen.getAllByRole('link', { name: 'Settings' })).toHaveLength(1);
   expect(screen.getByText('Premium member')).toBeInTheDocument();
   const footer = screen.getByRole('contentinfo');
-  for (const [name, path] of [['Terms of use', '/terms'], ['Privacy policy', '/privacy'], ['Support and contact', '/support'], ['Account deletion', '/account-deletion'], ['Supply partnerships', '/partners'], ['Changelog', '/changelog']]) {
+  for (const [name, path] of [['Terms of Use', '/terms'], ['Privacy Policy', '/privacy'], ['Support and contact', '/support'], ['Account deletion', '/account-deletion'], ['Supply partnerships', '/partners'], ['Changelog', '/changelog']]) {
     expect(within(footer).getByRole('link', { name })).toHaveAttribute('href', path);
   }
   fireEvent.click(screen.getByRole('button', { name: 'Feedback and help' }));

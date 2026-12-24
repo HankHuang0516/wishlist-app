@@ -13,7 +13,7 @@ import { ProductNoticeVisitProvider } from '../context/ProductNoticeVisitContext
 import * as config from '../config';
 
 const ackLabel = 'I understand, remember this notice';
-const summary = 'Weesh → Wishlist.ai: accounts and data';
+const summary = 'Used Weesh before? Read this';
 const notice = () => screen.getByText(summary).closest('details')!;
 const openNotice = () => fireEvent.click(screen.getByText(summary));
 // The marker a visitor sees (and a screen reader hears) until the notice has been acknowledged.
@@ -49,7 +49,7 @@ describe('Web alternative for the native product notice', () => {
   it('shows the same notice in Traditional Chinese', () => {
     localStorage.setItem('user-locale', 'zh-TW');
     authView(<Register/>);
-    const line = screen.getByText('Weesh → Wishlist.ai：帳號與資料說明');
+    const line = screen.getByText('原本用 Weesh 的人請看這裡');
     expect(line.closest('details')).not.toHaveAttribute('open'); expect(screen.getByText('（尚未確認）')).toBeInTheDocument();
     fireEvent.click(line);
     expect(line.closest('details')).toHaveAttribute('open');

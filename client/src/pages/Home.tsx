@@ -57,6 +57,7 @@ export default function Home() {
                 <p className="text-lg text-muji-secondary mx-auto max-w-[700px]">
                     {t('home.subtitle')}
                 </p>
+                <PublicSourceCount />
                 <div className="flex justify-center space-x-4">
                     <Link to="/login" className="inline-flex min-h-12 items-center justify-center rounded-md bg-muji-primary px-8 text-base font-medium text-white focus-visible:outline focus-visible:outline-2">{t('home.getStarted')}</Link>
                     <Button
@@ -68,8 +69,6 @@ export default function Home() {
                     </Button>
                 </div>
             </section>
-
-            <PublicSourceCount />
 
             {/* Feature Preview */}
             <div id="features" className="grid grid-cols-1 md:grid-cols-2 gap-6 w-full max-w-4xl">

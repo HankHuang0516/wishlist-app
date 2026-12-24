@@ -2,7 +2,9 @@ import { getDisplayLocale } from '../utils/localization';
 import type { ContactRouting } from './sourceLeadData';
 
 const english = {
-  '查看 Facebook 原文': 'View original Facebook post',
+  '到{site}看原文': 'View post on {en}',
+  '到{site}看原賣場': 'View listing on {en}',
+  '到原網站看': 'View on the original site',
   '外部來源商品': 'External-source item',
   '庫存待確認': 'Stock unconfirmed',
   '原文價格資訊': 'Price from the original post',
@@ -42,7 +44,6 @@ const english = {
   '原賣家收訊路由已有獨立核實，仍需逐次核對有效性及外送回執。': 'The original seller contact route has been independently verified. Its validity and forwarding evidence still need checking for each inquiry.',
   '原貼文與作者身份不等於可收訊路由；尚未核實原賣家可用的聯絡入口，未外送。': 'The original post and author identity do not establish a contact route. An available seller contact route has not been verified; nothing has been forwarded.',
   '聯絡賣家': 'Contact seller',
-  '原始來源': 'Original source',
   '來源線索地圖': 'Source lead map',
   '庫存、圖文權利與交易仍待確認；來源線索不計入已驗證商品達成率。公共面交點不是賣家或現貨所在地；概略位置是縣市示意，非取貨點。': 'Stock, content rights and transaction terms still need confirmation. Source leads do not count as verified supply. Public meetup points are not seller or stock locations; approximate county locations are not pickup points.',
   '{count} 件來源線索・{points} 個公共／概略示意位置': '{count} source leads · {points} public or approximate locations',

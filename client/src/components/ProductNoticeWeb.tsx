@@ -46,7 +46,7 @@ function ProductNotice({ api, local, body, disabled }: { api: string; local: boo
   return <details ref={details} className="group mt-2 text-sm">
     <summary className={'mx-auto flex min-h-11 w-fit max-w-full cursor-pointer list-none items-center gap-1.5 rounded-md px-2 text-xs hover:text-muji-primary focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-muji-primary [&::-webkit-details-marker]:hidden ' + (acknowledged ? 'text-gray-600' : 'font-medium text-muji-primary')}>
       {!acknowledged && <span aria-hidden="true" className="h-1.5 w-1.5 shrink-0 rounded-full bg-muji-accent"/>}
-      <span>{chinese ? 'Weesh → Wishlist.ai：帳號與資料說明' : 'Weesh → Wishlist.ai: accounts and data'}</span>
+      <span>{chinese ? '原本用 Weesh 的人請看這裡' : 'Used Weesh before? Read this'}</span>
       {!acknowledged && <span className="sr-only">{chinese ? '（尚未確認）' : ' (not yet acknowledged)'}</span>}
       <ChevronDown aria-hidden="true" className="h-3.5 w-3.5 shrink-0 group-open:rotate-180"/>
     </summary>

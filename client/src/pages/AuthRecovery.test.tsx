@@ -31,7 +31,7 @@ describe('explicit web verification and recovery',()=>{
     mount(<EmailVerification/>);expect(fetcher).not.toHaveBeenCalled();submit();submit();
     await screen.findByRole('status');expect(fetcher).toHaveBeenCalledTimes(1);expect(JSON.parse(fetcher.mock.calls[0][1]!.body as string)).toEqual({token:nonce});
     expect(login).not.toHaveBeenCalled();expect(localStorage.getItem(AUTH_SESSION_KEY)).toBe('synthetic-existing-session');expect(screen.queryByLabelText(authText('verifyInput'))).not.toBeInTheDocument();
-    expect(screen.getByRole('link',{name:authText('goLogin')})).toHaveAttribute('href','/login');expect(pageLinks()).toEqual(['/login','/privacy','/terms']);
+    expect(screen.getByRole('link',{name:authText('goLogin')})).toHaveAttribute('href','/login');expect(pageLinks()).toEqual(['/login']);
   });
   it('supports manually pasted service links and rejects another origin without HTTP',async()=>{
     const fetcher=vi.fn(async()=>response(verification));vi.stubGlobal('fetch',fetcher);mount(<EmailVerification/>,'/verify-email');
@@ -59,7 +59,7 @@ describe('explicit web verification and recovery',()=>{
   });
   it('accepts only full reset evidence, clears password fields and does not auto-login or start a redirect timer',async()=>{
     const fetcher=vi.fn(async()=>response({changed:true,requiresLogin:true,personalApiKeysRevoked:true}));vi.stubGlobal('fetch',fetcher);mount(<ResetPassword/>,'/reset-password?token='+nonce);fillPassword();submit();submit();expect(await screen.findByRole('status')).toHaveTextContent(authText('resetSuccess'));expect(fetcher).toHaveBeenCalledTimes(1);expect(login).not.toHaveBeenCalled();expect(localStorage.getItem(AUTH_SESSION_KEY)).toBeNull();expect(screen.queryByLabelText(t('forgot.newPassword'))).not.toBeInTheDocument();
-    expect(screen.getByRole('link',{name:authText('goLogin')})).toHaveAttribute('href','/login');expect(pageLinks()).toEqual(['/login','/privacy','/terms']);
+    expect(screen.getByRole('link',{name:authText('goLogin')})).toHaveAttribute('href','/login');expect(pageLinks()).toEqual(['/login']);
   });
   it.each(['network','incomplete'])('locks an unconfirmed reset after %s and provides recovery links without replay',async kind=>{
     const fetcher=kind==='network'?vi.fn(async()=>{throw new TypeError('raw-secret-marker');}):vi.fn(async()=>response({message:'OK'}));vi.stubGlobal('fetch',fetcher);mount(<ResetPassword/>,'/reset-password?token='+nonce);fillPassword();submit();await screen.findByRole('alert');expect(screen.queryByRole('status')).not.toBeInTheDocument();expect(screen.queryByLabelText(t('forgot.newPassword'))).not.toBeInTheDocument();expect(screen.getByRole('link',{name:authText('forgot')})).toHaveAttribute('href','/forgot-password');expect(fetcher).toHaveBeenCalledTimes(1);expect(document.body).not.toHaveTextContent('raw-secret-marker');
@@ -74,10 +74,10 @@ describe('explicit web verification and recovery',()=>{
     vi.stubGlobal('fetch',vi.fn(async()=>response({errorCode:'INTERNAL_ERROR',error:'secret-marker'},429)));mount(<EmailRequestPage/>);fireEvent.change(screen.getByLabelText('Email'),{target:{value:'synthetic@example.invalid'}});submit();expect(await screen.findByRole('alert')).toHaveTextContent(authText('rate'));expect(screen.queryByRole('status')).not.toBeInTheDocument();expect(screen.getByLabelText('Email')).toBeEnabled();
   });
   it.each([true,false])('confirms account creation but does not login; delivery accepted=%s',async sent=>{
-    const fetcher=vi.fn(async()=>response({token:'unverified-fixture',user:{id:1,phoneNumber:'0912345678'},emailVerification:{required:true,sent,sentTo:'synthetic@example.invalid'}},201));vi.stubGlobal('fetch',fetcher);mount(<Register/>,'/register');fillRegister();submit();submit();expect(await screen.findByRole('status')).toHaveTextContent(authText(sent?'registrationSent':'registrationNotSent'));expect(fetcher).toHaveBeenCalledTimes(1);expect(login).not.toHaveBeenCalled();expect(screen.getByRole('link',{name:authText('resend')})).toBeVisible();expect(pageLinks()).toEqual(['/resend-verification','/verify-email','/login','/privacy','/terms']);expect(JSON.parse(fetcher.mock.calls[0][1]!.body as string)).not.toHaveProperty('birthday');
+    const fetcher=vi.fn(async()=>response({token:'unverified-fixture',user:{id:1,phoneNumber:'0912345678'},emailVerification:{required:true,sent,sentTo:'synthetic@example.invalid'}},201));vi.stubGlobal('fetch',fetcher);mount(<Register/>,'/register');fillRegister();submit();submit();expect(await screen.findByRole('status')).toHaveTextContent(authText(sent?'registrationSent':'registrationNotSent'));expect(fetcher).toHaveBeenCalledTimes(1);expect(login).not.toHaveBeenCalled();expect(screen.getByRole('link',{name:authText('resend')})).toBeVisible();expect(pageLinks()).toEqual(['/resend-verification','/verify-email','/login']);expect(JSON.parse(fetcher.mock.calls[0][1]!.body as string)).not.toHaveProperty('birthday');
   });
   it('does not permit blindly repeating registration after an uncertain reply',async()=>{
-    const fetcher=vi.fn(async()=>response({message:'OK'},201));vi.stubGlobal('fetch',fetcher);mount(<Register/>,'/register');fillRegister();submit();expect(await screen.findByRole('alert')).toHaveTextContent(authText('invalidResponse'));expect(screen.getByText(authText('registrationUnknown'))).toBeVisible();expect(screen.queryByRole('button',{name:t('register.createAccount')})).not.toBeInTheDocument();expect(pageLinks()).toEqual(['/login','/resend-verification','/privacy','/terms']);expect(fetcher).toHaveBeenCalledTimes(1);expect(login).not.toHaveBeenCalled();
+    const fetcher=vi.fn(async()=>response({message:'OK'},201));vi.stubGlobal('fetch',fetcher);mount(<Register/>,'/register');fillRegister();submit();expect(await screen.findByRole('alert')).toHaveTextContent(authText('invalidResponse'));expect(screen.getByText(authText('registrationUnknown'))).toBeVisible();expect(screen.queryByRole('button',{name:t('register.createAccount')})).not.toBeInTheDocument();expect(pageLinks()).toEqual(['/login','/resend-verification']);expect(fetcher).toHaveBeenCalledTimes(1);expect(login).not.toHaveBeenCalled();
   });
   it('requires a fresh profile for the login identity before admitting a session',async()=>{
     const fetcher=vi.fn().mockResolvedValueOnce(response({token:'synthetic-session',user:{id:1,phoneNumber:'0912345678'}})).mockResolvedValueOnce(response({id:2,phoneNumber:'0999999999'}));vi.stubGlobal('fetch',fetcher);mount(<Login/>,'/login');fireEvent.change(screen.getByLabelText(t('login.phoneOrEmail')),{target:{value:'synthetic@example.invalid'}});fireEvent.change(screen.getByLabelText(t('login.password')),{target:{value:password}});submit();expect(await screen.findByRole('alert')).toHaveTextContent(authText('invalidResponse'));expect(login).not.toHaveBeenCalled();expect(fetcher).toHaveBeenCalledTimes(2);expect(fetcher.mock.calls[1][1]).toMatchObject({cache:'no-store',redirect:'error',headers:{Authorization:'Bearer synthetic-session'}});
@@ -85,10 +85,10 @@ describe('explicit web verification and recovery',()=>{
   it('uses verification error codes and a shared gate for explicit inline resend',async()=>{
     const fetcher=vi.fn().mockResolvedValueOnce(response({errorCode:'EMAIL_NOT_VERIFIED',error:'secret-marker'},403)).mockResolvedValueOnce(response({message:'accepted'}));vi.stubGlobal('fetch',fetcher);mount(<Login/>,'/login');fireEvent.change(screen.getByLabelText(t('login.phoneOrEmail')),{target:{value:'synthetic@example.invalid'}});fireEvent.change(screen.getByLabelText(t('login.password')),{target:{value:password}});submit();await screen.findByRole('alert');expect(screen.getByRole('link',{name:authText('haveVerify')})).toHaveAttribute('href','/verify-email');fireEvent.click(screen.getByRole('button',{name:authText('resend')}));expect(await screen.findByRole('status')).toHaveTextContent(authText('requestAccepted'));expect(fetcher).toHaveBeenCalledTimes(2);expect(login).not.toHaveBeenCalled();expect(document.body).not.toHaveTextContent('secret-marker');
   });
-  it.each(['zh-TW','en-US'])('keeps the sign-in page to the form, sign-up and legal links in %s',locale=>{
+  it.each(['zh-TW','en-US'])('keeps the sign-in page to the form and sign-up in %s',locale=>{
     localStorage.setItem('user-locale',locale);const fetcher=vi.fn();vi.stubGlobal('fetch',fetcher);mount(<Login/>,'/login');
     expect(screen.getByRole('heading',{level:1,name:t('login.title')})).toBeVisible();
-    expect(pageLinks()).toEqual(['/forgot-password','/register','/privacy','/terms']);
+    expect(pageLinks()).toEqual(['/forgot-password','/register']);
     expect(screen.getByRole('link',{name:t('login.forgotPassword')})).toHaveAttribute('href','/forgot-password');
     expect(screen.getByRole('link',{name:t('login.signUp')})).toHaveAttribute('href','/register');
     for(const key of ['login','resend','forgot','haveVerify','haveReset'] as const)expect(screen.queryByRole('link',{name:authText(key)})).not.toBeInTheDocument();
@@ -107,7 +107,7 @@ describe('explicit web verification and recovery',()=>{
   });
   it('does not offer verification help for an ordinary rejected sign-in',async()=>{
     vi.stubGlobal('fetch',vi.fn(async()=>response({errorCode:'INVALID_CREDENTIALS'},401)));mount(<Login/>,'/login');signIn('synthetic@example.invalid');
-    expect(await screen.findByRole('alert')).toHaveTextContent(authText('invalidCredentials'));expect(pageLinks()).toEqual(['/forgot-password','/register','/privacy','/terms']);expect(screen.queryByRole('button',{name:authText('resend')})).not.toBeInTheDocument();
+    expect(await screen.findByRole('alert')).toHaveTextContent(authText('invalidCredentials'));expect(pageLinks()).toEqual(['/forgot-password','/register']);expect(screen.queryByRole('button',{name:authText('resend')})).not.toBeInTheDocument();
   });
   it.each(['zh-TW','en-US'])('links every other account page only to its own next steps in %s',locale=>{
     localStorage.setItem('user-locale',locale);vi.stubGlobal('fetch',vi.fn());
@@ -120,9 +120,8 @@ describe('explicit web verification and recovery',()=>{
     ] as const){
       const view=mount(element,route);
       expect(screen.getAllByRole('heading',{level:1})).toHaveLength(1);
-      expect(pageLinks()).toEqual([...links.map(([href])=>href),'/privacy','/terms']);expect(pageLinks()).not.toContain(route);
+      expect(pageLinks()).toEqual(links.map(([href])=>href));expect(pageLinks()).not.toContain(route);
       for(const [href,name] of links)expect(screen.getByRole('link',{name})).toHaveAttribute('href',href);
-      expect(screen.getByRole('link',{name:authText('privacy')})).toHaveAttribute('href','/privacy');expect(screen.getByRole('link',{name:authText('terms')})).toHaveAttribute('href','/terms');
       view.unmount();
     }
   });

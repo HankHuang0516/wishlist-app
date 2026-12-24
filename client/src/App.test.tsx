@@ -26,6 +26,9 @@ describe('App', () => {
         await screen.findByRole('heading', { name: '歡迎回來' });
         expect(screen.getByRole('link', { name: 'Wishlist.ai' })).toBeInTheDocument();
         expect(within(screen.getByRole('contentinfo')).getByRole('link', { name: '隱私權政策' })).toHaveAttribute('href', '/privacy');
+        // One set of legal links on the whole page, under one name each.
+        for (const path of ['/terms', '/privacy']) expect(screen.getAllByRole('link').filter(link => link.getAttribute('href') === path)).toHaveLength(1);
+        expect(screen.getByRole('link', { name: '使用條款' })).toHaveAttribute('href', '/terms');
         expect(screen.queryByRole('alert')).not.toBeInTheDocument();
     });
     it('preserves reset-link parameters for the form while tracking only its route category', async () => {

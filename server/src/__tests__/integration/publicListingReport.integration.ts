@@ -4,7 +4,7 @@ import { randomUUID } from 'crypto';
 import { createLoopbackRequest } from './loopbackHttp';
 import prisma from '../../lib/prisma';
 import { createSourceLeadAdmin, createSourceLeadRoutes } from '../../routes/sourceLeadRoutes';
-import { buildListingReport, createVisibleCounter, loadListingSnapshot } from '../../lib/publicListingReport';
+import { buildListingReport, createPriceDaysReader, createVisibleCounter, loadListingSnapshot, loadPriceDays } from '../../lib/publicListingReport';
 import { buildCatalog } from '../../lib/publicCatalog';
 import { leadCurrent } from '../../lib/sourceLeadRules';
 import { countPublicReferences, createPublicListingReportRoutes } from '../../routes/publicListingReportRoutes';
@@ -31,6 +31,7 @@ describe('public listing report against raw records (isolated only)', () => {
   const backdateFreshPublishes = (date: string) => prisma.$executeRaw`UPDATE "SourceLeadRecordEvent" SET "createdAt" = ${date}::timestamp WHERE action = 'PUBLISH' AND "leadId" IN (SELECT id FROM "ExternalSourceLead" WHERE "archiveItemId" LIKE ${prefix + '%'}) AND "createdAt" > now() AT TIME ZONE 'UTC' - interval '1 minute'`;
 
   const readVisible = () => createVisibleCounter({ count: countPublicReferences })();
+  const readPrices = (db: any = prisma) => createPriceDaysReader({ read: () => loadPriceDays(db) })();
   // The way the report counted before it used the read model: every published row, through the eligibility check itself.
   const everyRowChecked = async (now = new Date()) => (await prisma.externalSourceLead.findMany({ where: { status: 'PUBLISHED' } })).filter(row => leadCurrent(row, now)).length;
 
@@ -106,7 +107,7 @@ describe('public listing report against raw records (isolated only)', () => {
     await autoEvent(await pendingForAuto(), 'DISPLAYED');
     await autoEvent(await pendingForAuto(), 'HELD');
 
-    const snapshot = await loadListingSnapshot(prisma, true, readVisible);
+    const snapshot = await loadListingSnapshot(prisma, true, readVisible, readPrices);
     const report = buildListingReport(snapshot, { hours: 24, servedAt: Date.now(), stale: false, targetPerHour: null });
     const truth = await rawTruth();
 
@@ -143,7 +144,7 @@ describe('public listing report against raw records (isolated only)', () => {
     }) as any;
     const shapes = [];
     for (const zone of ['UTC', 'Asia/Taipei', 'Pacific/Auckland']) {
-      const snapshot = await loadListingSnapshot(inZone(zone), false, readVisible);
+      const snapshot = await loadListingSnapshot(inZone(zone), false, readVisible, readPrices);
       const report = buildListingReport(snapshot, { hours: 1, servedAt: Date.now(), stale: false, targetPerHour: null });
       const dayOne = report.daily.find(d => d.date === '2026-09-01'), dayTwo = report.daily.find(d => d.date === '2026-09-02');
       expect(dayOne?.firstPublished).toBeGreaterThanOrEqual(1);
@@ -159,7 +160,7 @@ describe('public listing report against raw records (isolated only)', () => {
   test('a disabled public search reports zero visible without counting', async () => {
     await createPublished(prefix + randomUUID());
     const count = jest.fn();
-    const snapshot = await loadListingSnapshot(prisma, false, count);
+    const snapshot = await loadListingSnapshot(prisma, false, count, readPrices);
     expect(snapshot.publicSearchEnabled).toBe(false);
     expect(snapshot.publiclyVisible).toEqual({ count: 0, asOf: snapshot.asOf, stale: false });
     expect(count).not.toHaveBeenCalled();
@@ -203,12 +204,41 @@ describe('public listing report against raw records (isolated only)', () => {
     process.env.PUBLIC_CATALOG_DISABLED = '1';
     try {
       now += 3_600_000;
-      const snapshot = await loadListingSnapshot(prisma, true, read);
+      const snapshot = await loadListingSnapshot(prisma, true, read, readPrices);
       expect(snapshot.publiclyVisible).toEqual({ count: first.count, asOf: first.asOf, stale: true });
       expect(snapshot.records.published).toBeGreaterThan(0);
       expect((await readVisible()).count).toBeNull(); // never counted: unknown, not zero
       expect(scan).not.toHaveBeenCalled();
     } finally { delete process.env.PUBLIC_CATALOG_DISABLED; scan.mockRestore(); warnLog.mockRestore(); }
+  });
+
+  test('reference prices written per day equal the raw rows, by Taipei day, once per product', async () => {
+    const key = () => 'source:' + randomUUID(), [a, b, c, d] = [key(), key(), key(), key()], ids: string[] = [];
+    const lookup = async (productKey: string, createdAt: string, status = 'VERIFIED', expiresAt = '2027-01-01T00:00:00Z') => {
+      const id = randomUUID(); ids.push(id);
+      await prisma.retailPriceObservation.create({ data: { id, payloadHash: 'h', productKey, bindingHash: 'b', status, originalPrice: status === 'VERIFIED' ? 990 : null, sourceTitle: SECRET_TITLE, notes: '合成查價紀錄', checkedAt: new Date(createdAt), expiresAt: new Date(expiresAt), createdAt: new Date(createdAt) } });
+    };
+    const previousDays = new Map((await loadPriceDays(prisma)).map(day => [day.date, day.pricesWritten]));
+    try {
+      await lookup(a, '2026-09-01T15:59:59.999Z'); // 23:59:59 on 9/1 in Taipei
+      await lookup(a, '2026-09-01T16:00:00.000Z'); // 00:00:00 on 9/2, a new day for the same product
+      await lookup(d, '2026-09-01T17:00:00.000Z'); // 9/2 in Taipei, still 9/1 in UTC
+      await lookup(a, '2026-09-02T03:00:00.000Z'); // the same day again
+      await lookup(b, '2026-09-02T04:00:00.000Z', 'VERIFIED', '2026-09-02T05:00:00Z'); // withdrawn an hour later
+      await lookup(c, '2026-09-02T05:00:00.000Z', 'NOT_FOUND');
+      await lookup(c, '2026-09-04T05:00:00.000Z', 'NEEDS_SPEC'); // looked up, nothing written
+      const scan = jest.spyOn(prisma.externalSourceLead, 'findMany');
+      for (const zone of ['UTC', 'Asia/Taipei', 'Pacific/Auckland']) {
+        const inZone = { $transaction: (run: any, options: any) => prisma.$transaction(async tx => { await tx.$executeRawUnsafe(`SET LOCAL TIME ZONE '${zone}'`); return run(tx); }, options) } as any;
+        const report = buildListingReport(await loadListingSnapshot(prisma, true, readVisible, () => readPrices(inZone)), { hours: 1, servedAt: Date.now(), stale: false, targetPerHour: null });
+        const written = (date: string) => (report.referencePrices.daily?.find(day => day.date === date)?.pricesWritten ?? 0) - (previousDays.get(date) ?? 0);
+        expect(['2026-09-01', '2026-09-02', '2026-09-03', '2026-09-04'].map(written)).toEqual([1, 3, 0, 0]);
+        expect(report.referencePrices.daily?.slice(-1)[0]).toMatchObject({ partial: true });
+        for (const secret of [SECRET_TITLE, a, '合成查價紀錄']) expect(JSON.stringify(report)).not.toContain(secret);
+      }
+      expect(scan).not.toHaveBeenCalled(); // the price table answers alone; no product is read
+      scan.mockRestore();
+    } finally { await prisma.retailPriceObservation.deleteMany({ where: { id: { in: ids } } }); }
   });
 
   test('the real route serves the report, and the existing admin routes stay protected', async () => {
@@ -221,6 +251,7 @@ describe('public listing report against raw records (isolated only)', () => {
     expect(r.status).toBe(200);
     expect(r.body.successfulListings.cumulative.count).toBeGreaterThan(0);
     expect(r.body.live.publiclyVisible.count).toBe(await everyRowChecked());
+    expect(r.body.referencePrices.daily.slice(-1)[0]).toMatchObject({ pricesWritten: expect.any(Number), partial: true });
     expect((await local.get('/admin/records')).status).toBe(401);
     expect((await local.post('/api/public/listing-report').send({})).status).toBe(405);
   });

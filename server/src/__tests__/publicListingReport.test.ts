@@ -1,7 +1,7 @@
 import express from 'express';
 import request from 'supertest';
 import { accountReadBudget } from '../middleware/websiteRateLimits';
-import { ListingSnapshot, ListingReportUnavailable, VISIBLE_REFRESH_MS, buildListingReport, createListingReportProvider, createVisibleCounter } from '../lib/publicListingReport';
+import { ListingSnapshot, ListingReportUnavailable, VISIBLE_REFRESH_MS, buildListingReport, createListingReportProvider, createPriceDaysReader, createVisibleCounter } from '../lib/publicListingReport';
 import { LISTING_REPORT_RATE_LIMIT, createPublicListingReportRoutes } from '../routes/publicListingReportRoutes';
 
 const base = (over: Partial<ListingSnapshot> = {}): ListingSnapshot => ({
@@ -16,6 +16,7 @@ const base = (over: Partial<ListingSnapshot> = {}): ListingSnapshot => ({
   oldestPrivatePendingUpdateAt: null,
   publicSearchEnabled: true,
   publiclyVisible: { count: 0, asOf: '2026-11-05T04:30:00.000Z', stale: false },
+  referencePrices: { days: [], asOf: '2026-11-05T04:30:00.000Z', stale: false },
   ...over,
 });
 const build = (snapshot: ListingSnapshot, hours = 48, over: { stale?: boolean; servedAt?: number; targetPerHour?: number | null } = {}) =>
@@ -136,6 +137,46 @@ describe('target and unavailable values', () => {
     const asOf = '2026-11-05T04:20:00.000Z';
     expect(build(base({ publiclyVisible: { count: 7, asOf, stale: false } })).live.publiclyVisible).toEqual({ count: 7, asOf, publicSearchEnabled: true });
     expect(build(base({ publiclyVisible: { count: 7, asOf, stale: true } })).live.publiclyVisible).toEqual({ count: 7, asOf, publicSearchEnabled: true, state: 'stale' });
+  });
+});
+
+describe('reference prices written per day', () => {
+  const asOf = '2026-11-05T04:20:00.000Z';
+  const days = [{ date: '2026-11-02', pricesWritten: 27 }, { date: '2026-11-04', pricesWritten: 33 }];
+
+  test('fills days without a row with a real zero, up to the Taipei day of its own count', () => {
+    expect(build(base({ referencePrices: { days, asOf, stale: false } })).referencePrices).toEqual({ kind: 'actual', asOf, daily: [
+      { date: '2026-11-02', pricesWritten: 27 }, { date: '2026-11-03', pricesWritten: 0 }, { date: '2026-11-04', pricesWritten: 33 }, { date: '2026-11-05', pricesWritten: 0, partial: true },
+    ] });
+  });
+
+  test('a count from before Taipei midnight does not claim a zero for the new day', () => {
+    const late = '2026-11-04T15:58:00.000Z'; // 11/04 23:58 in Taipei; the report itself is from 11/05
+    const { daily } = build(base({ referencePrices: { days, asOf: late, stale: true } })).referencePrices;
+    expect(daily?.[daily.length - 1]).toEqual({ date: '2026-11-04', pricesWritten: 33, partial: true });
+  });
+
+  test('never counted is null with a reason; a count that could not be repeated says it is the previous one', () => {
+    const report = build(base({ referencePrices: { days: null, asOf: null, stale: false }, buckets: [bucket('2026-11-05T03:00:00.000Z', 2)] }));
+    expect(report.referencePrices).toEqual({ kind: 'actual', asOf: null, daily: null, state: 'unavailable', reason: 'PRICE_COUNT_INCOMPLETE' });
+    expect(report.successfulListings.cumulative.count).toBe(2);
+    expect(build(base({ referencePrices: { days, asOf, stale: true } })).referencePrices).toMatchObject({ asOf, state: 'stale' });
+  });
+
+  test('the table is read once per 15 minutes, however often the report is refreshed, and a failure keeps the last days', async () => {
+    const start = Date.parse(asOf), errorLog = jest.spyOn(console, 'error').mockImplementation(() => undefined);
+    let now = start, broken = false;
+    const load = jest.fn(async () => { if (broken) throw new Error('postgres://secret'); return days; });
+    const read = createPriceDaysReader({ read: load, clock: () => now });
+    await Promise.all([read(), read()]);
+    now += VISIBLE_REFRESH_MS - 1;
+    expect(await read()).toEqual({ days, asOf, stale: false });
+    expect(load).toHaveBeenCalledTimes(1);
+    now += 1; broken = true;
+    expect(await read()).toEqual({ days, asOf, stale: true });
+    expect(load).toHaveBeenCalledTimes(2);
+    expect(JSON.stringify(errorLog.mock.calls)).not.toContain('secret');
+    errorLog.mockRestore();
   });
 });
 
@@ -344,7 +385,7 @@ describe('public payload', () => {
     'coverage from to retention retentionNote successfulListings kind last60Minutes count currentHour hourStart partial today date startsAt yesterday endsAt cumulative republishedNotCounted firstPublishedNotPublishedNow ' +
     'daily firstPublished stillPublishedNow hourly requestedHours gaps reason points covered measuredRates last24CompleteHours last168CompleteHours coveredHours perHour target gapFromLast24hAverage ' +
     'live publiclyVisible publicSearchEnabled records total published privatePending withdrawn publishedWithoutPublishEvent waitingToPublish notUpdatedIn24h oldestUpdateAt processing value ' +
-    'pipelineOutcomes failed skipped failureReasons estimates definitions successfulListing deduplication withdrawals zeroVersusNull legacyRecords rates').split(' '));
+    'pipelineOutcomes failed skipped failureReasons estimates definitions successfulListing deduplication withdrawals zeroVersusNull legacyRecords rates referencePrices pricesWritten').split(' '));
   const walk = (value: unknown, visit: (key: string | null, leaf: unknown) => void, key: string | null = null): void => {
     if (Array.isArray(value)) value.forEach(item => walk(item, visit, null));
     else if (value && typeof value === 'object') for (const [k, v] of Object.entries(value)) { visit(k, undefined); walk(v, visit, k); }
@@ -352,7 +393,7 @@ describe('public payload', () => {
   };
 
   test('contains only allow-listed fields, and no strings that could carry private data', () => {
-    const report = build(base({ buckets: [bucket('2026-11-05T03:00:00.000Z', 1)], firstPublishedNotPublishedNow: 1, oldestPrivatePendingUpdateAt: '2026-11-01T00:00:00.000Z' }), 2, { targetPerHour: 100 });
+    const report = build(base({ referencePrices: { days: [{ date: '2026-11-04', pricesWritten: 3 }], asOf: '2026-11-05T04:30:00.000Z', stale: false }, buckets: [bucket('2026-11-05T03:00:00.000Z', 1)], firstPublishedNotPublishedNow: 1, oldestPrivatePendingUpdateAt: '2026-11-01T00:00:00.000Z' }), 2, { targetPerHour: 100 });
     const keys: string[] = [];
     const strings: string[] = [];
     walk(report, (key, leaf) => { if (key) keys.push(key); if (typeof leaf === 'string') strings.push(leaf); });

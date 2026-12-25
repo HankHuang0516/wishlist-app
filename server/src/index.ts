@@ -61,6 +61,7 @@ import { startGiftWatchWorker } from './lib/giftWatch';
 import helmet from 'helmet';
 import { configureProxyTrust } from './lib/proxyTrust';
 import { clientFiles } from './lib/clientFiles';
+import { compressResponses } from './middleware/compressResponses';
 import { accountReadBudget, websiteRateLimits, adminRequestBudget, workerRequestBudget } from './middleware/websiteRateLimits';
 
 dotenv.config();
@@ -92,6 +93,8 @@ app.use(helmet({
 }));
 
 configureProxyTrust(app);
+// Before every route, so that all of their answers go through it.
+app.use(compressResponses());
 
 const clientBuildPath = path.join(__dirname, '../../client/dist');
 app.use(accountReadBudget(authenticateToken));

@@ -433,8 +433,8 @@ it('applying a panel with nothing changed only closes it',async()=>{
  await waitFor(()=>expect(screen.queryByRole('dialog')).not.toBeInTheDocument());expect(address()).toBe('/explore?max=1500');back();expect(address()).toBe('/before');
 });
 it.each([
- ['zh-TW','COLLECTED','收錄日期：2026/10/24'],['zh-TW','SOURCE_POST_RANGE','原文日期：2026/10/20–2026/10/24'],['zh-TW','PUBLISHED','刊登日期：2026/10/24'],
- ['en-US','COLLECTED','Added on: 10/24/2026'],['en-US','SOURCE_POST_RANGE','Original post: 10/20/2026–10/24/2026'],['en-US','PUBLISHED','Listed on: 10/24/2026'],
+ ['zh-TW','COLLECTED','收錄日期：2026/10/24'],['zh-TW','SOURCE_POST_RANGE','原貼文大約在 2026/10/20 到 2026/10/24 之間發布'],['zh-TW','PUBLISHED','刊登日期：2026/10/24'],
+ ['en-US','COLLECTED','Added on: 10/24/2026'],['en-US','SOURCE_POST_RANGE','Originally posted between 10/20/2026 and 10/24/2026'],['en-US','PUBLISHED','Listed on: 10/24/2026'],
 ])('shows an item as its name, photos, then price and source, in plain words (%s %s)',async(locale,dateBasis,date)=>{
  localStorage.setItem('user-locale',locale);const url='https://shopee.tw/x-i.1.2';
  publicApi.mockResolvedValue({...page,items:[{...p,canonicalUrl:url,dateBasis,date:'2026-10-24T04:00:00Z',dateEarliest:'2026-10-20T04:00:00Z',description:'固定售價、單一規格，購買按鈕可見，未獨立驗貨。。照片為賣家提供的本件實拍。'}]});
@@ -443,6 +443,17 @@ it.each([
  const order=[within(dialog).getByRole('heading',{name:'BenQ 合成螢幕'}),within(dialog).getAllByRole('img')[0],within(dialog).getByText('NT$ 1,200'),within(dialog).getByRole('link',{name:locale==='zh-TW'?'到蝦皮看原賣場':'View listing on Shopee'})];
  for(let i=1;i<order.length;i++)expect(order[i-1].compareDocumentPosition(order[i])&Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
  expect(order[3]).toHaveAttribute('href',url);
+});
+
+it('says who to confirm with once, no English condition is left over, and a post of a known day has one date',async()=>{
+ publicApi.mockResolvedValue({...page,items:[{...p,dateBasis:'SOURCE_POST_RANGE',date:'2026-10-24T04:02:00Z',dateEarliest:'2026-10-24T04:00:00Z',description:'旋轉拍賣商品，標價350元。Used；二手八成新，有使用痕跡。。商品所在地僅為來源標示；面交與庫存須至原賣場確認。'}]});
+ render(view('/explore?open='+encodeURIComponent(p.key)));const dialog=await screen.findByRole('dialog');
+ expect(dialog).toHaveTextContent('原貼文在 2026/10/24 發布');expect(dialog).toHaveTextContent('標價350元。二手八成新，有使用痕跡。');expect(dialog).not.toHaveTextContent(/Used|來源標示|原賣場確認/);
+ expect(dialog.textContent!.match(/賣家確認/g)).toHaveLength(1);
+});
+it.each(['listing','external'])('a %s says who to confirm with once too',async kind=>{
+ const own={...p,kind,key:kind+':'+p.id,id:p.id,detailPath:'/listings/1',canonicalUrl:kind==='listing'?null:p.canonicalUrl};publicApi.mockResolvedValue({...page,items:[own]});
+ render(view('/explore?open='+encodeURIComponent(own.key)));expect((await screen.findByRole('dialog')).textContent!.match(/賣家確認/g)).toHaveLength(1);
 });
 
 // Half a phone wide: the button says only what opens, and the line above the name says where the item is from.

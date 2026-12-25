@@ -22,13 +22,17 @@ function PhotoImage({ src, title }: { src: string | null; title: string }) {
 }
 
 export function DiscoveryProductActions({ item }: { item: DiscoveryProduct }) {
-  return <div className="flex flex-wrap items-center justify-between gap-3"><p className="text-xs text-stone-500">{item.kind === 'source' ? say('代問不會下訂或付款。', 'An inquiry does not place an order or make a payment.') : say('交易條件請與原賣家確認。', 'Confirm transaction terms with the seller.')}</p><Link className="discovery-primary" to={item.kind === 'listing' ? item.detailPath : '/chat?' + (item.kind === 'source' ? 'source=' : 'external=') + item.id}>{item.kind === 'listing' ? say('查看刊登與聯絡賣家', 'View listing & contact') : item.kind === 'source' ? say('請 Wishlist AI 代問', 'Ask Wishlist AI to inquire') : say('詢問商品', 'Ask about this product')}</Link></div>;
+  return <div className="flex flex-wrap items-center justify-between gap-3"><p className="text-xs text-stone-500">{item.kind === 'source' ? say('代問不會下訂或付款。', 'An inquiry does not place an order or make a payment.') : item.kind === 'listing' ? say('交易條件請跟賣家確認。', 'Confirm transaction terms with the seller.') : ''}</p><Link className="discovery-primary" to={item.kind === 'listing' ? item.detailPath : '/chat?' + (item.kind === 'source' ? 'source=' : 'external=') + item.id}>{item.kind === 'listing' ? say('查看刊登與聯絡賣家', 'View listing & contact') : item.kind === 'source' ? say('請 Wishlist AI 代問', 'Ask Wishlist AI to inquire') : say('詢問商品', 'Ask about this product')}</Link></div>;
 }
 const day = (value: string) => new Date(value).toLocaleDateString(getDisplayLocale());
 function DateLine({ item }: { item: DiscoveryProduct }) {
-  const label = item.dateBasis === 'PUBLISHED' ? say('刊登日期：', 'Listed on: ') : item.dateBasis === 'SOURCE_POST_RANGE' ? say('原文日期：', 'Original post: ') : say('收錄日期：', 'Added on: ');
-  const last = day(item.date), first = item.dateBasis === 'SOURCE_POST_RANGE' && item.dateEarliest ? day(item.dateEarliest) : last;
-  return <p className="text-xs leading-6 text-stone-600">{label}{first === last ? last : `${first}–${last}`}</p>;
+  const last = day(item.date), first = item.dateEarliest ? day(item.dateEarliest) : last;
+  // Many sites only say 「1 天前」, so what is known is the two days the post was made between; neither is when it was last seen.
+  const text = item.dateBasis === 'PUBLISHED' ? say('刊登日期：', 'Listed on: ') + last
+    : item.dateBasis !== 'SOURCE_POST_RANGE' ? say('收錄日期：', 'Added on: ') + last
+      : first === last ? say(`原貼文在 ${last} 發布`, `Originally posted on ${last}`)
+        : say(`原貼文大約在 ${first} 到 ${last} 之間發布`, `Originally posted between ${first} and ${last}`);
+  return <p className="text-xs leading-6 text-stone-600">{text}</p>;
 }
 // The name, then the photos: on a phone they are what a visitor sees first; the price, the source and the rest follow, beside them
 // on a wide screen.
@@ -50,6 +54,6 @@ export default function DiscoveryProductDetail({ item }: { item: DiscoveryProduc
         <section className="space-y-2 border-t border-stone-100 pt-4"><h4 className="font-semibold">{say('來源與日期', 'Source & date')}</h4><DateLine item={item} /></section>
       </div>
     </div>
-    <p className="rounded-2xl border border-amber-100 bg-amber-50/70 p-4 text-sm leading-6 text-stone-700">{onSite ? say('這是會員自己刊登的商品，交易條件請跟賣家確認。', 'Listed by a member. Confirm terms with the seller.') : say('這是網路上找到的商品，我們沒有看過實品。', 'Found on the web. We have not seen the item itself.')}</p>
+    <p className="rounded-2xl border border-amber-100 bg-amber-50/70 p-4 text-sm leading-6 text-stone-700">{onSite ? say('這是會員自己刊登的商品。', 'Listed by a member.') : say('這是網路上找到的商品，我們沒有看過實品。', 'Found on the web. We have not seen the item itself.')}</p>
   </article>;
 }

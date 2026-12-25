@@ -10,7 +10,12 @@ import {NativeProductActions} from './NativeProductActions';
 import {NativeProductWishHost} from './NativeProductWishes';
 import {sourceLocationLabel,type SourceLead} from './sourceLeadData';
 import {ScamLabel} from './ScamLabel';
+import {sourceDescription} from '../shared/sourceDescription';
 import {iosColors,iosRadius,iosType} from './iosTheme';
+
+const day=(value:string)=>new Date(value).toLocaleDateString('zh-TW',{timeZone:'Asia/Taipei'});
+// The two days the original post was made between; many sites only say 「1 天前」. The same words as the website.
+const postedText=(first:string,last:string)=>first===last?`原貼文在 ${last} 發布`:`原貼文大約在 ${first} 到 ${last} 之間發布`;
 
 export function SourceLeadDetailContent({api,apiUrl,detail,error,onBack,onOriginal,onContact,onAttribution}:{api:ReturnType<typeof createApi>;apiUrl:string;detail:SourceLead;error:string;onBack:()=>void;onOriginal:()=>Promise<void>;onContact:()=>void;onAttribution:()=>void}){
  const {width}=useWindowDimensions(),[page,setPage]=useState(0),[opening,setOpening]=useState(false),lock=useRef(false);
@@ -29,10 +34,10 @@ export function SourceLeadDetailContent({api,apiUrl,detail,error,onBack,onOrigin
     <NativeProductActions product={{kind:'source',id:detail.id,title:detail.title}} price={facts?.priceText||'售價待詢問'} apiUrl={apiUrl}/>
     <View style={s.interest}><ProductInterest kind="source" id={detail.id}/></View>
     <View style={s.notice}><Ionicons name="information-circle-outline" size={21} color={iosColors.warning}/><Text style={s.noticeText}>這是公開商品線索。現貨、品況與交易方式需向原賣家確認。</Text></View>
-    <Text style={s.label}>商品說明</Text><Text style={s.text}>{detail.summary}</Text>
+    <Text style={s.label}>商品說明</Text><Text style={s.text}>{sourceDescription(detail.summary)}</Text>
     <NativeDisclosure title="價格與來源資訊">
      {facts&&<><Text style={s.text}>計價單位：{facts.priceUnitStatus==='unknown'?'原帖未明示，待詢問':'依原帖標示，仍需確認交付數量'}。</Text><Text style={s.text}>{facts.currencyStatus.includes('infer')?'幣別為情境推定，待原賣家確認。':'幣別依原帖證據標示。'}</Text><Text style={s.secondary}>{facts.sourceAccessNotice}</Text>{detail.dateBasis!=='FIRST_OBSERVED'&&<Text style={s.secondary}>{facts.originalDateLabel}</Text>}</>}
-     {detail.dateBasis==='FIRST_OBSERVED'?<Text style={s.secondary}>刊登日期未提供；首次查核 {new Date(detail.firstObservedAt!).toLocaleString('zh-TW',{timeZone:'Asia/Taipei'})}</Text>:<Text style={s.secondary}>原始發布日期區間：{new Date(detail.postedEarliestAt!).toLocaleDateString('zh-TW',{timeZone:'Asia/Taipei'})}～{new Date(detail.postedLatestAt!).toLocaleDateString('zh-TW',{timeZone:'Asia/Taipei'})}</Text>}<Text style={s.secondary}>來源最後查核：{new Date(detail.checkedAt).toLocaleString('zh-TW',{timeZone:'Asia/Taipei'})}</Text>
+     {detail.dateBasis==='FIRST_OBSERVED'?<Text style={s.secondary}>刊登日期未提供；首次查核 {new Date(detail.firstObservedAt!).toLocaleString('zh-TW',{timeZone:'Asia/Taipei'})}</Text>:<Text style={s.secondary}>{postedText(day(detail.postedEarliestAt!),day(detail.postedLatestAt!))}</Text>}<Text style={s.secondary}>來源最後查核：{new Date(detail.checkedAt).toLocaleString('zh-TW',{timeZone:'Asia/Taipei'})}</Text>
      {detail.photoCompleteness&&<Text style={s.secondary}>已提供 {detail.photoCompleteness.importedCount} 張可公開照片；{detail.photoCompleteness.status==='IMPORTED_COMPLETE'?'匯入時與來源照片數相符。':'照片完整性仍待確認，請核對原始來源。'}</Text>}
     </NativeDisclosure>
     <NativeDisclosure title="位置與交易提醒">

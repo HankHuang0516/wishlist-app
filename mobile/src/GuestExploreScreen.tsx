@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { sourceDescription } from '../shared/sourceDescription';
 import { Image, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { createApi } from './api';
@@ -66,7 +67,7 @@ export function GuestExploreScreen({ apiUrl, active, onSignIn }: { apiUrl: strin
           <ScrollView contentContainerStyle={s.content}>{detail.photos.length ? detail.photos.map(photo => <Image key={photo.id} source={{ uri: photo.url }} accessibilityLabel={detail.title + '商品照片'} style={s.photo} resizeMode="contain" />) : <ListingPhoto label={detail.title} uri={detail.thumbnailUrl ?? undefined} detail style={s.photo} />}
             <Text style={s.heading}>{detail.title}</Text><ScamLabel url={detail.scamCaseUrl} detail /><Text style={s.price}>{discoveryPrice(detail)}</Text><Text style={s.note}>{detail.county} {detail.district} · {detail.sourceLabel}</Text>
             <ProductRetailPriceInfo api={api} apiUrl={apiUrl} kind={detail.kind} id={detail.id} title={detail.title} price={detail.price??undefined} /><NativeProductActions product={{ kind: detail.kind, id: detail.id, title: detail.title }} price={discoveryPrice(detail)} apiUrl={apiUrl} /><ProductInterest kind={detail.kind} id={detail.id} />
-            <Text style={s.heading}>商品說明</Text><Text style={s.body}>{detail.description}</Text><Text style={s.note}>公開來源資料，庫存與品況仍需向賣家確認。</Text>
+            <Text style={s.heading}>商品說明</Text><Text style={s.body}>{detail.kind === 'source' ? sourceDescription(detail.description) : detail.description}</Text><Text style={s.note}>公開來源資料，庫存與品況仍需向賣家確認。</Text>
           </ScrollView><Pressable accessibilityRole="button" style={s.signIn} onPress={signIn}><Text style={s.link}>登入後詢問商品</Text></Pressable></View>}
     </SafeAreaModal>
   </PublicProductInterestProvider></NativeProductWishProvider>;

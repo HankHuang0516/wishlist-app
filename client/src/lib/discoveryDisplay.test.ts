@@ -15,6 +15,14 @@ describe('探索最新上架顯示修正 (#1027)',()=>{
     expect(productCondition({condition:'UNKNOWN',title:'近全新，另有全新配件'})).toBe('全新（賣家說的）');
     expect(productCondition({condition:'UNKNOWN',title:'二手衣物'})).toBe('狀況待確認');
   });
+  it('邊界：否定說法非全新／不是全新／並非全新不算全新',()=>{
+    localStorage.setItem('user-locale','zh-TW');
+    expect(productCondition({condition:'UNKNOWN',title:'非全新，功能正常'})).toBe('狀況待確認');
+    expect(productCondition({condition:'UNKNOWN',title:'不是全新品，請勿誤會'})).toBe('狀況待確認');
+    expect(productCondition({condition:'UNKNOWN',title:'並非全新，有使用痕跡'})).toBe('狀況待確認');
+    expect(productCondition({condition:'UNKNOWN',title:'非全新主機，附全新配件'})).toBe('全新（賣家說的）');
+    expect(productCondition({condition:'UNKNOWN',title:'全新未拆'})).toBe('全新（賣家說的）');
+  });
   it('已知狀況優先於名稱，不被改寫',()=>{
     localStorage.setItem('user-locale','zh-TW');
     expect(productCondition({condition:'NEW',title:'全新毛衣'})).toBe('全新');

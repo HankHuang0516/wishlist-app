@@ -35,13 +35,13 @@ export function productPrice(p:Pick<DiscoveryProduct,'price'|'currency'|'priceTe
   return p.priceText||unstated;
 }
 /** A product's condition as lists and detail show it. Display only (#1027): when the structured condition is unknown
- *  but the title itself says 全新, show 全新（賣家說的） instead of 狀況待確認. 近全新／九成新 are not 全新 and never count;
- *  a known NEW/USED always wins over the title. The stored data is untouched. */
+ *  but the title itself says 全新, show 全新（賣家說的） instead of 狀況待確認. 近全新／九成新 are not 全新 and never count,
+ *  and neither are negations (非全新／不是全新／並非全新); a known NEW/USED always wins over the title. The stored data is untouched. */
 export function productCondition(p:Pick<DiscoveryProduct,'condition'|'title'>){
   const zh=getDisplayLocale().startsWith('zh');
   if(p.condition==='NEW')return zh?'全新':'New';
   if(p.condition==='USED')return zh?'二手':'Used';
-  const title=p.title.replace(/近全新|九成新/g,'');
+  const title=p.title.replace(/並非全新|不是全新|非全新|近全新|九成新/g,'');
   if(title.includes('全新'))return zh?'全新（賣家說的）':'New (seller says)';
   return zh?'狀況待確認':'Condition unconfirmed';
 }

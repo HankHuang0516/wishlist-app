@@ -5,6 +5,8 @@ import { isReplyMailbox } from "./emailAddress";
 const EMAIL_PROVIDER = 'resend';
 const DEFAULT_FROM_EMAIL = process.env.EMAIL_FROM || 'support@twopiggyhavefun.uk';
 const DEFAULT_FROM_NAME = process.env.EMAIL_FROM_NAME || 'Wishlist App';
+// 系統信的寄件地址只用來寄，沒有人收。用戶按「回覆」要寄到有人看的客服信箱。
+const SUPPORT_MAILBOX = 'support@eclawbot.com';
 
 console.log(`[EmailService] Initializing with provider: ${EMAIL_PROVIDER}`);
 
@@ -30,7 +32,7 @@ const sendViaResend = async (to: string, subject: string, html: string, replyTo?
             to: [to],
             subject: subject,
             html: html,
-            ...(replyTo !== undefined ? { replyTo } : {}),
+            replyTo: replyTo ?? SUPPORT_MAILBOX,
         });
 
         if (response.error) {

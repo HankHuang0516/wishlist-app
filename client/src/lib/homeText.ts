@@ -20,7 +20,7 @@ const english = {
   birthdayDate: 'Birthday: {date}', anonymous: 'Display name not set',
   profile: 'View the public profile of {name}', gifts: 'View the public wishes of {name}',
   integration: 'AI integration · Public API',
-  integrationDescription: 'Let a trusted AI tool help manage your wishlist. Personal instructions contain your API key.',
+  integrationDescription: 'Let a trusted AI tool help manage your wishlist. These instructions are only for you — please do not share them with anyone.',
   api: 'View API details →',
 };
 type Key = keyof typeof english;
@@ -39,7 +39,7 @@ const chinese: Record<Key, string> = {
   holiday: '即將到來的節日', birthdays: '即將到來的好友生日', birthdayLoading: '正在讀取好友生日…',
   birthdayFailed: '好友生日無法載入或核對，不代表沒有生日提醒。', birthdayRetry: '重試好友生日', birthdayEmpty: '近期沒有好友生日。',
   birthdayDate: '生日：{date}', anonymous: '未設定顯示名稱', profile: '查看{name}的公開資料', gifts: '查看{name}的公開願望',
-  integration: 'AI 整合 · 公開 API', integrationDescription: '讓信任的 AI 工具協助管理願望清單。個人指令含您的 API 金鑰。', api: '查看 API 介紹 →',
+  integration: 'AI 整合 · 公開 API', integrationDescription: '讓信任的 AI 工具協助管理願望清單。這段指令只屬於您，請不要傳給別人。', api: '查看 API 介紹 →',
 };
 export function homeText(key: Key, values: Record<string, string | number> = {}) {
   const text = (getDisplayLocale().startsWith('zh') ? chinese : english)[key];

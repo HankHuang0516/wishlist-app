@@ -20,7 +20,7 @@ import {GiftWatchDialog} from '../components/GiftWatchControls';
 import {GIFT_ZONE,readGiftWatch} from '../lib/giftWatch';
 import {getDisplayLocale} from '../utils/localization';
 import './exploreDiscovery.css';
-import {readDiscoveryRange} from '../../../mobile/shared/discoveryRange';
+import {continueDiscoveryRange,discoveryChanged,readDiscoveryRange} from '../../../mobile/shared/discoveryRange';
 const DiscoveryMap=lazy(()=>import('../components/DiscoveryMap'));
 const say=(zh:string,en:string)=>getDisplayLocale().startsWith('zh')?zh:en;
 const count=(n:number)=>new Intl.NumberFormat(getDisplayLocale()).format(n);
@@ -47,7 +47,7 @@ function DiscoverySession(){
   const [left,leave]=useLeftBehind<{key:string;page:DiscoveryPage;y:number}>(),[resumed]=useState(left?.key===queryKey?left:null),resuming=useRef(!!resumed);
   const loadedRange=useRef({key:rangeKey,count:resumed?.page.items.length??0});
   if(loadedRange.current.key!==rangeKey)loadedRange.current={key:rangeKey,count:0};
-  const [result,setResult]=useState<{key:string;page:DiscoveryPage}|null>(resumed),[busy,setBusy]=useState(false),[moreBusy,setMoreBusy]=useState(false),[error,setError]=useState(''),[refresh,setRefresh]=useState(0),[retryAt,setRetryAt]=useState(0),[clock,setClock]=useState(Date.now());
+  const [result,setResult]=useState<{key:string;page:DiscoveryPage}|null>(resumed),[busy,setBusy]=useState(false),[moreBusy,setMoreBusy]=useState(false),[moreError,setMoreError]=useState(''),[catchingUp,setCatchingUp]=useState(false),[error,setError]=useState(''),[refresh,setRefresh]=useState(0),[retryAt,setRetryAt]=useState(0),[clock,setClock]=useState(Date.now());
   const [search,setSearch]=useState(filters.q),[detail,setDetail]=useState<DiscoveryProduct|null>(null);
   // 篩選, 預算, 分類 and 贈物通知 are steps of their own, like an open item: Back closes the panel and stays on this list.
   const {panel,inner:shownCategory,open:openPanel,enter:enterCategory,leaveInner:leaveCategory,close:closePanel}=useHistoryPanel<'filter'|'budget'|'category'|'gift'|'stack'|'map-info'>(),filterOpen=panel==='filter',budgetOpen=panel==='budget';
@@ -79,22 +79,29 @@ function DiscoverySession(){
   const retrySeconds=Math.max(0,Math.ceil((retryAt-clock)/1000));
   useEffect(()=>{
     if(resuming.current){resuming.current=false;return()=>moreAbort.current?.abort();}
-    const c=new AbortController();readAbort.current?.abort();moreAbort.current?.abort();readAbort.current=c;moreGate.current=false;setMoreBusy(false);setCpBusy(false);setBusy(true);setError('');
+    const c=new AbortController();readAbort.current?.abort();moreAbort.current?.abort();readAbort.current=c;moreGate.current=false;setMoreBusy(false);setMoreError('');setCatchingUp(false);setCpBusy(false);setBusy(true);setError('');
     if(filters.feed==='for-you'&&!token){setBusy(false);setResult(null);return()=>c.abort();}
     const request=readDiscoveryRange(async cursor=>parseDiscovery(await publicReadAs<unknown>(token,discoveryRequest(filters,cursor,mapScope),{signal:c.signal}),filters.mode==='map'),filters.mode==='map'?0:loadedRange.current.count,()=>c.signal.aborted||activeQuery.current!==queryKey);
     void request.then(data=>{if(!c.signal.aborted&&activeQuery.current===queryKey){loadedRange.current.count=Math.max(loadedRange.current.count,data.items.length);setResult({key:queryKey,page:data});}}).catch((e)=>{if(!c.signal.aborted&&activeQuery.current===queryKey){const limited=e instanceof ApiFailure&&e.status===429;setRetryAt(limited?Date.now()+(e.retryAfterMs||60000):0);setClock(Date.now());setError(limited?say('目前瀏覽較頻繁，請稍候再讀取，搜尋條件會保留。','Please wait before reading again. Your filters are preserved.'):say('暫時無法讀取商品。請重新讀取，搜尋條件會保留。','Products could not be read. Retry with your filters preserved.'));}}).finally(()=>{if(!c.signal.aborted&&activeQuery.current===queryKey)setBusy(false);});
     return()=>{c.abort();moreAbort.current?.abort();};
   },[queryKey,refresh]);
   async function more(){
-    if(!page?.nextCursor||moreGate.current||retryAt>Date.now())return;moreGate.current=true;setMoreBusy(true);setError('');const c=new AbortController();moreAbort.current=c;const key=queryKey;
-    try{const raw=await publicReadAs<unknown>(token,discoveryRequest(filters,page.nextCursor,mapScope),{signal:c.signal});const data=parseDiscovery(raw,filters.mode==='map');if(c.signal.aborted||activeQuery.current!==key)return;if(data.snapshot!==page.snapshot||filters.mode==='map'&&(data.nextCursor===page.nextCursor||data.items.some(p=>page.items.some(old=>old.key===p.key))))throw Error();loadedRange.current.count=page.items.length+data.items.length;setResult({key,page:{...data,items:[...page.items,...data.items.filter(p=>!page.items.some(old=>old.key===p.key))]}});}
-    catch(e){if(!c.signal.aborted&&activeQuery.current===key){if(e instanceof ApiFailure&&e.status===429){setRetryAt(Date.now()+(e.retryAfterMs||60000));setClock(Date.now());}setError(e instanceof ApiFailure&&e.code==='DISCOVERY_RESULTS_CHANGED'?say('商品資料已有更新，請重新讀取以取得一致的結果。','Products changed. Refresh to read consistent results.'):say('下一頁尚未讀取，已載入的商品仍保留。','The next page could not be read. Loaded products are preserved.'));}}
-    finally{if(activeQuery.current===key){moreGate.current=false;setMoreBusy(false);}}
+    if(!page?.nextCursor||moreGate.current||retryAt>Date.now())return;moreGate.current=true;setMoreBusy(true);setMoreError('');const c=new AbortController();moreAbort.current=c;const key=queryKey;
+    const gone=()=>c.signal.aborted||activeQuery.current!==key,read=async(cursor:string,limit='')=>parseDiscovery(await publicReadAs<unknown>(token,discoveryRequest(filters,cursor,mapScope)+limit,{signal:c.signal}),filters.mode==='map');
+    try{
+      let next:DiscoveryPage;
+      try{const data=await read(page.nextCursor);if(gone())return;if(data.snapshot!==page.snapshot)throw Error('Discovery range changed');if(filters.mode==='map'&&(data.nextCursor===page.nextCursor||data.items.some(p=>page.items.some(old=>old.key===p.key))))throw Error();next={...data,items:[...page.items,...data.items.filter(p=>!page.items.some(old=>old.key===p.key))]};}
+      // Products changed since the list was read: it is read again up to here and goes on by itself, 60 at a time.
+      catch(e){if(gone()||filters.mode==='map'||!discoveryChanged(e))throw e;setCatchingUp(true);next=await continueDiscoveryRange(cursor=>read(cursor,'&limit=60'),page,gone);if(gone())return;}
+      loadedRange.current.count=next.items.length;setResult({key,page:next});
+    }
+    catch(e){if(!c.signal.aborted&&activeQuery.current===key){if(e instanceof ApiFailure&&e.status===429){setRetryAt(Date.now()+(e.retryAfterMs||60000));setClock(Date.now());}setMoreError(discoveryChanged(e)?say('商品一直在更新，還沒讀到下一頁。上面的商品都還在。','Products keep changing, so the next page was not read. The products above are still here.'):say('下一頁沒有讀到，上面的商品都還在。','The next page could not be read. The products above are still here.'));}}
+    finally{if(activeQuery.current===key){moreGate.current=false;setMoreBusy(false);setCatchingUp(false);}}
   }
   // The product list reads its next page by itself once the visitor scrolls near its end, the way the button does. Only
   // after a successful read: an error or a rate-limit wait leaves it to the visitor's own retry. The map keeps the button.
   const loadMoreAnchor=useRef<HTMLDivElement>(null),moreRef=useRef(more);moreRef.current=more;
-  const autoMore=filters.mode==='list'&&!!page?.nextCursor&&!busy&&!moreBusy&&!error&&retrySeconds===0;
+  const autoMore=filters.mode==='list'&&!!page?.nextCursor&&!busy&&!moreBusy&&!error&&!moreError&&retrySeconds===0;
   useEffect(()=>{
     const anchor=loadMoreAnchor.current;
     if(!autoMore||!anchor||typeof IntersectionObserver==='undefined')return;
@@ -186,7 +193,9 @@ function DiscoverySession(){
       <div className="discovery-card-body"><p className="discovery-card-category">{productOrigin(p)}</p><button className="discovery-product-title" onClick={()=>openProduct(p)}>{p.title}</button>{p.scamCaseUrl&&<ScamLabel url={p.scamCaseUrl}/>}<strong className="discovery-price">{price(p)}</strong><RetailPriceNote retail={p.retail??p.cp?.retail} currentPrice={p.price} currency={p.currency} unitVerified={p.priceUnitVerified}/><p className="discovery-card-meta">{condition(p)}{p.county?' · '+p.county:''}</p><ProductInterest kind={p.kind} id={p.id} compact/>{p.match&&<p className="discovery-match"><Sparkles size={12}/>{p.match.reasons.includes('BUDGET')?say('符合你的願望與預算','Matches your wish & budget'):say('符合你的願望','Matches your wish')}</p>}{p.kind!=='listing'&&p.canonicalUrl&&<div className="mt-2"><OriginalSourceLink url={p.canonicalUrl} compact /></div>}</div>
     </article>)}</div>}
     {filters.mode==='map'&&<>{mapBounds&&<div className="discovery-map-scope"><button className="discovery-reset" onClick={()=>setMapBounds(null)}>{say('清除地圖範圍','Clear map area')}</button></div>}{page&&<Suspense fallback={<p aria-busy="true">{say('正在載入地圖…','Loading map…')}</p>}><DiscoveryMap page={page} loadStack={loadStack} stepped={panel!==null||!!openKey} onExpanded={setStackOpen} info={panel==='map-info'} onInfo={open=>open?openPanel('map-info'):closePanel()} onStale={()=>setRefresh(n=>n+1)} onList={()=>apply({mode:'list'})} initialSelection={selectedMapKey} onSelection={setSelectedMapKey} onOpen={openProduct} onSearchBounds={setMapBounds}/></Suspense>}</>}
-    {page?.nextCursor&&filters.mode!=='map'&&<div ref={loadMoreAnchor} className="discovery-load-more"><button disabled={moreBusy||retrySeconds>0} onClick={()=>void more()}>{moreBusy?say('讀取中…','Loading…'):say('探索更多商品','Discover more')}</button><span>{say(`已顯示 ${count(page.items.length)} / ${count(page.total)}`,`${count(page.items.length)} of ${count(page.total)} shown`)}</span></div>}
+    {page?.nextCursor&&filters.mode!=='map'&&<div ref={loadMoreAnchor} className="discovery-load-more"><button disabled={moreBusy||retrySeconds>0} onClick={()=>void more()}>{moreBusy?say('讀取中…','Loading…'):say('探索更多商品','Discover more')}</button><span>{say(`已顯示 ${count(page.items.length)} / ${count(page.total)}`,`${count(page.items.length)} of ${count(page.total)} shown`)}</span>
+      {catchingUp&&<p role="status" className="discovery-more-note">{say('商品有更新，正在重新整理…','Products changed. Refreshing…')}</p>}
+      {moreError&&<div className="discovery-status" role="alert"><p>{moreError}</p><button disabled={retrySeconds>0||busy} onClick={()=>setRefresh(n=>n+1)}>{retrySeconds>0?say(`請等候 ${retrySeconds} 秒`,`Wait ${retrySeconds}s`):say('重新讀取','Refresh')}</button><button onClick={()=>void more()} disabled={moreBusy||retrySeconds>0}>{say('重試下一頁','Retry next page')}</button></div>}</div>}
     {page&&<p className="discovery-footnote">{say('網路上找到的商品，還有沒有貨、狀況和怎麼交易，請跟原賣家確認。','For items found on the web, check availability, condition and terms with the original seller.')}{filters.main===GIFT_ZONE&&!giftPanel&&say(' 贈物請在公開地點面交，不要先付運費或提供個人資料給不認識的人。',' Meet givers in a public place, and never pay a fee first or give personal details to strangers.')}{page.unknownPriceExcluded&&say(' 設了預算，只會列出寫明台幣價格的商品。',' With a budget set, only items with a stated TWD price are listed.')}</p>}
     {(filterOpen||budgetOpen)&&<MarketplaceDialog title={budgetOpen?say('設定預算','Set budget'):say('篩選商品','Filter products')} closeLabel={say('關閉','Close')} onClose={closePanel}>
       <form className="discovery-filter-form" onSubmit={e=>{e.preventDefault();applyPanel({min:draft.min,max:draft.max,...(filterOpen?{main:draft.main,sub:draft.sub,source:draft.source,condition:draft.condition,county:draft.county,feed:draft.feed,sort:draft.feed===filters.feed?draft.sort:draft.feed==='for-you'?'recommended':draft.feed==='cp'?'cp':'newest'}:{})});}}>

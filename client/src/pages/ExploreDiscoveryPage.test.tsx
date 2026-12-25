@@ -52,6 +52,26 @@ it('preserves loaded products on next-page errors and retries without duplicates
  render(view());await screen.findByText('BenQ 合成螢幕');fireEvent.click(screen.getByRole('button',{name:'探索更多商品'}));await screen.findByRole('alert');expect(screen.getByText('BenQ 合成螢幕')).toBeVisible();
  fireEvent.click(screen.getByRole('button',{name:'重試下一頁'}));await screen.findByText('第二商品');expect(screen.getAllByText('BenQ 合成螢幕')).toHaveLength(1);
 });
+const named=(n:string)=>({...p,id:n,key:'source:'+n,title:'商品'+n}),titles=()=>screen.getAllByRole('button',{name:/^查看商品：商品/}).map(b=>b.getAttribute('aria-label')!.slice(7));
+const changedResults=()=>new ApiFailure('changed',409,'DISCOVERY_RESULTS_CHANGED');
+it('goes on by itself when products change before the next batch, and leaves what is shown where it is',async()=>{
+ publicApi.mockImplementation(async(path:string)=>{const cursor=new URLSearchParams(path.split('?')[1]).get('cursor');
+  if(cursor==='old')throw changedResults();
+  // 新 was listed and 乙 changed since; the same read answers the range again.
+  if(cursor==='fresh')return {...page,items:[named('丙'),named('丁')],snapshot:'two',total:5};
+  return publicApi.mock.calls.length===1?{...page,items:[named('甲'),named('乙')],nextCursor:'old',snapshot:'one',total:4}:{...page,items:[named('新'),named('甲'),{...named('乙'),price:900}],nextCursor:'fresh',snapshot:'two',total:5};});
+ render(view());await screen.findByText('商品甲');fireEvent.click(screen.getByRole('button',{name:'探索更多商品'}));
+ await screen.findByText('商品新');expect(titles()).toEqual(['甲','乙','新']);expect(screen.getByText('NT$ 900')).toBeVisible();expect(screen.queryByRole('alert')).toBeNull();
+ fireEvent.click(screen.getByRole('button',{name:'探索更多商品'}));await screen.findByText('商品丁');expect(titles()).toEqual(['甲','乙','新','丙','丁']);
+});
+it('says so next to the button, not at the top, when products keep changing',async()=>{
+ vi.useFakeTimers({shouldAdvanceTime:true,advanceTimeDelta:200});
+ publicApi.mockImplementation(async(path:string)=>{if(path.includes('cursor='))throw changedResults();return {...page,items:[named('甲')],nextCursor:'old',total:4};});
+ const {container}=render(view());await screen.findByText('商品甲');fireEvent.click(screen.getByRole('button',{name:'探索更多商品'}));
+ expect(await screen.findByText('商品有更新，正在重新整理…')).toBeVisible();
+ const alert=await screen.findByRole('alert',undefined,{timeout:4000});expect(container.querySelector('.discovery-load-more')).toContainElement(alert);expect(alert).toHaveTextContent('上面的商品都還在');
+ expect(screen.getAllByRole('button',{name:'重試下一頁'})).toHaveLength(1);expect(titles()).toEqual(['甲']);
+});
 it('reads the catalogue, its next page and the drawer’s counts as a visitor when the server no longer accepts the stored sign-in',async()=>{
  const cpCategories=[{...categories[0],count:5,children:[{...categories[0].children[0],count:2}]}];
  // Whatever carries the sign-in is refused; the same read without it is answered.

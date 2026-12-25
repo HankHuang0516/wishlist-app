@@ -136,7 +136,7 @@ function DeletionSession() {
 
   return <div className="mx-auto max-w-2xl space-y-6 rounded-3xl border border-gray-200 bg-white p-6 shadow-sm sm:p-9">
     <header className="space-y-2">
-      <p className="text-sm font-semibold text-rose-700">Weesh / Wishlist.ai · Account deletion</p>
+      <p className="text-sm font-semibold text-rose-700">Weesh / Wishlist.ai · {dt('刪除帳號')}</p>
       <h1 className="text-3xl font-semibold tracking-tight">{dt("刪除 Weesh（Wishlist.ai）帳號與相關資料")}</h1>
       <p className="text-sm text-gray-600">{dt("不需要重新安裝 App；可在此網頁登入後提出刪除。此操作只處理目前登入的本人帳號。")}</p>
     </header>

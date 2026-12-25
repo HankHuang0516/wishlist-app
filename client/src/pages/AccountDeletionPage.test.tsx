@@ -37,6 +37,9 @@ beforeEach(() => {
 afterEach(() => { localStorage.clear(); vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 
 describe('public browser account deletion path', () => {
+  it.each([['zh-TW','Weesh / Wishlist.ai · 刪除帳號'],['en-US','Weesh / Wishlist.ai · Account deletion']])('writes the line above the heading in the language of the page (%s)',async(locale,line)=>{
+    localStorage.setItem('user-locale',locale);mount();expect(await screen.findByText(line)).toBeInTheDocument();
+  });
   it('shows all 23 APP impact categories, including retained messages and detached purchases',async()=>{
     vi.stubGlobal('fetch',vi.fn(async()=>ok(preview)));mount();await screen.findByText(/願望清單 1、願望 2、刊登 3/);
     const list=screen.getByLabelText('完整資料影響盤點');expect(list.querySelectorAll('dt')).toHaveLength(23);

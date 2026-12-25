@@ -7,11 +7,10 @@ export interface ChangelogEntry {
         type: 'Fix' | 'Enhancement' | 'New' | 'Security';
         content: string;
     }[];
-    verificationCase?: string;
-    details?: string;
 }
 
 export const changelogData: ChangelogEntry[] = [
+ {version:'2.0.881',date:'2026-12-25',title:'沒登入也找得到探索，隱私權政策與合作頁照實寫',type:'Frontend',items:[{type:'New',content:'電腦版沒登入時，最上面也有「探索」，從任何一頁按一下就能去逛。'},{type:'Fix',content:'隱私權政策照註冊頁改正：需要顯示名稱、電子郵件和密碼，手機號碼和生日可以不填；補上代問會把什麼轉給賣家，以及公開網站整理來的商品要怎麼撤下。'},{type:'Fix',content:'合作頁改成照實說明：商品從哪裡整理來、每件都附原文連結、店家怎麼要求撤下；沒有在做的事不再寫。'},{type:'Fix',content:'找不到頁面時改用中文說明，並可以直接去逛二手商品；刪除帳號頁的小標也改成中文。'},{type:'Enhancement',content:'進版日誌先列最近 10 版，想看以前的再按「看更早的」。'}]},
  {version:'2.0.880',date:'2026-12-24',title:'探索頁按鈕不掉字、說明改白話，返回一次只退一步',type:'Fullstack',items:[{type:'Enhancement',content:'探索頁的商品卡在名稱上面寫出來源（蝦皮、旋轉拍賣、Facebook…），按鈕縮短成「看原賣場」「看原文」，手機上不再掉到第二行；件數改寫成「會員刊登 1 件，網路上找到 79,293 件」；篩選視窗改說「賣家沒寫價格或狀況的，用價格或狀況篩選時不會列出來」；商品頁同一件提醒只寫一次。'},{type:'Enhancement',content:'「最新優先」把沒有照片的商品往後放一天，清單不會一打開就是空白格子；價格和原價排序不變。'},{type:'Fix',content:'登入後在首頁點開吻合的商品，按返回只關掉商品，不再離開首頁；從代問返回會回到那件商品。'},{type:'Fix',content:'手機的商品分類進到子分類後，按返回先回主分類，再按一次才關掉視窗。'},{type:'Fix',content:'分享商品到 LINE 或 Facebook 時，預覽文字不再出現內部的查核用語。'},{type:'Fix',content:'首頁的商品視窗上緣不再露出一條沒蓋住的畫面；探索頁選了分類後，框線不再缺一角；還沒關注任何贈物類型時，按鈕不再寫「停止贈物通知」。'}]},
  {version:'2.0.879',date:'2026-12-24',title:'商品頁先看照片，篩選視窗按返回只關視窗',type:'Frontend',items:[{type:'Enhancement',content:'商品頁的照片移到名稱下面，最先看到；原文網址改成「到蝦皮看原賣場」「到 Facebook 看原文」這類按鈕；日期改寫「收錄日期」「原文日期」「刊登日期」；商品說明不再出現內部的查核用語。'},{type:'Fix',content:'探索頁開著篩選、預算、分類或贈物通知時按返回，只會關掉視窗、留在原本的清單。'},{type:'Enhancement',content:'首頁用一句話寫出站上有多少件二手商品可以逛；登入頁的 Weesh 說明改成「原本用 Weesh 的人請看這裡」，使用條款連結只留頁尾一組。'},{type:'Fix',content:'使用條款更新日期，並把幾句不通順的句子改成白話，規定內容不變。'}]},
  {version:'2.0.878',date:'2026-12-24',title:'探索頁按返回會先關掉商品',type:'Fullstack',items:[{type:'Fix',content:'在探索頁點開商品後按瀏覽器或手機的返回，會先關掉商品、回到剛才的清單位置，不再直接離開網站；從代問返回時，會先回到那件商品，再回到原本載入的清單。'},{type:'Enhancement',content:'探索頁開頭多一句話說明這裡是什麼；件數加上千分位；沒有人代問時不再顯示「0 人代問中」；地區選單只列縣市。'}]},
@@ -96,9 +95,7 @@ export const changelogData: ChangelogEntry[] = [
             { type: "New", content: "新增買賣雙方聊天、面交提議與雙方確認流程。" },
             { type: "Security", content: "強化帳號工作階段撤銷、刪除復原、管理權限、檢舉與商品審核流程。" },
             { type: "Enhancement", content: "新增 iOS／Android 原生 App API、隔離整合測試與媒體清理機制。" }
-        ],
-        verificationCase: "server/src/__tests__/integration, mobile/src/__tests__, mobile/ios/WishlistNativeQATests",
-        details: "完成 Wishlist.ai 原生雙平台 MVP 與正式後端所需的刊登、探索、願望、聊天、面交及安全基礎建設。"
+        ]
     },
     {
         version: "1.1.0",
@@ -108,9 +105,7 @@ export const changelogData: ChangelogEntry[] = [
         items: [
             { type: "New", content: "Implemented MCP Tools: create_wishlist and add_item." },
             { type: "Enhancement", content: "Updated SKILL.md with new tool documentation." }
-        ],
-        verificationCase: "server/src/mcp/index.ts",
-        details: "AI agents can now create wishlists and add items directly via MCP tools, improving agentic capabilities."
+        ]
     },
     {
         version: "1.0.1",
@@ -120,8 +115,6 @@ export const changelogData: ChangelogEntry[] = [
         items: [
             { type: "New", content: "Added Changelog page to track version history." },
             { type: "Enhancement", content: "Automated Railway deployment via GitHub Actions." }
-        ],
-        verificationCase: "ChangelogPage.tsx, .github/workflows",
-        details: "Implemented a dedicated page for users to see update history and automated the CI/CD pipeline to trigger deployments only after successful checks."
+        ]
     }
 ];

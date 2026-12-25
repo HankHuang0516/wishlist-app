@@ -43,6 +43,24 @@ it('keeps public login and policy links usable without locale storage', () => {
   const mobile=screen.getByRole('navigation');expect(within(mobile).getAllByRole('link')).toHaveLength(4);for(const path of ['/explore','/wishes','/chat','/settings'])expect(within(mobile).getAllByRole('link').some(link=>link.getAttribute('href')===path)).toBe(true);
 });
 
+// Without signing in, the wide header had only Sign in and help: the way to the items was one small green line on the home page.
+it.each([['zh-TW', '探索', '登入', '意見回饋與協助'], ['en-US', 'Explore', 'Sign in', 'Feedback and help']])('offers a visitor Explore in the wide header, before the buttons that were there (%s)', (locale, explore, signIn, help) => {
+  localStorage.setItem('user-locale', locale); auth.isAuthenticated = false;
+  const view = render(<MemoryRouter initialEntries={['/']}><Layout /></MemoryRouter>);
+  const header = within(screen.getByRole('banner')), link = header.getByRole('link', { name: explore });
+  expect(link).toHaveAttribute('href', '/explore'); expect(link).not.toHaveAttribute('aria-current');
+  // On a phone the bar at the bottom has it; the header there stays as it was.
+  expect(link).toHaveClass('hidden', 'sm:inline-flex', 'min-h-11');
+  expect([link.nextElementSibling, link.nextElementSibling?.nextElementSibling]).toEqual([header.getByRole('link', { name: signIn }), header.getByRole('button', { name: help })]);
+  view.unmount();
+  const there = render(<MemoryRouter initialEntries={['/explore']}><Layout /></MemoryRouter>);
+  expect(within(screen.getByRole('banner')).getByRole('link', { name: explore })).toHaveAttribute('aria-current', 'page');
+  there.unmount();
+  auth.isAuthenticated = true;
+  render(<MemoryRouter initialEntries={['/']}><Layout /></MemoryRouter>);
+  expect(within(screen.getByRole('banner')).getAllByRole('link').filter(entry => entry.getAttribute('href') === '/explore')).toHaveLength(1);
+});
+
 it('does not point the sign-in page at itself from the header, and keeps the link everywhere else', () => {
   auth.isAuthenticated = false;
   const view = render(<MemoryRouter initialEntries={['/login']}><Layout /></MemoryRouter>);

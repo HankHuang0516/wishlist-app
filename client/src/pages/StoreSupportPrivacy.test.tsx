@@ -5,6 +5,7 @@ import { AuthContext } from '../context/AuthContext';
 import PrivacyPolicy from './PrivacyPolicy';
 import SupportPage from './SupportPage';
 import TermsOfUse from './TermsOfUse';
+import Register from './Register';
 
 const auth = { user: null, token: null, login: vi.fn(), logout: vi.fn(), refreshUser: vi.fn(), isAuthenticated: false };
 
@@ -22,6 +23,28 @@ describe('store-facing support and privacy pages', () => {
     expect(screen.getByRole('heading',{level:1,name:title})).toBeInTheDocument();expect(container).toHaveTextContent(date);
     const words=container.textContent!.replace(date,'').replace(/\s+/g,'');
     expect([words.length,[...words].reduce((n,c,i)=>(n+c.codePointAt(0)!*(i%97+1))%1000003,0)],'The terms changed: update their date in both languages, then these two numbers.').toEqual([length,sum]);
+  });
+  // The policy said that registering needs a phone number and that the email is optional, long after the form had turned it round.
+  it.each([['zh-TW','註冊需要顯示名稱、電子郵件和密碼；手機號碼和生日可以不填。'],['en-US','Registering needs a display name, an email address and a password; a phone number and birthday are optional.']])('names the same required and optional registration fields as the form in %s',(locale,sentence)=>{
+    localStorage.setItem('user-locale',locale);
+    const form=render(<MemoryRouter><AuthContext.Provider value={auth}><Register/></AuthContext.Provider></MemoryRouter>);
+    const fields=[...form.container.querySelectorAll('input')];
+    expect(fields.filter(field=>field.required).map(field=>field.id)).toEqual(['name','email','password','confirmation']);
+    expect(fields.filter(field=>!field.required).map(field=>field.id)).toEqual(['phoneNumber','birthday']);
+    form.unmount();
+    render(<MemoryRouter><PrivacyPolicy/></MemoryRouter>);expect(document.body).toHaveTextContent(sentence);
+  });
+  it.each([['zh-TW',['代問時，我們會用 Wishlist 的帳號把您的問題轉給原賣家','不限次數，也不使用代問額度','從公開網站整理來的']],['en-US',['When you ask a seller through us, we pass your question on from a Wishlist account','without limit and without using your inquiry allowance','gathered from public websites']]] as const)('says what an ask sends out and where gathered items come from in %s',(locale,sentences)=>{
+    localStorage.setItem('user-locale',locale);render(<MemoryRouter><PrivacyPolicy/></MemoryRouter>);
+    for(const sentence of sentences)expect(document.body).toHaveTextContent(sentence);
+    expect(document.body).not.toHaveTextContent('one inquiry each time');
+  });
+  // As for the terms above: this date had stayed at 2026-10-25 through four later changes.
+  it.each([['zh-TW','隱私權政策','最後更新日期：2026-12-25',2405,753893],['en-US','Privacy Policy','Last updated: 2026-12-25',6795,46966]])('dates the privacy policy by its last change of wording in %s',(locale,title,date,length,sum)=>{
+    localStorage.setItem('user-locale',locale);const {container}=render(<MemoryRouter><PrivacyPolicy/></MemoryRouter>);
+    expect(screen.getByRole('heading',{level:1,name:title})).toBeInTheDocument();expect(container).toHaveTextContent(date);
+    const words=container.textContent!.replace(date,'').replace(/\s+/g,'');
+    expect([words.length,[...words].reduce((n,c,i)=>(n+c.codePointAt(0)!*(i%97+1))%1000003,0)],'The policy changed: update its date in both languages, then these two numbers.').toEqual([length,sum]);
   });
   it('describes current photo, location, chat, AI, and deletion processing in Chinese', () => {
     localStorage.setItem('user-locale', 'zh-TW');

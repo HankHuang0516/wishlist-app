@@ -48,6 +48,8 @@ export default function Layout() {
 
                     {isAuthenticated && <div className="hidden sm:block order-3 mt-2 w-full border-t border-gray-100 pt-2 sm:order-none sm:ml-auto sm:mt-0 sm:w-auto sm:border-0 sm:pt-0"><WebNavigation unreadCount={unreadCount} /></div>}
                     <div className="flex items-center gap-1">
+                        {/* On a phone the bar at the bottom has it. */}
+                        {!isAuthenticated && <Link to="/explore" aria-current={location.pathname==='/explore'?'page':undefined} className={'hidden min-h-11 min-w-11 items-center rounded-md px-3 py-2 text-sm hover:bg-gray-100 sm:inline-flex'+(location.pathname==='/explore'?' bg-gray-100':'')}>{webShellText('explore')}</Link>}
                         {isAuthenticated ? <Button variant="ghost" size="icon" className="h-11 w-11" aria-label={webShellText('logout')} title={webShellText('logout')} onClick={logout}><LogOut className="h-5 w-5 text-red-500" aria-hidden="true" /></Button>
                             : location.pathname!=='/login'&&<Link to="/login" className="inline-flex min-h-11 min-w-11 items-center rounded-md px-3 py-2 text-sm hover:bg-gray-100">{managerPage?'一般會員登入':webShellText('login')}</Link>}
                         <Button variant="ghost" size="icon" className="h-11 w-11" aria-label={webShellText('help')} onClick={() => setIsFeedbackOpen(true)}><CircleHelp className="h-5 w-5" aria-hidden="true" /></Button>

@@ -22,10 +22,28 @@ export const MAP_STACK_POINTS=200;
 export type DiscoveryPage={items:DiscoveryProduct[];categories:DiscoveryCategory[];nextCursor:string|null;snapshot:string;total:number;counts:{listing:number;source:number;external:number};counties:string[];complete:true;generatedAt:string;unknownPriceExcluded:boolean;mapTotals?:{located:number;unmapped:number};mapPoints?:DiscoveryMapPoint[];mapPointsUntil?:string|null;cpStatus?:{evaluated:number;scored:number;pending:number;providerConfigured:boolean;threshold:number;assessments?:{retail?:RetailPriceReference;conversion?:RetailConversion;key:string;title:string;score:number|null;reasons:{zh:string;en:string}[];evaluatedAt:string}[]}};
 /** A product's price as every list and detail shows it: 免費贈送 for a giveaway (a price of 0, in 贈物專區), the amount in
  *  NT$, or the source's own words; `unstated` when there are none. */
-export function productPrice(p:Pick<DiscoveryProduct,'price'|'currency'|'priceText'>,unstated=''){
-  const locale=getDisplayLocale();
-  if(p.price===0)return locale.startsWith('zh')?'免費贈送':'Free';
-  return p.price!==null&&p.currency==='TWD'?'NT$ '+new Intl.NumberFormat(locale,{maximumFractionDigits:2}).format(p.price):p.priceText||unstated;
+export function productPrice(p:Pick<DiscoveryProduct,'price'|'currency'|'priceText'>&{title?:string},unstated=''){
+  const locale=getDisplayLocale(),zh=locale.startsWith('zh');
+  if(p.price===0)return zh?'免費贈送':'Free';
+  if(p.price!==null&&p.currency==='TWD')return 'NT$ '+new Intl.NumberFormat(locale,{maximumFractionDigits:2}).format(p.price);
+  // Display only (#1027): no structured price and the source said 未標價 (or nothing), but the title itself states a
+  // per-item price (每件300元) — show that instead of 未標價. The stored data is untouched.
+  if(p.price===null&&(!p.priceText||p.priceText==='未標價')){
+    const m=p.title?.match(/每件\s*(?:NT\$|\$)?\s*([\d,]+(?:\.\d+)?)\s*元?/);
+    if(m){const amount='NT$ '+new Intl.NumberFormat(locale,{maximumFractionDigits:2}).format(Number(m[1].replace(/,/g,'')));return zh?`每件 ${amount}`:`${amount} each`;}
+  }
+  return p.priceText||unstated;
+}
+/** A product's condition as lists and detail show it. Display only (#1027): when the structured condition is unknown
+ *  but the title itself says 全新, show 全新（賣家說的） instead of 狀況待確認. 近全新／九成新 are not 全新 and never count;
+ *  a known NEW/USED always wins over the title. The stored data is untouched. */
+export function productCondition(p:Pick<DiscoveryProduct,'condition'|'title'>){
+  const zh=getDisplayLocale().startsWith('zh');
+  if(p.condition==='NEW')return zh?'全新':'New';
+  if(p.condition==='USED')return zh?'二手':'Used';
+  const title=p.title.replace(/近全新|九成新/g,'');
+  if(title.includes('全新'))return zh?'全新（賣家說的）':'New (seller says)';
+  return zh?'狀況待確認':'Condition unconfirmed';
 }
 export type DiscoveryFilters={q:string;main:string;sub:string;source:string;condition:string;county:string;min:string;max:string;sort:string;feed:string;display:string;mode:'list'|'map'};
 // Orders the server can read a list in (server/src/lib/discovery.ts DISCOVERY_SORTS). The retail ones compare the asking

@@ -12,7 +12,7 @@ import {publicReadAs} from '../lib/publicRead';
 import {useGoBack,useHistoryPanel,useLeftBehind} from '../lib/goBack';
 import {marketplaceOrigin} from '../lib/marketplaceUrl';
 import {productOrigin} from '../lib/sourcePlatform';
-import {defaultDiscovery,productPrice,readDiscovery,discoverySearch,discoveryRequest,parseDiscovery,isRetailSort,type DiscoveryPage,type DiscoveryProduct,type DiscoveryFilters,type DiscoveryCategory} from '../lib/discovery';
+import {defaultDiscovery,productPrice,productCondition,readDiscovery,discoverySearch,discoveryRequest,parseDiscovery,isRetailSort,type DiscoveryPage,type DiscoveryProduct,type DiscoveryFilters,type DiscoveryCategory} from '../lib/discovery';
 import ProductWishButton,{ProductWishProvider} from '../components/ProductWishButton';
 import DiscoveryCategoryPicker from '../components/DiscoveryCategoryPicker';
 import MarketplaceDialog from '../components/MarketplaceDialog';
@@ -27,7 +27,7 @@ const count=(n:number)=>new Intl.NumberFormat(getDisplayLocale()).format(n);
 const price=(p:DiscoveryProduct)=>productPrice(p,say('價格待詢問','Ask for price'));
 // Orders by the 「約參考原價 N 折」 comparison each card shows, offered in every feed and in both sort menus.
 const retailSortOptions=()=><><option value="retail-ratio-asc">{say('原價折數低至高','Reference %: low to high')}</option><option value="retail-ratio-desc">{say('原價折數高至低','Reference %: high to low')}</option><option value="retail-savings-desc">{say('比原價省最多','Most saved vs. reference')}</option></>;
-const condition=(p:DiscoveryProduct)=>p.condition==='NEW'?say('全新','New'):p.condition==='USED'?say('二手','Used'):say('狀況待確認','Condition unconfirmed');
+const condition=(p:DiscoveryProduct)=>productCondition(p);
 
 const items=(n:number)=>count(n)+(n===1?' item':' items');
 // How many there are, and where from; a kind with none is not mentioned.

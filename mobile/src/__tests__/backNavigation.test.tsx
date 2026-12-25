@@ -91,6 +91,8 @@ describe('screens go back one step, never further', () => {
   it('Modal sub-pages step back on Android back', () => {
     expect(read('NativeDiscovery.tsx')).toMatch(/onRequestClose=\{\(\)=>setSheet\(sheet==='category'\?'filters':null\)\}/);
     expect(read('NativeDiscovery.tsx')).toMatch(/useBackLayer\(mapMode,\(\)=>switchMap\(false\)\)/);
+    // An opened stack on the map collapses first; the map itself closes with the next back.
+    expect(read('NativeDiscoveryMap.tsx')).toMatch(/useBackLayer\(!!active&&!closing,\(\)=>collapse\(\)\)/);
     expect(read('WishScreen.tsx')).toMatch(/useBackLayer\(!!selected, backToLists\)/);
     expect(read('AccountSecurityScreen.tsx')).toMatch(/if\(securityAction\)\{setSecurityAction\(null\)/);
     expect(read('NativeBilling.tsx')).toMatch(/if \(checkoutBack\.current\) checkoutBack\.current\(\)/);

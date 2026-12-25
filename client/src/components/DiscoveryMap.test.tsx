@@ -162,3 +162,22 @@ it('tells an empty result apart from a result without public locations',()=>{
  view.rerender(<DiscoveryMap loadStack={load as any} page={{...none,total:3,mapTotals:{located:0,unmapped:3}}} onOpen={vi.fn()} onSearchBounds={vi.fn()}/>);
  expect(screen.getByText(/符合條件的商品都沒有公開位置/)).toBeVisible();expect(screen.getByText(/另有 3 件沒有公開位置/)).toBeVisible();
 });
+it('collapses when Back takes its step away, and says when a stack opens or collapses',async()=>{
+ vi.useFakeTimers();const expanded=vi.fn(),props={loadStack:load as any,page,onOpen:vi.fn(),onSearchBounds:vi.fn(),onExpanded:expanded};
+ const view=render(<DiscoveryMap {...props} stepped={false}/>);enter();await expand();expect(expanded).toHaveBeenLastCalledWith(true);
+ view.rerender(<DiscoveryMap {...props} stepped/>);expect(view.container.querySelectorAll('.discovery-map-thumbnail')).toHaveLength(36);
+ view.rerender(<DiscoveryMap {...props} stepped={false}/>);expect(expanded).toHaveBeenLastCalledWith(false);act(()=>vi.advanceTimersByTime(300));
+ expect(view.container.querySelectorAll('.discovery-map-thumbnail')).toHaveLength(0);expect(screen.getByRole('button',{name:'展開附近 36 件商品'})).toBeVisible();
+});
+it('移動地圖 says the map can be dragged, until it is dragged or a stack is opened',async()=>{
+ vi.stubGlobal('matchMedia',()=>({matches:false,addEventListener:vi.fn(),removeEventListener:vi.fn()}));
+ const view=render(<DiscoveryMap loadStack={load as any} page={page} onOpen={vi.fn()} onSearchBounds={vi.fn()}/>);enter();const note=()=>view.container.querySelector('.discovery-map-note')!.textContent;
+ fireEvent.click(screen.getByRole('button',{name:'移動地圖'}));expect(note()).toBe('現在可以用手指拖曳地圖');
+ act(()=>mocks.maps[0].handlers.dragstart());expect(note()).toContain('點縮圖堆展開商品');
+ fireEvent.click(screen.getByRole('button',{name:'移動地圖'}));await expand();expect(note()).toContain('此堆 36 件');fireEvent.click(screen.getByRole('button',{name:'移動地圖'}));expect(note()).toBe('現在可以用手指拖曳地圖');
+});
+it('explains the map in plain words',()=>{
+ render(<DiscoveryMap loadStack={load as any} page={page} onOpen={vi.fn()} onSearchBounds={vi.fn()}/>);enter();fireEvent.click(screen.getByRole('button',{name:'來源與排列說明'}));
+ const dialog=screen.getByRole('dialog');expect(dialog).toHaveTextContent('點一疊照片，會攤開那裡的商品；點空白處收回。');expect(dialog).toHaveTextContent('藍線會指到它的大概位置，不是賣家地址。');expect(dialog).toHaveTextContent('按「搜尋目前地圖範圍」才會重新找。');
+ for(const old of ['預設收合','位移','重排','代表照'])expect(dialog).not.toHaveTextContent(old);
+});

@@ -20,14 +20,29 @@ export type DiscoveryMapPoint={coordinates:[number,number];count:number;previews
 // The most places one stack may ask for (the server refuses more).
 export const MAP_STACK_POINTS=200;
 export type DiscoveryPage={items:DiscoveryProduct[];categories:DiscoveryCategory[];nextCursor:string|null;snapshot:string;total:number;counts:{listing:number;source:number;external:number};counties:string[];complete:true;generatedAt:string;unknownPriceExcluded:boolean;mapTotals?:{located:number;unmapped:number};mapPoints?:DiscoveryMapPoint[];mapPointsUntil?:string|null;cpStatus?:{evaluated:number;scored:number;pending:number;providerConfigured:boolean;threshold:number;assessments?:{retail?:RetailPriceReference;conversion?:RetailConversion;key:string;title:string;score:number|null;reasons:{zh:string;en:string}[];evaluatedAt:string}[]}};
-// 每件 + an optional currency sign + one amount + an optional 元／塊, not followed by another number, a range mark, 起 or 以上.
-const PER_ITEM_PRICE=/每件\s*(?:(NT\$?|\$|＄)\s*)?(\d[\d,]*(?:\.\d+)?)\s*(元|塊)?(?!\s*(?:元|塊|[\d,.]|至|到|~|～|-|－|–|—|起|以上|上下|左右|不等))/;
-// The title does not plainly say 全新: a qualifier or a negation sits right before it (幾乎全新, 近全新, 準全新, 類全新, 99%全新,
-// 九成全新, 非全新, 不是全新, 跟全新一樣), or it also says N成新／近新／極新／95新／二手／中古 (近全新主機 附全新配件, 全新近新整批:
-// the product itself, or part of the lot, is not new).
-const NOT_PLAINLY_NEW=/(?:幾乎|幾近|接近|將近|近乎|並非|不是|不算|[近準類約像似如同跟和與半非不成%％])\s*全新|全新度|成新|近新|極新|(?:^|\D)9[05-9]新|二手|中古/;
-// 全新 that is only two neighbouring characters of other words: 完全新手, 安全新款, 全新竹, 全新北市 (but 全新北歐風 is 全新).
-const NEW_INSIDE_OTHER_WORDS=/[完安健]全新|全新(?:竹|莊|營|北(?!歐))/g;
+// 每件 + an optional currency sign + one amount + an optional 元／塊, not followed by anything that makes it a range, one of
+// several prices, a starting price or not a selling price (每件80至200元, 每件80元或100元, 每件80元起, 每件100元有找, 每件60元運費).
+const PER_ITEM_PRICE=/每件\s*(?:(NT\$?|\$|＄)\s*)?(\d{1,3}(?:,\d{3})+(?:\.\d+)?|\d+(?:\.\d+)?)\s*(元|塊)?(?!\s*(?:元|塊|[\d,.]|至|到|或|和|~|～|〜|∼|-|－|–|—|─|ー|‐|→|[/／](?!件)|、|起|以上|以下|以內|上下|左右|不等|有找|美金|運費|訂金|折價|抵用|up|↑|\+|＋))/i;
+// Any 每件 + amount, to count them: a title with two or more (上衣每件80元 褲子每件120元) has no single per-item price.
+const PER_ITEM_ANY=/每件\s*(?:NT\$?|\$|＄)?\s*\d/g;
+// 原價每件1200元 特價500: the per-item amount is the old price, not what the seller asks.
+const NOT_SALE_PRICE=/(?:原價|定價|市價|專櫃|官網|原本)\s*每件/;
+// The title does not plainly say the product itself is 全新. Showing 狀況待確認 for a product that is new only misses a
+// label; showing 全新 for one that is not misleads a buyer — so every doubtful wording counts as not plainly new:
+const NOT_PLAINLY_NEW=new RegExp([
+  // a qualifier or a negation before 全新, with at most one filler word between (幾乎全新, 幾乎是全新, 準全新, 99%全新, 非全新)
+  '(?:幾乎|几乎|幾近|接近|將近|近乎|並非|不是|不算|差不多|快要|彷彿|堪稱|媲美|[近準准類类約像似如同跟和與半非不成算趴%％~～])\\s*(?:是|都|於|完全)?\\s*全新',
+  // 全新 describes an accessory, a part or a free gift, not the product (附全新電池, 更換全新電池, 已換全新馬達芯, （送全新零錢包）)
+  '(?:附贈|附送|加贈|加送|另贈|另送|再送|還送|[附含換配])[^\\s，,、；;。（）()｜|／/]{0,6}全新|[（(]\\s*[贈送][^\\s，,、；;。（）()｜|／/]{0,6}全新',
+  // a lot that mixes new and used (全新與使用過各1捆)
+  '全新\\s*(?:與|和|跟|及|或|、|&|＆|\\+|＋|/|／)\\s*(?:使用過|用過|二手|舊|近全新)|部分全新|有全新也有',
+  // another wording already says it is not new (近全新主機 附全新配件, 全新近新整批, 故障 … 附全新電池, 使用約2年)
+  '全新度|成新|近新|極新|很新|整新|福利品|二手|2手|中古|故障|使用過|用過|穿過|試用|使用痕跡|使用約|已使用|舊的|like\\s*new',
+  '(?:^|\\D)[5-9]\\d(?:\\.\\d)?新|[一二三四五六七八九]成[一二三四五六七八九半]?新|\\d成\\d?新|[九八七][五〇零]新',
+].join('|'),'i');
+// 全新 that is only two neighbouring characters of other words: 完全新手, 安全新款, 齊全新手, 保全新制服, 全新竹, 全新北市
+// (but 全新北歐風 is 全新).
+const NEW_INSIDE_OTHER_WORDS=/[完安健齊保]全新|全新(?:竹|莊|營|北(?!歐))/g;
 /** A product's price as every list and detail shows it: 免費贈送 for a giveaway (a price of 0, in 贈物專區), the amount in
  *  NT$, or the source's own words; `unstated` when there are none. */
 export function productPrice(p:Pick<DiscoveryProduct,'price'|'currency'|'priceText'>&{title?:string},unstated=''){
@@ -38,9 +53,11 @@ export function productPrice(p:Pick<DiscoveryProduct,'price'|'currency'|'priceTe
   // per-item price (每件300元) — show that instead of 未標價. The stored data is untouched.
   if(p.price===null&&(!p.priceText||p.priceText==='未標價')){
     // Only a plain single amount counts: it needs a currency sign or 元／塊, and nothing after it that makes it a range,
-    // a starting price or not a price at all (每件80至200元, 每件300元起, 每件5折, 每件3入 stay 未標價).
-    const m=p.title?.match(PER_ITEM_PRICE),value=m?Number(m[2].replace(/,/g,'')):0;
-    if(m&&(m[1]||m[3])&&value>0){const amount='NT$ '+new Intl.NumberFormat(locale,{maximumFractionDigits:2}).format(value);return zh?`每件 ${amount}`:`${amount} each`;}
+    // one of several prices, a starting price, an old price or not a price at all (每件80至200元, 每件300元起, 每件5折, 每件3入,
+    // 上衣每件80元 褲子每件120元, 原價每件1200元 stay 未標價). 每件 amounts of 10,000 and more are left out too: 每件50,100元 is two prices.
+    const title=p.title??'',m=title.match(PER_ITEM_PRICE),value=m?Number(m[2].replace(/,/g,'')):0;
+    const single=(title.match(PER_ITEM_ANY)??[]).length===1&&!NOT_SALE_PRICE.test(title);
+    if(m&&single&&(m[1]||m[3])&&value>0&&value<10000){const amount='NT$ '+new Intl.NumberFormat(locale,{maximumFractionDigits:2}).format(value);return zh?`每件 ${amount}`:`${amount} each`;}
   }
   return p.priceText||unstated;
 }

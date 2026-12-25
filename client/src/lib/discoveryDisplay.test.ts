@@ -38,6 +38,28 @@ describe('探索最新上架顯示修正 (#1027)',()=>{
     expect(productCondition({condition:'NEW',title:'全新毛衣'})).toBe('全新');
     expect(productCondition({condition:'USED',title:'號稱全新二手冷氣'})).toBe('二手');
   });
+  it('邊界：全新講的是配件、零件、贈品，或新舊混賣、另有說明不是全新 → 狀況待確認（正式站實例與同類）',()=>{
+    localStorage.setItem('wishlist.language','zh-TW');
+    for(const title of ['Casio 卡西歐 Z500 故障 目前開不了機 附全新電池與充電倉','正負零 ±0 無線吸塵器 使用約2年 附全新濾芯','Whoo 后 氣墊 色號21 試用一次 附全新補充氣墊',
+      'iPhone X 64GB 銀色 更換全新電池','AirPods 3（已更換全新電池）','日立65電動鏈（已換全新馬達芯）','SAMSUNG Galaxy A32（附全新防摔殼）',
+      'Apple 15吋 MacBook Air M4（附贈全新 incase 保護套）','小米空氣清淨機（附全新濾網）','Canon EOS 600D 附全新相機包','韓版手提斜背兩用包（送全新小圓零錢包）',
+      '好市多美國製水管30米（全新與使用過各1捆）','寵物圍籬8片活動一組（全新與使用過兩組）','幾乎是全新的推車','差不多全新 烤箱','几乎全新 耳机','九成九新 附全新盒','85新 相機 全新背帶',
+      '官方整新機 全新保固','外盒全新 商品有使用痕跡','上衣全新 褲子穿過一次','配件齊全新手適用','保全新制服'])
+      expect(productCondition({condition:'UNKNOWN',title})).toBe('狀況待確認');
+    // 免費贈送全新品、名稱開頭就是全新的照舊算全新
+    for(const title of ['免費贈送全新奶瓶','全新未拆 藍牙耳機','全新 兒童安全新款座椅','✨全新✨ 保溫杯'])
+      expect(productCondition({condition:'UNKNOWN',title})).toBe('全新（賣家說的）');
+  });
+  it('邊界：名稱有兩個以上每件價格、原價、其他範圍符號或太大的數字 → 照舊未標價',()=>{
+    localStorage.setItem('wishlist.language','zh-TW');
+    for(const title of ['手作飾品多款（五色線每件55元、蠟線每件65元；出清每件100元）','上衣每件80元 褲子每件120元','買10件每件80元 單買每件100元','原價每件1200元 特價500',
+      '專櫃每件3000元 現在每件500元','每件80元〜200元','每件80元或100元','每件80元、100元、150元','每件$80/$100/$150','每件50,100元','每件1,2,3元','每件80元以下','每件100元有找',
+      '每件$10美金','每件60元運費','每件100元訂金','每件80元up','每件80元+'])
+      expect(productPrice({price:null,currency:null,priceText:'未標價',title})).toBe('未標價');
+    expect(productPrice({price:null,currency:null,priceText:'未標價',title:'每件80元/件'})).toBe('每件 NT$ 80');
+    expect(productPrice({price:null,currency:null,priceText:'未標價',title:'3件100 每件35元'})).toBe('每件 NT$ 35');
+    expect(productPrice({price:null,currency:null,priceText:'未標價',title:'每件＄80'})).toBe('每件 NT$ 80');
+  });
   it('未標價＋名稱每件價格 → 顯示每件價格',()=>{
     localStorage.setItem('user-locale','zh-TW');
     expect(productPrice({price:null,currency:null,priceText:'未標價',title:'防風保暖外套5款出清（每件300元）'})).toBe('每件 NT$ 300');

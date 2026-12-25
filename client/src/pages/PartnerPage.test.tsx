@@ -23,7 +23,7 @@ describe('page for shops and sellers', () => {
     expect(screen.getByRole('link', { name: '提出合作意向' })).toHaveAttribute('href', '/partners/inquiry');
     expect(screen.getByText('Wishlist.AI 的 Hank')).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'EClaw 合作名片' })).toHaveAttribute('href', 'https://eclawbot.com/c/pe3vqm');
-    expect(screen.getByRole('link', { name: 'hankhuang0516@gmail.com' })).toHaveAttribute('href', 'mailto:hankhuang0516@gmail.com');
+    expect(screen.getByRole('link', { name: 'support@eclawbot.com' })).toHaveAttribute('href', 'mailto:support@eclawbot.com');
   });
 
   it.each([['zh-TW', /複製整站|先確認|試點|雙北|授權|私人預檢|小量/], ['en-US', /entire site|pilot|permission|private check|Taipei/i]])('promises nothing that is not done (%s)', (locale, gone) => {

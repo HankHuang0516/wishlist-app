@@ -1,7 +1,8 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import type { Request, RequestHandler } from 'express';
-import rateLimit from 'express-rate-limit';
+import type { Request, RequestHandler, Response } from 'express';
+import rateLimit, { ipKeyGenerator } from 'express-rate-limit';
+import { opensPage, sendBusyPage } from '../lib/busyPage';
 import { adminHeaderAdmission } from '../lib/adminAdmission';
 import { isMinimaxWorker } from '../lib/minimaxWorkerAuth';
 
@@ -125,21 +126,59 @@ export function workerRequestBudget(isWorker: (authorization: string | undefined
   };
 }
 
-export function websiteRateLimits(buildRoot: string) {
-  const assets = publicBuildPaths(buildRoot);
-  const isBuildRead = (req: Request) => (req.method === 'GET' || req.method === 'HEAD') && (assets.has(req.path) || assets.has('/index.html') && /^\/(?:explore|wishes|chat|social|settings|login|register|terms|privacy|support|account-deletion|partners|changelog|wishlists(?:\/\d+)?|listings(?:\/[a-f0-9-]{36})?)\/?$/i.test(req.path));
-  // Only this public, publication-checked image route has a separate budget.
-  const isSourceMediaRead = (req:Request) => req.method === 'GET' && /^\/api\/source-leads\/[a-f0-9-]{36}\/media\/[a-f0-9-]{36}\/(?:image|thumbnail)\/?$/i.test(req.path);
-  const create = (skip: (req: Request, res: import('express').Response) => boolean) => rateLimit({
-    windowMs: 15 * 60 * 1000,
-    max: 500,
-    standardHeaders: true,
-    legacyHeaders: false,
-    message: { error: '請求過於頻繁，請稍後再試。(Too many requests, please try again later.)', errorCode: 'RATE_LIMIT_EXCEEDED' },
-    skip,
+// The pages of the site (client/src/App.tsx): their HTML is one request, whatever else they go on to read. Left out on purpose, so
+// that they keep the tighter data budget: a shared wish, whose address is the key to it, and the source managers' pages.
+const uuid = '[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}';
+const sitePage = new RegExp('^/(?:' + ['', 'explore', 'wishes', 'chat', 'social', 'settings(?:/notifications)?', 'login', 'register', 'forgot-password', 'resend-verification',
+  'verify-email', 'reset-password', 'change-password', 'terms', 'privacy', 'support', 'account-deletion', 'partners(?:/inquiry)?', 'changelog', 'dashboard', 'source-leads',
+  'sell(?:/manual)?', 'my-listings', 'reports', 'purchase-history', 'api-docs', 'api-showcase', 'wishlists(?:/\\d+)?', 'listings(?:/' + uuid + ')?',
+  'products/(?:source|external|listing)/' + uuid, 'users/\\d+/(?:wishlists|storefront|profile)'].join('|') + ')/?$', 'i');
+
+/** What one address may read. An address is often many people: a home, an office, a school, everybody on one mobile network's shared
+ *  address. Measured with the built site, 2026-12-25 (docs/rate-limits.md): a first visit reads about 150 files, because the service
+ *  worker downloads the whole site once, and somebody scrolling fast about 440 photos a minute.
+ *  - pages: per minute, so somebody held back waits seconds. Some pages look their product up, so this one stays small.
+ *  - files: per 15 minutes, about 40 first visits. Read from disk; the limit is there for the bandwidth.
+ *  - thumbnails: per 15 minutes, together with THUMBNAILS_PER_MINUTE (sourceLeadLimits.ts).
+ *  - data: everything else, unchanged: every read and write of the API that has no budget of its own. */
+export const WEBSITE_LIMITS = { pages: 120, files: 6000, thumbnails: 6000, data: 500 };
+// What a page needs on a first visit before anything shows. A page whose files would be refused is an empty white screen.
+export const FILES_PER_PAGE = 40;
+
+export function websiteRateLimits(buildRoot: string, given: Partial<typeof WEBSITE_LIMITS> = {}): RequestHandler[] {
+  const limits = { ...WEBSITE_LIMITS, ...given };
+  const built = publicBuildPaths(buildRoot);
+  const isRead = (req: Request) => req.method === 'GET' || req.method === 'HEAD';
+  const isPageRead = (req: Request) => isRead(req) && built.has('/index.html') && (sitePage.test(req.path) || req.path === '/index.html');
+  const isFileRead = (req: Request) => isRead(req) && built.has(req.path) && !isPageRead(req);
+  // Only these public, publication-checked image routes have a separate budget: small pictures, and full-size ones as before.
+  const isSourceMediaRead = (variant: string) => { const route = new RegExp('^/api/source-leads/[a-f0-9-]{36}/media/[a-f0-9-]{36}/' + variant + '/?$', 'i'); return (req: Request) => req.method === 'GET' && route.test(req.path); };
+  const isThumbnailRead = isSourceMediaRead('thumbnail'), isImageRead = isSourceMediaRead('image');
+  const message = { error: '請求過於頻繁，請稍後再試。(Too many requests, please try again later.)', errorCode: 'RATE_LIMIT_EXCEEDED' };
+  const secondsTo = (reset: Date | undefined, windowMs: number) => Math.max(1, Math.ceil((reset ? reset.getTime() - Date.now() : windowMs) / 1000));
+  const create = (windowMs: number, limit: number, skip: (req: Request, res: Response) => boolean) => rateLimit({
+    windowMs, limit, standardHeaders: true, legacyHeaders: false, skip, message,
+    // A person who opened a page gets a page. Everything else, the API above all, gets the same JSON as ever.
+    handler: (req, res) => { if (opensPage(req)) sendBusyPage(req, res, secondsTo((req as Request & { rateLimit?: { resetTime?: Date } }).rateLimit?.resetTime, windowMs)); else res.status(429).send(message); },
   });
-  // Separate process-local stores, each retaining the original500/IP/15min.
-  // Downloading a new shell cannot exhaust account/chat reads, and saturated
-  // data requests cannot stop downloading the recovery/update interface.
-  return [create((req, res) => isBuildRead(req) || isSourceMediaRead(req) || res.locals.verifiedAccountRequest === true || res.locals.verifiedAdminRequest === true || res.locals.verifiedWorkerRequest === true || hasDedicatedAuthLimit(req)), create(req => !isBuildRead(req)), create(req => !isSourceMediaRead(req))];
+  const quarter = 15 * 60 * 1000;
+  const files = create(quarter, limits.files, req => !isFileRead(req));
+  const filesForPage: RequestHandler = (req, res, next) => {
+    if (!isPageRead(req) || !opensPage(req)) return next();
+    Promise.resolve(files.getKey(ipKeyGenerator(req.ip ?? ''))).then(used => {
+      // The store still names a window that has ended; the next file read starts a new one.
+      if (used?.resetTime && used.resetTime.getTime() > Date.now() && used.totalHits + Math.min(FILES_PER_PAGE, limits.files) > limits.files) return sendBusyPage(req, res, secondsTo(used.resetTime, quarter));
+      next();
+    }).catch(next);
+  };
+  // Separate process-local stores, so that no kind of reading uses up another's: downloading a new version cannot exhaust account or
+  // chat reads, and saturated data requests cannot stop downloading the recovery/update interface.
+  return [
+    create(quarter, limits.data, (req, res) => isPageRead(req) || isFileRead(req) || isThumbnailRead(req) || isImageRead(req) || res.locals.verifiedAccountRequest === true || res.locals.verifiedAdminRequest === true || res.locals.verifiedWorkerRequest === true || hasDedicatedAuthLimit(req)),
+    create(60 * 1000, limits.pages, req => !isPageRead(req)),
+    filesForPage,
+    files,
+    create(quarter, limits.thumbnails, req => !isThumbnailRead(req)),
+    create(quarter, 500, req => !isImageRead(req)),
+  ];
 }

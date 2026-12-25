@@ -4,7 +4,7 @@ import path from 'node:path';
 import { once } from 'node:events';
 import express from 'express';
 import request from 'supertest';
-import { publicBuildPaths, websiteRateLimits, adminRequestBudget, ADMIN_REQUEST_LIMIT, workerRequestBudget, WORKER_REQUEST_LIMIT } from '../middleware/websiteRateLimits';
+import { publicBuildPaths, websiteRateLimits, WEBSITE_LIMITS, adminRequestBudget, ADMIN_REQUEST_LIMIT, workerRequestBudget, WORKER_REQUEST_LIMIT } from '../middleware/websiteRateLimits';
 
 let buildRoot: string;
 beforeEach(() => {
@@ -13,9 +13,9 @@ beforeEach(() => {
   for (const file of ['index.html', 'web-version.json', 'sw.js', 'workbox-abc.js', 'assets/app-abc.js', 'icons/logo.png', 'features/feature1.png', 'logo.png', 'analytics-frame.js', 'uploads/private.png', 'api/profile.json', '.env', 'secret.txt']) fs.writeFileSync(path.join(buildRoot, file), 'synthetic fixture');
 });
 afterEach(() => fs.rmSync(buildRoot, { recursive: true, force: true }));
-function app() {
+function app(limits: Partial<typeof WEBSITE_LIMITS> = {}) {
   const instance = express();
-  instance.use(...websiteRateLimits(buildRoot));
+  instance.use(...websiteRateLimits(buildRoot, limits));
   instance.use((_req, res) => res.json({ ok: true }));
   return instance;
 }
@@ -27,8 +27,9 @@ describe('published build and data request budgets', () => {
     expect([...paths].sort()).toEqual(['/', '/analytics-frame.js', '/assets/app-abc.js', '/features/feature1.png', '/icons/logo.png', '/index.html', '/logo.png', '/sw.js', '/web-version.json', '/workbox-abc.js']);
     expect(publicBuildPaths(path.join(buildRoot, 'missing')).size).toBe(0);
   });
-  it('keeps both original500/IP/15min budgets independent through actual HTTP saturation', async () => {
-    const server = app().listen(0, '127.0.0.1');
+  it('leaves the API at 500 per address and 15 minutes, and keeps files, pages and the API apart when one is used up', async () => {
+    expect(WEBSITE_LIMITS).toEqual({ pages: 120, files: 6000, thumbnails: 6000, data: 500 });
+    const server = app({ files: 200 }).listen(0, '127.0.0.1');
     await once(server, 'listening');
     try {
     const instance = server;
@@ -39,9 +40,11 @@ describe('published build and data request budgets', () => {
     const blocked = await request(instance).get('/api/users/me');
     expect(blocked.status).toBe(429); expect(blocked.body.errorCode).toBe('RATE_LIMIT_EXCEEDED'); expect(Number(blocked.headers['retry-after'])).toBeGreaterThan(0);
     const shell = await request(instance).get('/index.html');
-    expect(shell.status).toBe(200); expect(shell.headers['ratelimit-remaining']).toBe('404');
-    expect((await request(instance).get('/explore?feed=for-you')).status).toBe(200);
-    for (let i = 97; i < 500; i++) expect((await request(instance).get('/assets/app-abc.js')).status).toBe(200);
+    expect(shell.status).toBe(200); expect(shell.headers['ratelimit-policy']).toBe('120;w=60'); expect(shell.headers['ratelimit-remaining']).toBe('119');
+    expect((await request(instance).get('/explore?feed=for-you')).headers['ratelimit-remaining']).toBe('118');
+    const file = await request(instance).get('/assets/app-abc.js');
+    expect(file.status).toBe(200); expect(file.headers['ratelimit-policy']).toBe('200;w=900'); expect(file.headers['ratelimit-remaining']).toBe('104');
+    for (let i = 96; i < 200; i++) expect((await request(instance).get('/assets/app-abc.js')).status).toBe(200);
     expect((await request(instance).get('/sw.js')).status).toBe(429);
     expect((await request(instance).get('/api/users/me')).status).toBe(429);
     } finally { await new Promise<void>((resolve, reject) => server.close(error => error ? reject(error) : resolve())); }
@@ -52,16 +55,17 @@ describe('published build and data request budgets', () => {
       expect((await request(instance).get(resource)).headers['ratelimit-remaining']).toBeDefined();
     }
     expect((await request(instance).post('/assets/app-abc.js')).headers['ratelimit-remaining']).toBe('495');
-    expect((await request(instance).head('/assets/app-abc.js')).headers['ratelimit-remaining']).toBe('499');
+    expect((await request(instance).head('/assets/app-abc.js')).headers['ratelimit-remaining']).toBe('5999');
     expect((await request(instance).get('/api/users/me')).headers['ratelimit-remaining']).toBe('494');
   });
 });
 
-it('public source thumbnails retain their own 500-read protection without exhausting public queries or writes',async()=>{
- const server=app().listen(0,'127.0.0.1');await once(server,'listening');try{
+it('public source pictures have their own budgets, full-size ones still 500, without exhausting public queries or writes',async()=>{
+ const server=app({thumbnails:20}).listen(0,'127.0.0.1');await once(server,'listening');try{
  const instance=server,media='/api/source-leads/11111111-1111-4111-8111-111111111111/media/22222222-2222-4222-8222-222222222222/thumbnail';
- for(let i=0;i<500;i++)expect((await request(instance).get(media)).status).toBe(200);
+ for(let i=0;i<20;i++)expect((await request(instance).get(media)).status).toBe(200);
  expect((await request(instance).get(media)).status).toBe(429);
+ const image=await request(instance).get(media.replace(/thumbnail$/,'image'));expect([image.status,image.headers['ratelimit-policy'],image.headers['ratelimit-remaining']]).toEqual([200,'500;w=900','499']);
  expect((await request(instance).get('/api/source-leads?cursor=next')).headers['ratelimit-remaining']).toBe('499');
  expect((await request(instance).post(media)).headers['ratelimit-remaining']).toBe('498');
  expect((await request(instance).get('/api/source-leads/not-a-uuid/media/private/thumbnail')).headers['ratelimit-remaining']).toBe('497');

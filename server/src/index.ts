@@ -60,6 +60,7 @@ import { startGiftWatchWorker } from './lib/giftWatch';
 
 import helmet from 'helmet';
 import { configureProxyTrust } from './lib/proxyTrust';
+import { clientFiles } from './lib/clientFiles';
 import { accountReadBudget, websiteRateLimits, adminRequestBudget, workerRequestBudget } from './middleware/websiteRateLimits';
 
 dotenv.config();
@@ -201,7 +202,7 @@ app.get('/api/swagger.json', (req: Request, res: Response) => {
 });
 
 // Serve static files from the client build directory
-app.use(express.static(clientBuildPath));
+app.use(clientFiles(clientBuildPath));
 // Product-specific metadata must be in the initial HTML for LINE and other link crawlers.
 app.use('/listings', createListingSharePageRoutes(path.join(clientBuildPath, 'index.html')));
 // A shared public-source product or wish names itself in the initial HTML the same way.

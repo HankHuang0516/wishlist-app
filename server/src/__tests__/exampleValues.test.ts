@@ -26,7 +26,7 @@ describe('settings and guides use example values', () => {
         const hex = '3f'.repeat(16);
         expect(findings(`FLICKR_API_KEY=${hex}`, 'x')).toEqual(['x:1']);
         expect(findings(`a\n"$env:FLICKR_API_SECRET=\\"${hex.slice(16)}\\""`, 'x')).toEqual(['x:2']);
-        expect(findings(`FLICKR_OAUTH_TOKEN: '12345678901234567-${hex.slice(16)}'`, 'x')).toEqual(['x:1']);
+        expect(findings(`FLICKR_OAUTH_TOKEN: '${'7'.repeat(17)}-${hex.slice(16)}'`, 'x')).toEqual(['x:1']);
         expect(findings('FLICKR_API_KEY=your-flickr-api-key\nconst key = process.env.FLICKR_API_KEY;', 'x')).toEqual([]);
     });
 });

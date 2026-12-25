@@ -12,7 +12,7 @@ describe('探索最新上架顯示修正 (#1027)',()=>{
     localStorage.setItem('user-locale','zh-TW');
     expect(productCondition({condition:'UNKNOWN',title:'近全新冰點二手冷氣'})).toBe('狀況待確認');
     expect(productCondition({condition:'UNKNOWN',title:'九成新外套'})).toBe('狀況待確認');
-    expect(productCondition({condition:'UNKNOWN',title:'近全新，另有全新配件'})).toBe('全新（賣家說的）');
+    expect(productCondition({condition:'UNKNOWN',title:'近全新，另有全新配件'})).toBe('狀況待確認');
     expect(productCondition({condition:'UNKNOWN',title:'二手衣物'})).toBe('狀況待確認');
   });
   it('邊界：否定說法非全新／不是全新／並非全新不算全新',()=>{
@@ -20,8 +20,18 @@ describe('探索最新上架顯示修正 (#1027)',()=>{
     expect(productCondition({condition:'UNKNOWN',title:'非全新，功能正常'})).toBe('狀況待確認');
     expect(productCondition({condition:'UNKNOWN',title:'不是全新品，請勿誤會'})).toBe('狀況待確認');
     expect(productCondition({condition:'UNKNOWN',title:'並非全新，有使用痕跡'})).toBe('狀況待確認');
-    expect(productCondition({condition:'UNKNOWN',title:'非全新主機，附全新配件'})).toBe('全新（賣家說的）');
+    expect(productCondition({condition:'UNKNOWN',title:'非全新主機，附全新配件'})).toBe('狀況待確認');
     expect(productCondition({condition:'UNKNOWN',title:'全新未拆'})).toBe('全新（賣家說的）');
+  });
+  it('邊界：名稱沒有明白說全新就維持狀況待確認（正式站實例與同類）',()=>{
+    localStorage.setItem('user-locale','zh-TW');
+    for(const title of ['墨鏡 幾乎全新','萬能快煮鍋（幾乎全新）','白色針織棉紗點膠防滑工作手套 幾乎全新','幾乎全新 switch','接近全新的嬰兒車',
+      '準全新機車','類全新 iPhone','99%全新 筆電','九成全新 包包','二手近全新/全新吊牌','二手衣 吊牌全新','中古相機 附全新電池','跟全新一樣的外套',
+      '完全新手也能用的吉他','兒童安全新款座椅','全新竹可面交 書櫃','全新北市面交 沙發','全新度很高的鞋',
+      '全新近新女裝外套套裝10件整批每件100元','95新 Switch 附全新保護貼','極新球鞋 附全新鞋盒'])
+      expect(productCondition({condition:'UNKNOWN',title})).toBe('狀況待確認');
+    for(const title of ['MK專櫃真皮包全新附提袋','全新北歐風邊桌','全新手機殼','❮全新❯台灣筋膜球','無印良品床頭板全新未拆封','泰國PONY微笑包中全新'])
+      expect(productCondition({condition:'UNKNOWN',title})).toBe('全新（賣家說的）');
   });
   it('已知狀況優先於名稱，不被改寫',()=>{
     localStorage.setItem('user-locale','zh-TW');
@@ -32,6 +42,18 @@ describe('探索最新上架顯示修正 (#1027)',()=>{
     localStorage.setItem('user-locale','zh-TW');
     expect(productPrice({price:null,currency:null,priceText:'未標價',title:'防風保暖外套5款出清（每件300元）'})).toBe('每件 NT$ 300');
     expect(productPrice({price:null,currency:null,priceText:'',title:'出清 每件 1,200 元'})).toBe('每件 NT$ 1,200');
+  });
+  it('邊界：名稱的每件不是單一價格就照舊未標價（正式站實例與同類）',()=>{
+    localStorage.setItem('user-locale','zh-TW');
+    for(const title of ['二手衣9件整批每件80至200元價格如照片說明','童裝每件5折','餅乾每件3入','布料每件2公尺','每件300~500元都有','每件300元起',
+      '每件$300元起','每件80-200元','衣服每件,褲子每條都便宜','買越多越便宜 每件100 三件250','每件原價1200 現在便宜賣','每件0元'])
+      expect(productPrice({price:null,currency:null,priceText:'未標價',title})).toBe('未標價');
+    expect(productPrice({price:null,currency:null,priceText:'未標價',title:'每件$250'})).toBe('每件 NT$ 250');
+    expect(productPrice({price:null,currency:null,priceText:'未標價',title:'每件NT$1,200'})).toBe('每件 NT$ 1,200');
+    expect(productPrice({price:null,currency:null,priceText:'未標價',title:'每件 99.5 元'})).toBe('每件 NT$ 99.5');
+    expect(productPrice({price:null,currency:null,priceText:'未標價',title:'每件300塊'})).toBe('每件 NT$ 300');
+    expect(productPrice({price:null,currency:null,priceText:'未標價',title:'全新近新女裝外套套裝10件整批每件100元'})).toBe('每件 NT$ 100');
+    expect(productCondition({condition:'UNKNOWN',title:'iPhone 15新品 全新未拆'})).toBe('全新（賣家說的）');
   });
   it('負控：有結構化價格或真價格文字時不看名稱；無每件價格照舊',()=>{
     localStorage.setItem('user-locale','zh-TW');

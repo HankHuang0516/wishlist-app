@@ -1,9 +1,13 @@
+import {useEffect,useState} from 'react';
 import {act,fireEvent,render,screen,within,waitFor} from '@testing-library/react';
 import {Link,MemoryRouter,Route,Routes,useLocation,useNavigate} from 'react-router-dom';
 import {beforeEach,afterEach,it,expect,vi} from 'vitest';
 import {AuthContext} from '../context/AuthContext';
 import ExploreDiscoveryPage from './ExploreDiscoveryPage';
-vi.mock('../components/DiscoveryMap',()=>({default:({page,onSearchBounds,loadStack,onStale}:any)=><div data-testid="shared-discovery-map"><button onClick={onStale}>合成位置到期</button>{page.items.map((p:any)=><span key={p.key}>{p.title}</span>)}<button onClick={()=>onSearchBounds([120,22,121,24])}>查詢合成範圍</button><button onClick={()=>void loadStack([[120.236,23],[121.5,25.05]],'s1',new AbortController().signal).catch(()=>{})}>讀取合成堆</button></div>}));
+vi.mock('../components/DiscoveryMap',()=>({default:({page,onSearchBounds,loadStack,onStale,onOpen,stepped,onExpanded,info,onInfo}:any)=>{
+ // Stands in for the real map's opened stack: it says when it opens or collapses, and collapses when `stepped` turns false.
+ const [open,setOpen]=useState(false);useEffect(()=>onExpanded(open),[open]);useEffect(()=>()=>onExpanded(false),[]);useEffect(()=>{if(!stepped)setOpen(false);},[stepped]);
+ return <div data-testid="shared-discovery-map"><output data-testid="map-stack">{open?'攤開':'收合'}{info?'＋說明':''}</output><button onClick={()=>setOpen(true)}>合成攤開</button><button onClick={()=>setOpen(false)}>合成收合</button><button onClick={()=>onInfo(true)}>合成說明</button><button onClick={()=>onInfo(false)}>合成關閉說明</button><button onClick={()=>onOpen(page.items[0])}>合成詳情</button><button onClick={onStale}>合成位置到期</button>{page.items.map((p:any)=><span key={p.key}>{p.title}</span>)}<button onClick={()=>onSearchBounds([120,22,121,24])}>查詢合成範圍</button><button onClick={()=>void loadStack([[120.236,23],[121.5,25.05]],'s1',new AbortController().signal).catch(()=>{})}>讀取合成堆</button></div>;}}));
 import {ApiFailure} from '../lib/marketplaceApi';
 import {isLegacyExplore,readDiscovery} from '../lib/discovery';
 import DiscoveryCategoryPicker from '../components/DiscoveryCategoryPicker';
@@ -338,6 +342,48 @@ it('after a reload of an item opened from the list, Back and 關閉 still go to 
  render(tab(['/before','/explore?max=1500',item]));fireEvent.click(within(await screen.findByRole('dialog')).getByRole('button',{name:'關閉'}));
  await waitFor(()=>expect(address()).toBe('/explore?max=1500'));back();expect(address()).toBe('/before');
 });
+// An opened stack of the 探索地圖 is a step of its own: Back collapses it first, then leaves the map for what was there before.
+const mapPage={...page,items:[{...p,mapLocation:{coordinates:[121.5,25],precision:'PUBLIC_MEETING_POINT'}}],mapTotals:{located:1,unmapped:0},mapPoints:[{coordinates:[121.5,25],count:1,previews:[]}]};
+const stack=()=>screen.getByTestId('map-stack').textContent;
+it('Back collapses an opened map stack, then returns to the list, then leaves',async()=>{
+ publicApi.mockResolvedValue(mapPage);render(tab(['/before','/explore']));await screen.findByText('BenQ 合成螢幕');
+ fireEvent.click(screen.getByRole('button',{name:/探索地圖/}));await screen.findByTestId('map-stack');
+ fireEvent.click(screen.getByText('合成攤開'));expect(stack()).toBe('攤開');
+ back();await waitFor(()=>expect(stack()).toBe('收合'));expect(address()).toBe('/explore?mode=map');
+ back();expect(address()).toBe('/explore');expect(await screen.findByRole('button',{name:'查看商品：BenQ 合成螢幕'})).toBeInTheDocument();
+ back();expect(address()).toBe('/before');
+});
+it('collapsing a stack by hand takes the same step back, however often stacks are opened, on a map opened directly too',async()=>{
+ publicApi.mockResolvedValue(mapPage);render(tab(['/before','/explore?mode=map']));await screen.findByTestId('map-stack');
+ for(let n=0;n<3;n++){fireEvent.click(screen.getByText('合成攤開'));expect(stack()).toBe('攤開');fireEvent.click(screen.getByText('合成收合'));await waitFor(()=>expect(stack()).toBe('收合'));}
+ expect(address()).toBe('/explore?mode=map');back();expect(address()).toBe('/before');
+});
+it('Back from an item opened out of a stack shows the stack still open, and 篩選 over it closes back to it',async()=>{
+ publicApi.mockResolvedValue(mapPage);render(tab(['/before','/explore?mode=map']));await screen.findByTestId('map-stack');
+ fireEvent.click(screen.getByText('合成攤開'));fireEvent.click(screen.getByText('合成詳情'));await screen.findByRole('dialog');expect(stack()).toBe('攤開');
+ back();await waitFor(()=>expect(screen.queryByRole('dialog')).not.toBeInTheDocument());expect(stack()).toBe('攤開');
+ fireEvent.click(screen.getByRole('button',{name:'篩選商品'}));await screen.findByRole('dialog');back();await waitFor(()=>expect(screen.queryByRole('dialog')).not.toBeInTheDocument());expect(stack()).toBe('攤開');
+ back();await waitFor(()=>expect(stack()).toBe('收合'));back();expect(address()).toBe('/before');
+});
+it('the map information is a step over the stack',async()=>{
+ publicApi.mockResolvedValue(mapPage);render(tab(['/before','/explore?mode=map']));await screen.findByTestId('map-stack');
+ fireEvent.click(screen.getByText('合成攤開'));fireEvent.click(screen.getByText('合成說明'));expect(stack()).toBe('攤開＋說明');
+ back();await waitFor(()=>expect(stack()).toBe('攤開'));
+ fireEvent.click(screen.getByText('合成說明'));fireEvent.click(screen.getByText('合成關閉說明'));await waitFor(()=>expect(stack()).toBe('攤開'));
+ back();await waitFor(()=>expect(stack()).toBe('收合'));back();expect(address()).toBe('/before');
+});
+it('a stack that is gone after a reload, or after a new map read, leaves no empty step to go back through',async()=>{
+ publicApi.mockResolvedValue(mapPage);
+ const reloaded=render(tab(['/before','/explore?mode=map',{pathname:'/explore',search:'?mode=map',state:{panel:'stack'}}]));await screen.findByTestId('map-stack');expect(stack()).toBe('收合');back();expect(address()).toBe('/before');reloaded.unmount();
+ render(tab(['/before','/explore?mode=map']));await screen.findByTestId('map-stack');fireEvent.click(screen.getByText('合成攤開'));fireEvent.click(screen.getByText('查詢合成範圍'));
+ await waitFor(()=>expect(screen.getByTestId('map-stack').textContent).toBe('收合'));expect(screen.getByRole('button',{name:/清除地圖範圍/})).toBeInTheDocument();back();expect(address()).toBe('/before');
+});
+it('a category chosen over an opened stack is applied',async()=>{
+ publicApi.mockResolvedValue(mapPage);render(tab(['/before','/explore?mode=map']));await screen.findByTestId('map-stack');fireEvent.click(screen.getByText('合成攤開'));
+ fireEvent.click(screen.getByRole('button',{name:'所有分類'}));await screen.findByRole('dialog');fireEvent.change(screen.getByRole('textbox',{name:'搜尋分類'}),{target:{value:'螢幕'}});fireEvent.click(screen.getByRole('button',{name:/3C數位 › 電腦螢幕/}));
+ await waitFor(()=>expect(address()).toContain('sub=monitors'));await waitFor(()=>expect(stack()).toBe('收合'));
+ back();await waitFor(()=>expect(address()).toBe('/explore?mode=map'));await waitFor(()=>expect(stack()).toBe('收合'));back();expect(address()).toBe('/before');
+});
 it('opening the catalogue again from a link reads it afresh from the top',async()=>{
  const scrolled=vi.spyOn(window,'scrollTo').mockImplementation(()=>undefined);
  function Nav(){return <Link to="/explore">探索連結</Link>;}
@@ -387,8 +433,8 @@ it('applying a panel with nothing changed only closes it',async()=>{
  await waitFor(()=>expect(screen.queryByRole('dialog')).not.toBeInTheDocument());expect(address()).toBe('/explore?max=1500');back();expect(address()).toBe('/before');
 });
 it.each([
- ['zh-TW','COLLECTED','收錄日期：2026/10/24'],['zh-TW','SOURCE_POST_RANGE','原文日期：2026/10/20–2026/10/24'],['zh-TW','PUBLISHED','刊登日期：2026/10/24'],
- ['en-US','COLLECTED','Added on: 10/24/2026'],['en-US','SOURCE_POST_RANGE','Original post: 10/20/2026–10/24/2026'],['en-US','PUBLISHED','Listed on: 10/24/2026'],
+ ['zh-TW','COLLECTED','收錄日期：2026/10/24'],['zh-TW','SOURCE_POST_RANGE','原貼文大約在 2026/10/20 到 2026/10/24 之間發布'],['zh-TW','PUBLISHED','刊登日期：2026/10/24'],
+ ['en-US','COLLECTED','Added on: 10/24/2026'],['en-US','SOURCE_POST_RANGE','Originally posted between 10/20/2026 and 10/24/2026'],['en-US','PUBLISHED','Listed on: 10/24/2026'],
 ])('shows an item as its name, photos, then price and source, in plain words (%s %s)',async(locale,dateBasis,date)=>{
  localStorage.setItem('user-locale',locale);const url='https://shopee.tw/x-i.1.2';
  publicApi.mockResolvedValue({...page,items:[{...p,canonicalUrl:url,dateBasis,date:'2026-10-24T04:00:00Z',dateEarliest:'2026-10-20T04:00:00Z',description:'固定售價、單一規格，購買按鈕可見，未獨立驗貨。。照片為賣家提供的本件實拍。'}]});
@@ -397,6 +443,17 @@ it.each([
  const order=[within(dialog).getByRole('heading',{name:'BenQ 合成螢幕'}),within(dialog).getAllByRole('img')[0],within(dialog).getByText('NT$ 1,200'),within(dialog).getByRole('link',{name:locale==='zh-TW'?'到蝦皮看原賣場':'View listing on Shopee'})];
  for(let i=1;i<order.length;i++)expect(order[i-1].compareDocumentPosition(order[i])&Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
  expect(order[3]).toHaveAttribute('href',url);
+});
+
+it('says who to confirm with once, no English condition is left over, and a post of a known day has one date',async()=>{
+ publicApi.mockResolvedValue({...page,items:[{...p,dateBasis:'SOURCE_POST_RANGE',date:'2026-10-24T04:02:00Z',dateEarliest:'2026-10-24T04:00:00Z',description:'旋轉拍賣商品，標價350元。Used；二手八成新，有使用痕跡。。商品所在地僅為來源標示；面交與庫存須至原賣場確認。'}]});
+ render(view('/explore?open='+encodeURIComponent(p.key)));const dialog=await screen.findByRole('dialog');
+ expect(dialog).toHaveTextContent('原貼文在 2026/10/24 發布');expect(dialog).toHaveTextContent('標價350元。二手八成新，有使用痕跡。');expect(dialog).not.toHaveTextContent(/Used|來源標示|原賣場確認/);
+ expect(dialog.textContent!.match(/賣家確認/g)).toHaveLength(1);
+});
+it.each(['listing','external'])('a %s says who to confirm with once too',async kind=>{
+ const own={...p,kind,key:kind+':'+p.id,id:p.id,detailPath:'/listings/1',canonicalUrl:kind==='listing'?null:p.canonicalUrl};publicApi.mockResolvedValue({...page,items:[own]});
+ render(view('/explore?open='+encodeURIComponent(own.key)));expect((await screen.findByRole('dialog')).textContent!.match(/賣家確認/g)).toHaveLength(1);
 });
 
 // Half a phone wide: the button says only what opens, and the line above the name says where the item is from.

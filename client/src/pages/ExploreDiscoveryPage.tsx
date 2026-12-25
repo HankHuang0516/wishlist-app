@@ -50,7 +50,7 @@ function DiscoverySession(){
   const [result,setResult]=useState<{key:string;page:DiscoveryPage}|null>(resumed),[busy,setBusy]=useState(false),[moreBusy,setMoreBusy]=useState(false),[error,setError]=useState(''),[refresh,setRefresh]=useState(0),[retryAt,setRetryAt]=useState(0),[clock,setClock]=useState(Date.now());
   const [search,setSearch]=useState(filters.q),[detail,setDetail]=useState<DiscoveryProduct|null>(null);
   // 篩選, 預算, 分類 and 贈物通知 are steps of their own, like an open item: Back closes the panel and stays on this list.
-  const {panel,inner:shownCategory,open:openPanel,enter:enterCategory,leaveInner:leaveCategory,close:closePanel}=useHistoryPanel<'filter'|'budget'|'category'|'gift'>(),filterOpen=panel==='filter',budgetOpen=panel==='budget';
+  const {panel,inner:shownCategory,open:openPanel,enter:enterCategory,leaveInner:leaveCategory,close:closePanel}=useHistoryPanel<'filter'|'budget'|'category'|'gift'|'stack'|'map-info'>(),filterOpen=panel==='filter',budgetOpen=panel==='budget';
   // Someone who already follows gift kinds is not shown the 贈物專區 intro panel again (Hank 2026-12-03); its safety line moves to
   // the footnote. Hidden until the setting is read, so a follower never sees it flash; a failed read shows it (its button works).
   const [giftFollowing,setGiftFollowing]=useState<boolean|null>(null),[giftVersion,setGiftVersion]=useState(0);
@@ -73,7 +73,7 @@ function DiscoverySession(){
     if(shownCategory!==null){afterClose.current=next;closePanel();}else setParams(next,{replace:panel!==null});
   }
   const afterClose=useRef<URLSearchParams|null>(null);
-  useEffect(()=>{if(panel!==null||!afterClose.current)return;const next=afterClose.current;afterClose.current=null;setParams(next);},[panel]);
+  useEffect(()=>{if(panel!==null&&panel!=='stack'||!afterClose.current)return;const next=afterClose.current;afterClose.current=null;setParams(next);},[panel]);
   useEffect(()=>setSearch(filters.q),[filters.q]);
   useEffect(()=>{if(!retryAt)return;if(retryAt<=Date.now()){setRetryAt(0);setClock(Date.now());return;}const timer=window.setInterval(()=>{setClock(Date.now());if(Date.now()>=retryAt)setRetryAt(0);},1000);return()=>window.clearInterval(timer);},[retryAt]);
   const retrySeconds=Math.max(0,Math.ceil((retryAt-clock)/1000));
@@ -157,6 +157,11 @@ function DiscoverySession(){
     void publicReadAs<unknown>(token,`/discovery/products/${kind}/${id}`,{signal:c.signal}).then(raw=>{const found=parseDiscovery(raw).items[0];if(c.signal.aborted)return;if(found?.key!==openKey)throw Error('Other product');setDetail(found);}).catch(()=>{if(!c.signal.aborted)setOpenRead({key:openKey,failed:true,attempt:openAttempt});});
     return()=>c.abort();},[openKey,openInPage,pageSettled,openAttempt,token]);
   const openFailed=!!openKey&&openRead?.key===openKey&&openRead.failed&&detail?.key!==openKey&&!openInPage;
+  // An opened map stack is a step too: Back collapses it and stays on the map, one more Back leaves the map. Collapsing it any
+  // other way takes the same step back. A step whose stack is gone (after a reload, or back from another page) is taken back by itself.
+  const [stackOpen,setStackOpen]=useState(false);
+  useEffect(()=>{if(stackOpen)openPanel('stack');},[stackOpen]);
+  useEffect(()=>{if(panel==='stack'&&!stackOpen&&!afterClose.current)closePanel();},[panel,stackOpen]);
   // One map stack's products, a batch at a time, under the same conditions as the map.
   const loadStack=async(places:[number,number][],cursor:string,signal:AbortSignal)=>parseDiscovery(await publicReadAs<unknown>(token,discoveryRequest(filters,cursor,{bbox:mapScope?.bbox,at:places}),{signal}),true);
   return <section className={'explore-discovery '+(filters.mode==='map'?'in-map':'')} aria-label={say('探索商品','Explore products')}>
@@ -180,7 +185,7 @@ function DiscoverySession(){
       <div className="discovery-photo"><button className="discovery-open-photo" onClick={()=>openProduct(p)} aria-label={say('查看商品：','View product: ')+p.title}><Photo src={p.thumbnailUrl} title={p.title}/></button><ProductWishButton product={p}/>{p.photos.length>1&&<span className="discovery-photo-count">{p.photos.length} {say('張','photos')}</span>}</div>
       <div className="discovery-card-body"><p className="discovery-card-category">{productOrigin(p)}</p><button className="discovery-product-title" onClick={()=>openProduct(p)}>{p.title}</button>{p.scamCaseUrl&&<ScamLabel url={p.scamCaseUrl}/>}<strong className="discovery-price">{price(p)}</strong><RetailPriceNote retail={p.retail??p.cp?.retail} currentPrice={p.price} currency={p.currency} unitVerified={p.priceUnitVerified}/><p className="discovery-card-meta">{condition(p)}{p.county?' · '+p.county:''}</p><ProductInterest kind={p.kind} id={p.id} compact/>{p.match&&<p className="discovery-match"><Sparkles size={12}/>{p.match.reasons.includes('BUDGET')?say('符合你的願望與預算','Matches your wish & budget'):say('符合你的願望','Matches your wish')}</p>}{p.kind!=='listing'&&p.canonicalUrl&&<div className="mt-2"><OriginalSourceLink url={p.canonicalUrl} compact /></div>}</div>
     </article>)}</div>}
-    {filters.mode==='map'&&<>{mapBounds&&<div className="discovery-map-scope"><button className="discovery-reset" onClick={()=>setMapBounds(null)}>{say('清除地圖範圍','Clear map area')}</button></div>}{page&&<Suspense fallback={<p aria-busy="true">{say('正在載入地圖…','Loading map…')}</p>}><DiscoveryMap page={page} loadStack={loadStack} onStale={()=>setRefresh(n=>n+1)} onList={()=>apply({mode:'list'})} initialSelection={selectedMapKey} onSelection={setSelectedMapKey} onOpen={openProduct} onSearchBounds={setMapBounds}/></Suspense>}</>}
+    {filters.mode==='map'&&<>{mapBounds&&<div className="discovery-map-scope"><button className="discovery-reset" onClick={()=>setMapBounds(null)}>{say('清除地圖範圍','Clear map area')}</button></div>}{page&&<Suspense fallback={<p aria-busy="true">{say('正在載入地圖…','Loading map…')}</p>}><DiscoveryMap page={page} loadStack={loadStack} stepped={panel!==null||!!openKey} onExpanded={setStackOpen} info={panel==='map-info'} onInfo={open=>open?openPanel('map-info'):closePanel()} onStale={()=>setRefresh(n=>n+1)} onList={()=>apply({mode:'list'})} initialSelection={selectedMapKey} onSelection={setSelectedMapKey} onOpen={openProduct} onSearchBounds={setMapBounds}/></Suspense>}</>}
     {page?.nextCursor&&filters.mode!=='map'&&<div ref={loadMoreAnchor} className="discovery-load-more"><button disabled={moreBusy||retrySeconds>0} onClick={()=>void more()}>{moreBusy?say('讀取中…','Loading…'):say('探索更多商品','Discover more')}</button><span>{say(`已顯示 ${count(page.items.length)} / ${count(page.total)}`,`${count(page.items.length)} of ${count(page.total)} shown`)}</span></div>}
     {page&&<p className="discovery-footnote">{say('網路上找到的商品，還有沒有貨、狀況和怎麼交易，請跟原賣家確認。','For items found on the web, check availability, condition and terms with the original seller.')}{filters.main===GIFT_ZONE&&!giftPanel&&say(' 贈物請在公開地點面交，不要先付運費或提供個人資料給不認識的人。',' Meet givers in a public place, and never pay a fee first or give personal details to strangers.')}{page.unknownPriceExcluded&&say(' 設了預算，只會列出寫明台幣價格的商品。',' With a budget set, only items with a stated TWD price are listed.')}</p>}
     {(filterOpen||budgetOpen)&&<MarketplaceDialog title={budgetOpen?say('設定預算','Set budget'):say('篩選商品','Filter products')} closeLabel={say('關閉','Close')} onClose={closePanel}>

@@ -66,7 +66,7 @@ export default function PartnerPage() {
                 <p className="mt-3 max-w-2xl leading-7 text-slate-300">{pt("寫下店名、聯絡人和您想怎麼合作，我們用 Email 回覆。")}</p>
                 <Link to="/partners/inquiry" className="mt-6 inline-flex items-center gap-2 rounded-xl bg-white px-5 py-3 font-medium text-slate-900 transition hover:bg-rose-50"> {pt("提出合作意向")} <ArrowRight className="h-4 w-4" aria-hidden="true" />
                 </Link>
-                <div className="mt-4 space-y-2 break-words text-sm"><p>{pt("Wishlist.AI 的 Hank")}</p><div className="flex flex-wrap gap-4"><a className="inline-flex min-h-11 items-center underline underline-offset-4" href="https://eclawbot.com/c/pe3vqm" target="_blank" rel="noopener noreferrer">{pt("EClaw 合作名片")}</a><a className="inline-flex min-h-11 items-center underline underline-offset-4" href="mailto:hankhuang0516@gmail.com">hankhuang0516@gmail.com</a></div></div>
+                <div className="mt-4 space-y-2 break-words text-sm"><p>{pt("Wishlist.AI 的 Hank")}</p><div className="flex flex-wrap gap-4"><a className="inline-flex min-h-11 items-center underline underline-offset-4" href="https://eclawbot.com/c/pe3vqm" target="_blank" rel="noopener noreferrer">{pt("EClaw 合作名片")}</a><a className="inline-flex min-h-11 items-center underline underline-offset-4" href="mailto:support@eclawbot.com">support@eclawbot.com</a></div></div>
             </section>
         </div>
     );

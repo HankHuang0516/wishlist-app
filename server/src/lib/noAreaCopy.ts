@@ -13,6 +13,10 @@ const TOOL_TEXT = new RegExp('^((?:(?:二手社團|Dcard 看板|Threads 串文)�
 const OLD_RELATION = '不放上地圖，面交地點需聯絡賣家，寄送不受影響。', NEW_RELATION = '不放上地圖，能不能寄送、在哪面交請先問賣家。';
 const TOOL_RELATIONS = ['社團名稱與介紹都沒有單一地區，貼文也沒寫；', '原帖未提供單一地區；'].map(start => start + OLD_RELATION);
 
+// The notice the group and forum tools put under a post. 「未授權轉載」 read as if we had taken the product without asking.
+const TOOL_NOTICE = /^來源為公開 (Facebook 社團貼文|Dcard 看板貼文|Threads 串文)，賣家未授權轉載、庫存未確認，請以原(貼文|串文)為準。$/;
+const PLAIN_NOTICE = '這是從公開的 $1整理的，不是賣家自己刊登。有沒有貨，請以原$2為準。';
+
 /** A public reference's own description, as a buyer reads it. */
 export const shownSummary = (text: string) => plainPhotoNote(text.replace(TOOL_TEXT, (_all, opening: string) => opening + NEW));
 /** The facts of a public reference, as a buyer reads them. The stored object is never changed. */
@@ -20,7 +24,8 @@ export function shownFacts<T>(facts: T): T {
     const said = facts as { locationRelation?: unknown; sourceAccessNotice?: unknown; originalDateLabel?: unknown } | null, relation = said?.locationRelation, notice = said?.sourceAccessNotice, date = said?.originalDateLabel;
     const changed: Record<string, string> = {};
     if (typeof relation === 'string' && TOOL_RELATIONS.includes(relation)) changed.locationRelation = relation.replace(OLD_RELATION, NEW_RELATION);
-    if (typeof notice === 'string' && plainPhotoNote(notice) !== notice) changed.sourceAccessNotice = plainPhotoNote(notice);
+    const plain = typeof notice === 'string' ? plainPhotoNote(notice.replace(TOOL_NOTICE, PLAIN_NOTICE)) : notice;
+    if (typeof plain === 'string' && plain !== notice) changed.sourceAccessNotice = plain;
     // The tools put a thin space (U+2009) between the day and the time; on screen the two run together: 2026/12/0923:11.
     if (typeof date === 'string' && date.includes('\u2009')) changed.originalDateLabel = date.replace(/\u2009/g, ' ');
     return Object.keys(changed).length ? { ...facts, ...changed } : facts;

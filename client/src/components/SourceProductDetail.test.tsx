@@ -8,7 +8,7 @@ afterEach(() => localStorage.clear());
 it('retains original source facts, pending-contact status and photo order', () => {
  localStorage.setItem('user-locale','zh-TW');const item=makeSourceLead();render(<MemoryRouter><SourceProductDetail item={item}/></MemoryRouter>);
  expect(screen.getByText(item.title)).toBeVisible();expect(screen.getByText(item.publicFacts!.priceText)).toBeVisible();expect(screen.getByText(item.publicFacts!.sourceAccessNotice)).toBeVisible();
- expect(screen.getByText(item.summary)).toBeVisible();expect(screen.getByText(/尚未核實原賣家/)).toBeVisible();expect(screen.getAllByRole('img')[0]).toHaveAttribute('src',item.media![0].imageUrl);
+ expect(screen.getByText(item.summary)).toBeVisible();expect(document.body).not.toHaveTextContent(/收訊路由|未外送|賣家的聯絡方式/);expect(screen.getAllByRole('img')[0]).toHaveAttribute('src',item.media![0].imageUrl);
  expect(screen.getByRole('link',{name:'到原網站看'})).toHaveAttribute('href',item.canonicalUrl);
 });
 it('shows the no-area and no-photo states without inventing a price or pickup point', () => {
@@ -34,4 +34,8 @@ it.each([
  ['https://tw.carousell.com/p/x-1','到旋轉拍賣看原賣場','View listing on Carousell'],['https://www.ruten.com.tw/item/1/','到露天看原賣場','View listing on Ruten'],
 ])('names the platform a source link opens, without printing the address: %s',(url,zh,en)=>{
  for(const [locale,name] of [['zh-TW',zh],['en-US',en]]){localStorage.setItem('user-locale',locale);const view=render(<OriginalSourceLink url={url}/>);expect(screen.getByRole('link',{name})).toHaveAttribute('href',url);expect(view.container).not.toHaveTextContent('http');view.unmount();}
+});
+it.each([['zh-TW','這是從公開的 Facebook 社團貼文整理的，不是賣家自己刊登。有沒有貨，請以原貼文為準。'],['en-US','Compiled from a public Facebook group post, not listed here by the seller. Check the original post for availability.']])('says where the item comes from in the reader\'s language: %s',(locale,shown)=>{
+ localStorage.setItem('user-locale',locale);const item=makeSourceLead();render(<MemoryRouter><SourceProductDetail item={{...item,publicFacts:{...item.publicFacts!,sourceAccessNotice:'這是從公開的 Facebook 社團貼文整理的，不是賣家自己刊登。有沒有貨，請以原貼文為準。'}}}/></MemoryRouter>);
+ expect(screen.getByText(shown)).toBeVisible();
 });

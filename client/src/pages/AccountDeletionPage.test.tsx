@@ -252,7 +252,7 @@ describe('public browser account deletion path', () => {
     localStorage.setItem(PENDING_DELETION_KEY, JSON.stringify({ version: 1, apiUrl: API_URL, userId: 19, clientActionId: actionId, originalToken: 'old-session' }));
     erasePrivatePendingData.mockRejectedValueOnce(new Error('storage unavailable')); vi.stubGlobal('fetch', vi.fn(async () => ok(ack)));
     mount({ ...auth, user: null, token: null, isAuthenticated: false });
-    await screen.findByText(/此瀏覽器的私密資料尚未完成清理/);
+    await screen.findByText(/此瀏覽器的私密資料尚未完成清理/);expect(screen.getByText('商品照片待清理：1；大頭貼和舊願望照片待清理：0。這兩個數字不包含系統備份。')).toBeVisible();
     expect(erasePrivatePendingData).toHaveBeenCalledWith(new URL(API_URL, window.location.origin).href, 19);
     expect(screen.getByRole('button', { name: '完成並登出' })).toBeDisabled(); expect(storedOriginal()).toContain(actionId);
     fireEvent.click(screen.getByRole('button', { name: '重試本機資料清理' }));

@@ -3,7 +3,8 @@ import sharp from 'sharp';
 import { ByteCache } from './mediaByteCache';
 
 export class FlickrMediaUnavailable extends Error {
-    constructor() { super('Flickr media storage is unavailable'); }
+    /** code: Flickr's own, when it answered with one (1 is "photo not found"). */
+    constructor(public readonly code?: number) { super('Flickr media storage is unavailable'); }
 }
 export class FlickrOrphanedUpload extends FlickrMediaUnavailable {
     constructor(public readonly photoId: string) { super(); }
@@ -183,6 +184,17 @@ export class ListingFlickrStorage {
         return bytes;
     }
 
+    /** The labels given to a photo at upload, or null when Flickr no longer has it. */
+    async labels(photoId: string): Promise<string[] | null> {
+        if (!/^[0-9]{1,30}$/.test(photoId)) throw new FlickrMediaUnavailable();
+        let info: { photo?: { tags?: { tag?: Array<{ raw?: unknown }> } } };
+        try { info = await this.rest('flickr.photos.getInfo', { photo_id: photoId }) as typeof info; }
+        catch (error) { if (error instanceof FlickrMediaUnavailable && error.code === 1) return null; throw error; }
+        const tags = info.photo?.tags?.tag;
+        if (!Array.isArray(tags)) throw new FlickrMediaUnavailable();
+        return tags.map(tag => String(tag.raw ?? ''));
+    }
+
     async remove(photoId: string) {
         if (!/^[0-9]{1,30}$/.test(photoId)) throw new FlickrMediaUnavailable();
         await this.rest('flickr.photos.delete', { photo_id: photoId }, 'POST');
@@ -194,8 +206,8 @@ export class ListingFlickrStorage {
         const response = verb === 'GET'
             ? await this.fetchImpl(`${REST_URL}?${new URLSearchParams(signedParams)}`, { redirect: 'error', signal: AbortSignal.timeout(15_000) })
             : await this.fetchImpl(REST_URL, { method: 'POST', body: new URLSearchParams(signedParams), redirect: 'error', signal: AbortSignal.timeout(15_000) });
-        const result = await response.json() as { stat?: string };
-        if (!response.ok || result.stat !== 'ok') throw new FlickrMediaUnavailable();
+        const result = await response.json() as { stat?: string; code?: unknown };
+        if (!response.ok || result.stat !== 'ok') throw new FlickrMediaUnavailable(response.ok && typeof result.code === 'number' ? result.code : undefined);
         return result;
     }
 }

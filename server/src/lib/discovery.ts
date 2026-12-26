@@ -7,6 +7,7 @@ import { privateReviewListingIds } from './privateReviewDemo';
 import { leadCurrent, leadDTO } from './sourceLeadRules';
 import { refreshScamBlacklist, scamCaseUrlFor } from './scamBlacklist';
 import { externalCandidateSelect, publicCandidate } from '../routes/externalListingRoutes';
+import { plainlyNew } from './plainlyNew';
 import { classifyDiscovery, discoveryCatalog, givenAway, sourcePrice, statedCondition } from './discoveryCatalog';
 import { wishKeywords, normalizeWish } from './wishlistMatch';
 import { privateStorePreviewProducts } from './privateStorePreview';
@@ -241,9 +242,12 @@ export async function wishMatchGroups(userId: number, now = new Date()) {
       total: matched.length, items: matched.slice(0, WISH_MATCH_ITEMS) };
   }) };
 }
+/** What the condition filter compares. 全新 means the seller says it is new, wherever the name says so (…A賞全新未拆);
+ *  `condition` itself keeps the strict reading, because price comparison (discoveryCp.ts) only trusts that one. */
+export const filterCondition=(p:Pick<DiscoveryProduct,'condition'|'title'>)=>p.condition==='UNKNOWN'&&plainlyNew(p.title)?'NEW':p.condition;
 export function filterDiscovery(all: DiscoveryProduct[], query: DiscoveryQuery,category=true) {
   const words=normalizeWish(query.q).split(' ').filter(Boolean);
-  return all.filter(p=>(!category||(!query.main||p.mainId===query.main)&&(!query.sub||p.subId===query.sub))&&(query.source==='all'||p.kind===query.source)&&(!query.condition||p.condition===query.condition)&&(!query.county||p.county===query.county)&&words.every(w=>normalizeWish(p.title+' '+p.description+' '+(p.brand??'')).includes(w))&&(query.min===undefined||p.price!==null&&p.price>=query.min)&&(query.max===undefined||p.price!==null&&p.price<=query.max)&&(!query.bbox||!p.mapLocation||p.mapLocation.coordinates[0]>=query.bbox[0]&&p.mapLocation.coordinates[0]<=query.bbox[2]&&p.mapLocation.coordinates[1]>=query.bbox[1]&&p.mapLocation.coordinates[1]<=query.bbox[3])&&(!query.at||!!p.mapLocation&&query.at.some(c=>c[0]===p.mapLocation!.coordinates[0]&&c[1]===p.mapLocation!.coordinates[1])));
+  return all.filter(p=>(!category||(!query.main||p.mainId===query.main)&&(!query.sub||p.subId===query.sub))&&(query.source==='all'||p.kind===query.source)&&(!query.condition||filterCondition(p)===query.condition)&&(!query.county||p.county===query.county)&&words.every(w=>normalizeWish(p.title+' '+p.description+' '+(p.brand??'')).includes(w))&&(query.min===undefined||p.price!==null&&p.price>=query.min)&&(query.max===undefined||p.price!==null&&p.price<=query.max)&&(!query.bbox||!p.mapLocation||p.mapLocation.coordinates[0]>=query.bbox[0]&&p.mapLocation.coordinates[0]<=query.bbox[2]&&p.mapLocation.coordinates[1]>=query.bbox[1]&&p.mapLocation.coordinates[1]<=query.bbox[3])&&(!query.at||!!p.mapLocation&&query.at.some(c=>c[0]===p.mapLocation!.coordinates[0]&&c[1]===p.mapLocation!.coordinates[1])));
 }
 // A value that is missing sorts after every present one, in both directions; ties fall back to newest first.
 const known = (a: number | null | undefined, b: number | null | undefined, direction: 1 | -1) =>

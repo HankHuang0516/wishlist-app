@@ -3,7 +3,7 @@ import { randomUUID } from 'crypto';
 import prisma from '../../lib/prisma';
 import { parseLead, leadCurrent } from '../../lib/sourceLeadRules';
 import { countyIllustration, COUNTY_ILLUSTRATION_LABEL, COUNTY_ILLUSTRATION_SOURCE, UNKNOWN_SOURCE_DISTRICT } from '../../lib/sourceCountyIllustration';
-import { countyOptions, discoveryPage, discoveryQuery, recommendDiscovery, recommendedDiscovery, retailStanding, scanDiscovery, wishMatchGroups, WISH_MATCH_ITEMS, type DiscoveryProduct } from '../../lib/discovery';
+import { countyOptions, discoveryHash, discoveryPage, discoveryQuery, recommendDiscovery, recommendedDiscovery, retailStanding, scanDiscovery, wishMatchGroups, WISH_MATCH_ITEMS, type DiscoveryProduct } from '../../lib/discovery';
 import { attachCp, cpTargets, evaluateCp, type CpTarget } from '../../lib/discoveryCp';
 import { cpCoverage } from '../../lib/cpCoverage';
 import { normalizeWish } from '../../lib/wishlistMatch';
@@ -520,6 +520,24 @@ it('uses the full scan while more changes are pending than a request should rebu
   expect(await catalogReady()).toBe(true);
   const after = new Date();
   expect(comparable(await readModel({ q: run, limit: '60' }, after))).toEqual(comparable(await fullScan({ q: run, limit: '60' }, after)));
+});
+it('finds a name that says 全新 further in under the 全新 filter, and brings an entry stored before that rule up to date', async () => {
+  const now = new Date(), added = lead(910, now, { title: '合成公仔A賞全新未拆' }), key = 'source:' + added.id;
+  leadIds.push(added.id);
+  await prisma.externalSourceLead.create({ data: added });
+  try {
+    const listed = async (condition: string) => (await http.get('/discovery?limit=60&q=' + encodeURIComponent('合成公仔') + '&condition=' + condition)).body.items.map((p: DiscoveryProduct) => [p.key, p.condition]);
+    expect(await listed('NEW')).toEqual([[key, 'UNKNOWN']]);
+    expect(await listed('UNKNOWN')).toEqual([]);
+    for (const condition of ['NEW', 'UNKNOWN']) expect(comparable(await readModel({ condition, limit: '60' }, new Date()))).toEqual(comparable(await fullScan({ condition, limit: '60' }, new Date())));
+    // The entry as the previous release stored it: the product's own condition, and a hash without the filter value.
+    const stored = await prisma.publicCatalogEntry.findUniqueOrThrow({ where: { key } });
+    await prisma.publicCatalogEntry.update({ where: { key }, data: { condition: 'UNKNOWN', contentHash: discoveryHash([stored.product, stored.mapLocation]).slice(0, 32) } });
+    expect(await listed('NEW')).toEqual([]);
+    await reconcileCatalog();
+    await buildCatalog();
+    expect(await listed('NEW')).toEqual([[key, 'UNKNOWN']]);
+  } finally { await prisma.externalSourceLead.update({ where: { id: added.id }, data: { status: 'WITHDRAWN' } }); }
 });
 it('repairs an entry that no longer matches its source row, and the full scan stays available as the switch-off path', async () => {
   await prisma.$executeRaw`UPDATE "PublicCatalogEntry" SET "price" = 1, "contentHash" = 'tampered' WHERE "key" = ${'source:' + leadIds[0]}`;

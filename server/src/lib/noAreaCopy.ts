@@ -1,4 +1,5 @@
 import type { DiscoveryProduct } from './discovery';
+import { plainPhotoNote } from './photoNoteCopy';
 
 // Until 2026-12-26 our own listing tools wrote 「寄送不受影響」 for a post without an area. No seller said so, and
 // published references still hold it. Those rows are not rewritten: their content hash, the buyers' open
@@ -13,7 +14,7 @@ const OLD_RELATION = '不放上地圖，面交地點需聯絡賣家，寄送不�
 const TOOL_RELATIONS = ['社團名稱與介紹都沒有單一地區，貼文也沒寫；', '原帖未提供單一地區；'].map(start => start + OLD_RELATION);
 
 /** A public reference's own description, as a buyer reads it. */
-export const shownSummary = (text: string) => text.replace(TOOL_TEXT, (_all, opening: string) => opening + NEW);
+export const shownSummary = (text: string) => plainPhotoNote(text.replace(TOOL_TEXT, (_all, opening: string) => opening + NEW));
 /** The facts of a public reference, as a buyer reads them. The stored object is never changed. */
 export function shownFacts<T>(facts: T): T {
     const relation = (facts as { locationRelation?: unknown } | null)?.locationRelation;

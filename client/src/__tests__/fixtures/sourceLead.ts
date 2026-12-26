@@ -9,7 +9,7 @@ export function makeSourceLead(number = 1): SourceLead {
     postedEarliestAt:date, postedLatestAt:date, checkedAt:date, stockStatus:'UNKNOWN', qualifiedSupply:false, checkoutEnabled:false,
     notice:'來源待確認', coordinateSourceUrl:'https://www.openstreetmap.org/node/1', coordinateAttribution:null,
     publicFacts:{priceText:'原帖標價：250元',priceUnitStatus:'原文',currencyStatus:'原文',sourceAccessNotice:'原來源使用說明 {source} $&',originalDateLabel:'原帖日期文字',locationRelation:'原地點關係',coordinateQualityNotes:[]},
-    contactRouting:{status:'UNVERIFIED',reason:'原貼文與作者身份不等於可收訊路由；尚未核實原賣家可用的聯絡入口，未外送。',checkedAt:null},
+    contactRouting:{status:'UNVERIFIED',reason:'賣家的聯絡方式還在確認。',checkedAt:null},
     media:[1,2].map(index=>{
       const mid='22222222-2222-4222-8222-'+String(number*10+index).padStart(12,'0');
       const path='https://example.invalid/api/source-leads/'+id+'/media/'+mid+'/';

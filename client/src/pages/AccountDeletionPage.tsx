@@ -156,7 +156,7 @@ function DeletionSession() {
       <p className="break-all text-xs text-gray-600">{dt("操作識別碼：")}{pending.clientActionId}</p>
       {result?.kind === 'confirmed' && result.ack.state === 'ERASED' ? <div role="status" className="space-y-2 rounded-xl bg-emerald-50 p-4 text-emerald-900">
         <p className="font-semibold">{dt("伺服器已確認帳號刪除。")}</p>
-        <p>{dt("商品照片待清理：")}{result.ack.photoCleanupPending}{dt("；舊資產待核對／清理：")}{result.ack.legacyCleanupPending}{dt("。這不是實體資產或備份全數清除證明。")}</p>
+        <p>{dt("商品照片待清理：")}{result.ack.photoCleanupPending}{dt("；大頭貼和舊願望照片待清理：")}{result.ack.legacyCleanupPending}{dt("。這兩個數字不包含系統備份。")}</p>
         {cleanup === 'pending' && <p>{dt("正在清理此瀏覽器內本人私密的待確認資料…")}</p>}
         {cleanup === 'done' && <p>{dt("此瀏覽器的本人待確認資料已清理，已防止較晚完成的舊操作重新寫入。")}</p>}
         {cleanup === 'failed' && <div role="alert"><p>{dt("帳號刪除已確認，但此瀏覽器的私密資料尚未完成清理；原回執仍保留，請重試。這不是帳號刪除失敗。")}</p><button type="button" className="min-h-11 rounded-xl border px-4" onClick={() => setCleanupAttempt(value => value + 1)}>{dt("重試本機資料清理")}</button></div>}

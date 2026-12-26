@@ -93,7 +93,7 @@ async function receiptProjection(tx: Prisma.TransactionClient, receipt: { erased
     if (!receipt.erasedAt) throw new AccountSecurityError(503);
     const where = { identityHash, clientActionId };
     return { state: 'ERASED' as const, accountDeleted: true as const, erasedAt: receipt.erasedAt.toISOString(), clientActionId,
-        photoCleanupPending: await tx.mediaErasureTask.count({ where }), legacyCleanupPending: await tx.legacyAssetErasureTask.count({ where }) };
+        photoCleanupPending: await tx.mediaErasureTask.count({ where }), legacyCleanupPending: await tx.legacyAssetErasureTask.count({ where: { ...where, doneAt: null } }) };
 }
 export async function readAccountErasureReceipt(userId: number, authVersion: number, clientActionId: string) {
     const identityHash = erasureIdentityHash(userId, authVersion);

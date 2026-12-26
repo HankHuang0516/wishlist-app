@@ -9,6 +9,7 @@ import {ProductInterest} from './ProductInterestView';
 import {NativeProductActions} from './NativeProductActions';
 import {NativeProductWishHost} from './NativeProductWishes';
 import {sourceLocationLabel,type SourceLead} from './sourceLeadData';
+import {sourcePriceLabel} from './sourceGift';
 import {ScamLabel} from './ScamLabel';
 import {sourceDescription} from '../shared/sourceDescription';
 import {iosColors,iosRadius,iosType} from './iosTheme';
@@ -29,9 +30,9 @@ export function SourceLeadDetailContent({api,apiUrl,detail,error,onBack,onOrigin
    </ScrollView>{photos.length>1&&<Text style={s.counter}>{page+1}/{photos.length}</Text>}</View>
    <View style={s.body}>
     <Text style={s.badge}>{new URL(detail.canonicalUrl).hostname.replace(/^www\./,'')} · 庫存待確認</Text>
-    <ScamLabel url={detail.scamCaseUrl} detail/><Text accessibilityRole="header" style={s.title}>{detail.title}</Text><Text style={s.price}>{facts?.priceText||'售價待詢問'}</Text><ProductRetailPriceInfo api={api} apiUrl={apiUrl} kind="source" id={detail.id} title={detail.title} priceText={facts?.priceText}/>
+    <ScamLabel url={detail.scamCaseUrl} detail/><Text accessibilityRole="header" style={s.title}>{detail.title}</Text><Text style={s.price}>{sourcePriceLabel(facts)}</Text><ProductRetailPriceInfo api={api} apiUrl={apiUrl} kind="source" id={detail.id} title={detail.title} priceText={facts?.priceText}/>
     <Text style={s.secondary}>{location?location+' · ':''}{sourceLocationLabel(detail)}，非現貨所在地</Text>
-    <NativeProductActions product={{kind:'source',id:detail.id,title:detail.title}} price={facts?.priceText||'售價待詢問'} apiUrl={apiUrl}/>
+    <NativeProductActions product={{kind:'source',id:detail.id,title:detail.title}} price={sourcePriceLabel(facts)} apiUrl={apiUrl}/>
     <View style={s.interest}><ProductInterest kind="source" id={detail.id}/></View>
     <View style={s.notice}><Ionicons name="information-circle-outline" size={21} color={iosColors.warning}/><Text style={s.noticeText}>這是公開商品線索。現貨、品況與交易方式需向原賣家確認。</Text></View>
     <Text style={s.label}>商品說明</Text><Text style={s.text}>{sourceDescription(detail.summary)}</Text>
@@ -46,7 +47,7 @@ export function SourceLeadDetailContent({api,apiUrl,detail,error,onBack,onOrigin
      {detail.coordinateAttribution&&<Pressable accessibilityRole="link" style={s.link} onPress={onAttribution}><Text style={s.linkText}>{detail.coordinateAttribution.text} · ODbL</Text></Pressable>}
      <Text style={s.secondary}>{detail.notice}</Text><Text style={s.secondary}>不顯示未授權圖片，不提供下訂或付款。</Text>
     </NativeDisclosure>
-    <NativeDisclosure title="Wishlist AI 代問方式"><Text style={s.text}>{detail.contactRouting?.reason||'原賣家收訊路由待核實；原帖不能代替私訊收件人。'}</Text><Text style={s.secondary}>問題與轉送同意會在下一步確認；開啟聊聊不代表已聯絡賣家。</Text></NativeDisclosure>
+    <NativeDisclosure title="Wishlist AI 代問方式"><Text style={s.text}>{detail.contactRouting?.reason||'賣家的聯絡方式還在確認。'}</Text><Text style={s.secondary}>問題與轉送同意會在下一步確認；開啟聊聊不代表已聯絡賣家。</Text></NativeDisclosure>
 
    </View>
   </ScrollView>

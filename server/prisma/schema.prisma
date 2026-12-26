@@ -804,6 +804,10 @@ model LegacyAssetErasureTask {
   resourceId     Int
   attempts       Int @default(0)
   createdAt      DateTime @default(now())
+  // The daily check in oldPhotoCleanup.ts: what it found, when, and when the photo was settled (target is then empty).
+  outcome        String? @db.VarChar(16)
+  checkedAt      DateTime?
+  doneAt         DateTime?
 
   @@index([identityHash, clientActionId])
 }

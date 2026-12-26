@@ -34,9 +34,11 @@ const english = {
   '{count} 筆來源線索；不是已確認在售商品。': '{count} source leads; these are not confirmed available items.',
   '目前篩選條件不能由來源線索驗證，來源層未列入。': 'Source leads cannot verify the current filters and are excluded.',
   '外部來源 · Wishlist AI代問，非站內賣家；庫存與交易待確認。': 'External source · inquiries handled by Wishlist AI, not an in-app seller; stock and transaction terms unconfirmed.',
-  '原賣家收訊路由待核實，商品問題可先交 Wishlist AI 收件。': 'The original seller contact route needs verification. Wishlist AI can receive your item questions first.',
-  '原賣家收訊路由已有獨立核實，仍需逐次核對有效性及外送回執。': 'The original seller contact route has been independently verified. Its validity and forwarding evidence still need checking for each inquiry.',
-  '原貼文與作者身份不等於可收訊路由；尚未核實原賣家可用的聯絡入口，未外送。': 'The original post and author identity do not establish a contact route. An available seller contact route has not been verified; nothing has been forwarded.',
+  '賣家的聯絡方式還在確認。': 'We are still confirming how to reach the seller.',
+  '賣家的聯絡方式已確認，每次轉達前還會再確認一次。': 'We know how to reach the seller, and check again before passing on each message.',
+  '這是從公開的 Facebook 社團貼文整理的，不是賣家自己刊登。有沒有貨，請以原貼文為準。': 'Compiled from a public Facebook group post, not listed here by the seller. Check the original post for availability.',
+  '這是從公開的 Dcard 看板貼文整理的，不是賣家自己刊登。有沒有貨，請以原貼文為準。': 'Compiled from a public Dcard post, not listed here by the seller. Check the original post for availability.',
+  '這是從公開的 Threads 串文整理的，不是賣家自己刊登。有沒有貨，請以原串文為準。': 'Compiled from a public Threads post, not listed here by the seller. Check the original post for availability.',
   '聯絡賣家': 'Contact seller',
   '附近二手商品地圖': 'Second-hand items near you',
   '這些是別的網站上的商品，有沒有貨、在哪裡面交，請先問賣家。': 'These items are listed on other websites. Ask the seller first whether they are still available and where to meet.',
@@ -70,12 +72,7 @@ export function sourceLeadText(key: SourceLeadCopyKey, values: Record<string, st
     (match, field: string) => values[field] === undefined ? match : String(values[field]));
 }
 
-/** Translate generated UI reasons only; retain independently recorded source text. */
-export function sourceLeadRoutingReason(routing?: ContactRouting) {
-  if (!routing) return sourceLeadText('原賣家收訊路由待核實，商品問題可先交 Wishlist AI 收件。');
-  if (routing.reason === '原賣家收訊路由已有獨立核實，仍需逐次核對有效性及外送回執。')
-    return sourceLeadText('原賣家收訊路由已有獨立核實，仍需逐次核對有效性及外送回執。');
-  if (routing.reason === '原貼文與作者身份不等於可收訊路由；尚未核實原賣家可用的聯絡入口，未外送。')
-    return sourceLeadText('原貼文與作者身份不等於可收訊路由；尚未核實原賣家可用的聯絡入口，未外送。');
-  return routing.reason;
-}
+const isOurs = (value: string): value is SourceLeadCopyKey => Object.prototype.hasOwnProperty.call(english, value);
+/** Our own sentence in the reader's language. A text somebody recorded (a source's own words, a reviewer's reason) stays as it is. */
+export const sourceLeadNotice = (value: string) => isOurs(value) ? sourceLeadText(value) : value;
+export const sourceLeadRoutingReason = (routing?: ContactRouting) => sourceLeadNotice(routing?.reason || '賣家的聯絡方式還在確認。');

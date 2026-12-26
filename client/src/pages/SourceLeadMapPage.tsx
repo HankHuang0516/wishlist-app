@@ -1,5 +1,5 @@
 import { sourceLocationLabel, parseLead, parseLeadMap, parseLeadPage, isLocatedLead, type SourceLead, type LocatedSourceLead, type SourceMapPoint } from '../lib/sourceLeadData';
-import { sourceLeadText as text } from '../lib/sourceLeadCopy';
+import { sourceLeadNotice, sourceLeadText as text } from '../lib/sourceLeadCopy';
 import { sourceDescription } from '../lib/sourceDescription';
 import { sourceLeadPrice } from '../lib/sourceLeadPrice';
 import { ApiFailure, publicApi } from '../lib/marketplaceApi';
@@ -183,7 +183,7 @@ export default function SourceLeadMapPage() {
           <h3 className="font-semibold">{text('商品說明')}</h3><p className="whitespace-pre-wrap text-stone-700">{sourceDescription(selected.summary)}</p>
           <p className="text-sm text-stone-600">{selected.locationPrecision === 'COUNTY_ILLUSTRATION' ? selected.publicAddress : selected.publicPlaceName + '：' + selected.publicAddress}</p>
         </div>
-      </article><p>{selected.publicFacts?.originalDateLabel}</p><p>{selected.publicFacts?.sourceAccessNotice}</p>
+      </article><p>{selected.publicFacts?.originalDateLabel}</p><p>{sourceLeadNotice(selected.publicFacts?.sourceAccessNotice ?? '')}</p>
         <a className="mr-4 inline-flex min-h-11 items-center underline" href={selected.canonicalUrl} target="_blank" rel="noreferrer">{text('查看原始來源')}</a>
         <button className="min-h-12 rounded-xl bg-blue-700 px-5 py-3 font-semibold text-white" onClick={() => navigate('/chat?source=' + selected.id)}>{text('聯絡賣家')}</button>
       </>}

@@ -30,3 +30,10 @@ it('puts an ordinary space between the day and the time, in a copy', () => {
     const facts = Object.freeze({ priceText: '700', originalDateLabel: '約2026/12/09\u200923:11～2026/12/09\u200923:13（台北時間，依 FB 相對時間推算）' });
     expect(shownFacts(facts)).toEqual({ priceText: '700', originalDateLabel: '約2026/12/09 23:11～2026/12/09 23:13（台北時間，依 FB 相對時間推算）' });
 });
+it.each([['Facebook 社團貼文', '貼文'], ['Dcard 看板貼文', '貼文'], ['Threads 串文', '串文']])('says in plain words that we compiled it from %s, in a copy', (from, post) => {
+    const facts = Object.freeze({ sourceAccessNotice: `來源為公開 ${from}，賣家未授權轉載、庫存未確認，請以原${post}為準。` }), shown = { sourceAccessNotice: `這是從公開的 ${from}整理的，不是賣家自己刊登。有沒有貨，請以原${post}為準。` };
+    expect(shownFacts(facts)).toEqual(shown); expect(shownFacts(shown)).toBe(shown);
+});
+it('leaves another source\'s notice as it is', () => {
+    for (const sourceAccessNotice of ['公開社團原帖；可能需登入，原帖資訊不是即時庫存。', '賣家說：來源為公開 Threads 串文，賣家未授權轉載、庫存未確認，請以原串文為準。']) { const facts = { sourceAccessNotice }; expect(shownFacts(facts)).toBe(facts); }
+});

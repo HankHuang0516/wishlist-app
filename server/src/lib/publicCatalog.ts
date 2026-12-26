@@ -11,7 +11,7 @@ import type { SourceMapSummary } from './sourceLeadMap';
 import { SOURCE_VALIDITY_MS } from './sourceValidity';
 import { normalizeWish } from './wishlistMatch';
 import { discoveryCatalog } from './discoveryCatalog';
-import { candidateProduct, countyOptions, discoveryHash, DiscoveryError, isRetailSort, leadProduct, listingProduct, retailStanding,
+import { candidateProduct, countyOptions, discoveryHash, DiscoveryError, filterCondition, isRetailSort, leadProduct, listingProduct, retailStanding,
   type DiscoveryCandidateRow, type DiscoveryListingRow, type DiscoveryProduct, type DiscoveryQuery, type DiscoveryMapPoint } from './discovery';
 import { retailReferences } from './retailPrices';
 import { retailMsrpTable } from './retailMsrpTable';
@@ -97,15 +97,18 @@ const candidateDraft = (row: DiscoveryCandidateRow, now: Date) => row.status ===
 const iso = (date: Date | null) => date ? date.toISOString() : null;
 function record(kind: Kind, refId: string, draft: Draft) {
   const product = draft.product, parsed = product ? Date.parse(product.date) : NaN;
+  const condition = product ? filterCondition(product) : '';
   return {
     key: kind + ':' + refId, kind, refId, kindRank: KIND_RANK[kind], visible: !!product, visibleUntil: iso(draft.visibleUntil), refreshAt: iso(draft.refreshAt),
     product: product ?? {}, mapLocation: draft.mapLocation, mapVisibleUntil: iso(draft.mapVisibleUntil),
     longitude: draft.mapLocation ? draft.mapLocation.coordinates[0] : null, latitude: draft.mapLocation ? draft.mapLocation.coordinates[1] : null,
     // The same text the full scan searches: title, description and brand.
     searchText: product ? normalizeWish(product.title + ' ' + product.description + ' ' + (product.brand ?? '')) : '',
-    mainId: product?.mainId ?? '', subId: product?.subId ?? '', condition: product?.condition ?? '', county: product?.county ?? null, price: product?.price ?? null,
+    mainId: product?.mainId ?? '', subId: product?.subId ?? '', condition, county: product?.county ?? null, price: product?.price ?? null,
     date: new Date(Number.isFinite(parsed) ? parsed : 0).toISOString(), thumbnailUrl: product?.thumbnailUrl ?? null,
-    contentHash: discoveryHash([product, draft.mapLocation]).slice(0, 32),
+    // Only a row whose filter value differs from the product's own condition gets another hash, so the background upkeep
+    // rewrites just those rows and the catalogue keeps answering: CATALOG_PROJECTION_VERSION needs no bump for this.
+    contentHash: discoveryHash(condition === (product?.condition ?? '') ? [product, draft.mapLocation] : [product, draft.mapLocation, condition]).slice(0, 32),
   };
 }
 type Stored = ReturnType<typeof record>;

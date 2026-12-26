@@ -27,28 +27,6 @@ const PER_ITEM_PRICE=/每件\s*(?:(NT\$?|\$|＄)\s*)?(\d{1,3}(?:,\d{3})+(?:\.\d+
 const PER_ITEM_ANY=/每件\s*(?:NT\$?|\$|＄)?\s*\d/gi;
 // 原價每件1200元 特價500: the per-item amount is the old price, not what the seller asks.
 const NOT_SALE_PRICE=/(?:原價|定價|市價|專櫃|官網|原本)\s*每件/;
-// The title does not plainly say the product itself is 全新. Showing 狀況待確認 for a product that is new only misses a
-// label; showing 全新 for one that is not misleads a buyer — so every doubtful wording counts as not plainly new:
-const NOT_PLAINLY_NEW=new RegExp([
-  // a qualifier or a negation before 全新, with at most one filler word between (幾乎全新, 幾乎是全新, 準全新, 99%全新, 非全新)
-  '(?:幾乎|几乎|幾近|接近|將近|近乎|並非|不是|不算|差不多|快要|彷彿|堪稱|媲美|[近準准類类約像似如同跟和與半非不成算趴%％~～])\\s*(?:是|都|於|完全)?\\s*全新',
-  // 全新 describes an accessory, a part or a free gift, not the product (附全新電池, 更換全新電池, 已換全新馬達芯, （送全新零錢包）)
-  '(?:附贈|附送|加贈|加送|另贈|另送|再送|還送|[附含換配])[^\\s，,、；;。（）()｜|／/]{0,6}全新|[（(]\\s*[贈送][^\\s，,、；;。（）()｜|／/]{0,6}全新',
-  // a lot that mixes new and used (全新與使用過各1捆)
-  '全新\\s*(?:與|和|跟|及|或|、|&|＆|\\+|＋|/|／)\\s*(?:使用過|用過|二手|舊|近全新)|部分全新|有全新也有',
-  // the edition or the title of a book, not its condition (全新增訂版, 遇見全新的自己)
-  '全新(?:增訂|修訂|編寫|改版|版)|的全新|全新的[^\\s!！]',
-  // only some of the lot is new (1-23冊（13-23全新）, 一全新一拆封), or N new parts come with it (濾水壺＋4顆全新濾芯, 贈全新爪套)
-  '\\d\\s*[-–~～至到]\\s*\\d+\\s*冊?\\s*全新|[一1]\\s*全新\\s*[一1]',
-  '[\\d一二兩三四五六七八九十幾]\\s*[個件顆組本冊雙張支條隻台入片包瓶罐盒]\\s*全新(?=[^\\s，,、；;。（）()｜|／/!！])',
-  '(?:^|[\\s，,、；;。｜|／/])[贈送][^\\s，,、；;。（）()｜|／/]{0,6}全新',
-  // another wording already says it is not new (近全新主機 附全新配件, 全新近新整批, 故障 … 附全新電池, 使用約2年)
-  '全新度|成新|近新|極新|很新|整新|福利品|二手|(?:^|\\D)2手(?![機把錶])|中古|故障|使用過|用過|穿過|試用|使用痕跡|使用約|已使用|舊的|like\\s*new',
-  '(?:^|\\D)[5-9]\\d(?:\\.\\d)?新(?![機款])|成\\d全新|[一二三四五六七八九]成[一二三四五六七八九半]?新|\\d成\\d?新|[九八七][五〇零]新',
-].join('|'),'i');
-// 全新 that is only two neighbouring characters of other words: 完全新手, 安全新款, 齊全新手, 保全新制服, 全新竹, 全新北市
-// (but 全新北歐風 is 全新).
-const NEW_INSIDE_OTHER_WORDS=/[完安健齊保]全新|全新(?:竹|莊|營|北(?!歐))/g;
 /** A product's price as every list and detail shows it: 免費贈送 for a giveaway (a price of 0, in 贈物專區), the amount in
  *  NT$, or the source's own words; `unstated` when there are none. */
 export function productPrice(p:Pick<DiscoveryProduct,'price'|'currency'|'priceText'>&{title?:string},unstated=''){
@@ -67,16 +45,13 @@ export function productPrice(p:Pick<DiscoveryProduct,'price'|'currency'|'priceTe
   }
   return p.priceText||unstated;
 }
-/** A product's condition as lists and detail show it. Display only (#1027): when the structured condition is unknown
- *  but the title plainly says 全新, show 全新（賣家說的） instead of 狀況待確認. A wrong 全新 is worse than 狀況待確認, so any
- *  doubt keeps 狀況待確認: a qualifier or negation before 全新, N成新／二手／中古 anywhere in the title, or 全新 that is part
- *  of other words. A known NEW/USED always wins over the title. The stored data is untouched. */
+/** A product's condition as lists and detail show it. A name that plainly says 全新 is shown as 全新 like a recorded NEW:
+ *  both are the seller's own word, and the 全新 filter finds both. Any doubt stays 狀況待確認 (see plainlyNew), because a
+ *  wrong 全新 is worse. A recorded NEW/USED always wins over the title. The stored data is untouched. */
 export function productCondition(p:Pick<DiscoveryProduct,'condition'|'title'>){
   const zh=getDisplayLocale().startsWith('zh');
-  if(p.condition==='NEW')return zh?'全新':'New';
   if(p.condition==='USED')return zh?'二手':'Used';
-  const title=p.title??'';
-  if(!NOT_PLAINLY_NEW.test(title)&&title.replace(NEW_INSIDE_OTHER_WORDS,'').includes('全新'))return zh?'全新（賣家說的）':'New (seller says)';
+  if(p.condition==='NEW'||plainlyNew(p.title??''))return zh?'全新':'New';
   return zh?'狀況待確認':'Condition unconfirmed';
 }
 export type DiscoveryFilters={q:string;main:string;sub:string;source:string;condition:string;county:string;min:string;max:string;sort:string;feed:string;display:string;mode:'list'|'map'};

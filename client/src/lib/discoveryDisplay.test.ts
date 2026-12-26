@@ -3,10 +3,10 @@ import {productCondition,productPrice} from './discovery';
 
 // #1027 display only: title-stated 全新 / 每件價格 show when the structured fields say unknown / 未標價.
 describe('探索最新上架顯示修正 (#1027)',()=>{
-  it('UNKNOWN＋名稱含全新 → 全新（賣家說的）',()=>{
+  it('UNKNOWN＋名稱含全新 → 全新',()=>{
     localStorage.setItem('user-locale','zh-TW');
     for(const title of ['伊萊克斯吸塵器全新未拆','adidas 絲絨長袖粉色L全新','Kinyo蛋蒸鍋全新','16吋吸排風扇全新無盒'])
-      expect(productCondition({condition:'UNKNOWN',title})).toBe('全新（賣家說的）');
+      expect(productCondition({condition:'UNKNOWN',title})).toBe('全新');
   });
   it('邊界：近全新／九成新不算全新',()=>{
     localStorage.setItem('user-locale','zh-TW');
@@ -21,7 +21,7 @@ describe('探索最新上架顯示修正 (#1027)',()=>{
     expect(productCondition({condition:'UNKNOWN',title:'不是全新品，請勿誤會'})).toBe('狀況待確認');
     expect(productCondition({condition:'UNKNOWN',title:'並非全新，有使用痕跡'})).toBe('狀況待確認');
     expect(productCondition({condition:'UNKNOWN',title:'非全新主機，附全新配件'})).toBe('狀況待確認');
-    expect(productCondition({condition:'UNKNOWN',title:'全新未拆'})).toBe('全新（賣家說的）');
+    expect(productCondition({condition:'UNKNOWN',title:'全新未拆'})).toBe('全新');
   });
   it('邊界：名稱沒有明白說全新就維持狀況待確認（正式站實例與同類）',()=>{
     localStorage.setItem('user-locale','zh-TW');
@@ -31,7 +31,7 @@ describe('探索最新上架顯示修正 (#1027)',()=>{
       '全新近新女裝外套套裝10件整批每件100元','95新 Switch 附全新保護貼','極新球鞋 附全新鞋盒'])
       expect(productCondition({condition:'UNKNOWN',title})).toBe('狀況待確認');
     for(const title of ['MK專櫃真皮包全新附提袋','全新北歐風邊桌','全新手機殼','❮全新❯台灣筋膜球','無印良品床頭板全新未拆封','泰國PONY微笑包中全新'])
-      expect(productCondition({condition:'UNKNOWN',title})).toBe('全新（賣家說的）');
+      expect(productCondition({condition:'UNKNOWN',title})).toBe('全新');
   });
   it('已知狀況優先於名稱，不被改寫',()=>{
     localStorage.setItem('user-locale','zh-TW');
@@ -48,7 +48,7 @@ describe('探索最新上架顯示修正 (#1027)',()=>{
       expect(productCondition({condition:'UNKNOWN',title})).toBe('狀況待確認');
     // 免費贈送全新品、名稱開頭就是全新的照舊算全新
     for(const title of ['免費贈送全新奶瓶','全新未拆 藍牙耳機','全新 兒童安全新款座椅','✨全新✨ 保溫杯'])
-      expect(productCondition({condition:'UNKNOWN',title})).toBe('全新（賣家說的）');
+      expect(productCondition({condition:'UNKNOWN',title})).toBe('全新');
   });
   it('邊界：書的版本名、只有部分全新、附幾顆全新耗材 → 狀況待確認；數字和字剛好相連的照舊全新（正式站實例與同類）',()=>{
     localStorage.setItem('user-locale','zh-TW');
@@ -57,7 +57,7 @@ describe('探索最新上架顯示修正 (#1027)',()=>{
       'Hex 2號爪（使用不到兩個月，原始防甩片未拆，贈全新6個蜂巢爪套）','9成9全新 耳機'])
       expect(productCondition({condition:'UNKNOWN',title})).toBe('狀況待確認');
     for(const title of ['iPhone 12手機殼 全新','Switch 2手把 全新未拆','Samsung A55新機 全新未拆','65新款電視 全新未拆','馬克杯 2個 全新'])
-      expect(productCondition({condition:'UNKNOWN',title})).toBe('全新（賣家說的）');
+      expect(productCondition({condition:'UNKNOWN',title})).toBe('全新');
   });
   it('邊界：名稱有兩個以上每件價格、原價、其他範圍符號或太大的數字 → 照舊未標價',()=>{
     localStorage.setItem('user-locale','zh-TW');
@@ -84,7 +84,7 @@ describe('探索最新上架顯示修正 (#1027)',()=>{
     expect(productPrice({price:null,currency:null,priceText:'未標價',title:'每件 99.5 元'})).toBe('每件 NT$ 99.5');
     expect(productPrice({price:null,currency:null,priceText:'未標價',title:'每件300塊'})).toBe('每件 NT$ 300');
     expect(productPrice({price:null,currency:null,priceText:'未標價',title:'全新近新女裝外套套裝10件整批每件100元'})).toBe('每件 NT$ 100');
-    expect(productCondition({condition:'UNKNOWN',title:'iPhone 15新品 全新未拆'})).toBe('全新（賣家說的）');
+    expect(productCondition({condition:'UNKNOWN',title:'iPhone 15新品 全新未拆'})).toBe('全新');
   });
   it('負控：有結構化價格或真價格文字時不看名稱；無每件價格照舊',()=>{
     localStorage.setItem('user-locale','zh-TW');

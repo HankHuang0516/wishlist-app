@@ -10,7 +10,7 @@ const copy = {
  sendRevision: ['送出更正並重新委託','Send correction and authorize forwarding'], sendReopen: ['送出新詢問並重新委託','Send new inquiry and authorize forwarding'],
  cancelEdit: ['取消編輯','Cancel editing'], revisedEvent: ['更正詢問：','Corrected question: '], reopenedEvent: ['再次發問：','New inquiry: '],
  withdrawalPending: ['撤回仍在確認中，確認完成後可再次發問。','Withdrawal is still being confirmed. You can ask again once it is complete.'],
- contactLocation: ['未提供地區；面交地點需聯絡賣家後才知道，寄送不受影響。','No area was provided. Contact the seller to learn the meeting point; shipping is unaffected.'],
+ contactLocation: ['賣家沒寫地區，能不能寄送、在哪面交請先問賣家。','The seller gave no area. Ask the seller first about shipping and where to meet.'],
  approximateLocation: ['概略位置，非取貨點；實際所在地與取貨方式仍待原賣家確認。','Approximate location, not a pickup point. Confirm the actual location and pickup options with the original seller.'],
  title: ['Wishlist AI 聊聊','Wishlist AI chat'], back: ['返回','Back'], update: ['更新','Refresh'], price: ['售價待詢問','Ask about price'], item: ['商品ID：','Item ID: '], external: ['外部來源','External source'], original: ['查看原始來源','View original source'],
  route: ['原賣家收訊路由待核實；貼文連結不能直接當作私訊收件人。','The original seller contact route needs verification. A post link is not a private-message recipient.'],

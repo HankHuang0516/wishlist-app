@@ -132,6 +132,6 @@ export function parseLeadRoom(v: unknown, leadId: string): LeadRoom { const r = 
         throw new Error('贈物排隊紀錄錯誤');
 } return r as LeadRoom; }
 
-export const sourceLocationLabel=(lead:Pick<SourceLead,'locationPrecision'>)=>lead.locationPrecision==='COUNTY_ILLUSTRATION'?'概略位置，非取貨點':lead.locationPrecision==='CONTACT_FOR_LOCATION'?'未提供地區，面交地點需聯絡賣家；寄送不受影響':'公共面交點';
+export const sourceLocationLabel=(lead:Pick<SourceLead,'locationPrecision'>)=>lead.locationPrecision==='COUNTY_ILLUSTRATION'?'概略位置，非取貨點':lead.locationPrecision==='CONTACT_FOR_LOCATION'?'賣家沒寫地區，能不能寄送、在哪面交請先問賣家':'公共面交點';
 export type LocatedSourceLead = SourceLead & { county: string; district: string; publicPlaceName: string; publicAddress: string; latitude: number; longitude: number; coordinateSourceUrl: string };
 export const isLocatedLead = (lead: SourceLead): lead is LocatedSourceLead => lead.locationPrecision !== 'CONTACT_FOR_LOCATION';

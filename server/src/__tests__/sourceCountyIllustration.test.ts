@@ -25,5 +25,5 @@ test('a no-area record is DB-only and must keep every location field empty',()=>
  expect(()=>parseLead(contact,now,false)).toThrow();
  for(const patch of [{latitude:23},{county:'臺南市'},{publicAddress:'臺南市某地'}])expect(()=>parseLead({...contact,...patch},now,true)).toThrow();
  expect(()=>parseLead({...contact,evidence:{...contact.evidence,publicPlace:true}},now,true)).toThrow();
- const dto=leadDTO({...parseLead(contact,now,true),id:'11111111-1111-4111-8111-111111111111',status:'PUBLISHED'} as any);expect(dto.locationPrecision).toBe('CONTACT_FOR_LOCATION');expect(dto.notice).toContain('寄送不受影響');
+ const dto=leadDTO({...parseLead(contact,now,true),id:'11111111-1111-4111-8111-111111111111',status:'PUBLISHED'} as any);expect(dto.locationPrecision).toBe('CONTACT_FOR_LOCATION');expect(dto.notice).toContain('能不能寄送、在哪面交請先問賣家');
 });

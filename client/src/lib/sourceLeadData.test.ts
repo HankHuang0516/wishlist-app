@@ -13,7 +13,7 @@ describe('source multi-photo contract',()=>{
 describe('source location precision',()=>{
  const contact={...sample(0),media:undefined,locationPrecision:'CONTACT_FOR_LOCATION',county:null,district:null,publicPlaceName:null,publicAddress:null,latitude:null,longitude:null,coordinateSourceUrl:null,coordinateAttribution:null};
  it('accepts a record without any area only with every location field null, and labels contact-for-meeting-point',()=>{
-  const lead=parseLead(contact);expect(isLocatedLead(lead)).toBe(false);expect(sourceLocationLabel(lead)).toBe('未提供地區，面交地點需聯絡賣家；寄送不受影響');
+  const lead=parseLead(contact);expect(isLocatedLead(lead)).toBe(false);expect(sourceLocationLabel(lead)).toBe('賣家沒寫地區，能不能寄送、在哪面交請先問賣家');
   for(const patch of [{latitude:23},{county:'臺南市'},{publicAddress:'臺南市某地'},{coordinateSourceUrl:'https://www.openstreetmap.org/node/1'}])expect(()=>parseLead({...contact,...patch})).toThrow();
   expect(()=>parseLead({...contact,locationPrecision:undefined})).toThrow();
  });

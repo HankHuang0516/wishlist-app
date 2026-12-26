@@ -262,6 +262,24 @@ describe('listing API / PostgreSQL integration', () => {
             expect(bad.status).toBe(400);
         }
     });
+    it('publishes no 「賣家待確認」 list, and leaves a listing published before as its seller has it', async () => {
+        const written = '盒裝完整。賣家待確認：電池是否正常、尺寸。';
+        const edit = (id: string, data: Record<string, unknown>) => request(server).patch('/api/listings/' + id).set('Authorization', 'Bearer ' + token(seller)).send(data);
+        const payload = await body({ description: written });
+        const first = await post('').send(payload);
+        expect(first.body.description).toBe('盒裝完整。');
+        const repeated = await post('').send(payload);
+        expect([repeated.status, repeated.body.id]).toEqual([200, first.body.id]);
+
+        const draft = await create({ publish: false, consentToMap: false, description: written });
+        expect(draft.description).toBe(written);
+        expect((await post('/' + draft.id + '/publish').send({ expectedVersion: 1, consentToMap: true })).body.description).toBe('盒裝完整。');
+
+        await prisma.listing.update({ where: { id: first.body.id }, data: { description: written } });
+        expect((await edit(first.body.id, { expectedVersion: 1, price: 7200 })).body.description).toBe(written);
+        expect((await edit(first.body.id, { expectedVersion: 2, title: 'Switch OLED 黑色', description: written })).body.description).toBe(written);
+        expect((await edit(first.body.id, { expectedVersion: 3, description: written + '電池已換新' })).body.description).toBe('盒裝完整。電池已換新');
+    });
     it('prevents foreign-owner edits and rolls back an invalid image replacement', async () => {
         const listing = await create();
         const patch = (id: number, data: Record<string, unknown>) => request(server).patch('/api/listings/' + listing.id).set('Authorization', 'Bearer ' + token(id)).send(data);

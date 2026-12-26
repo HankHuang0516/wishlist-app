@@ -44,6 +44,10 @@ macOS 常駐工作器使用 `~/Library/Application Support/WishlistMiniMax/` 下
 
 Mac 要保持開機、連網且不進入系統睡眠，螢幕可以關閉；MiniMax 登入及 Connector broker 也需有效。先用測試帳號、單工、人工核對回覆；正式公開使用前須確認 MiniMax 方案適用性、費用與風險。MiniMax 官方 [Token Plan FAQ](https://platform.minimax.io/subscribe/token-plan) 將其定位為個人互動使用，建議正式環境採按量付費。
 
+## 商品說明與「賣家待確認」分開（2026-12-26）
+
+`LISTING_PROMPT` 要求 `description` 只寫商品本身，賣家刊登前要確認的事放 `uncertainties`。伺服器收結果、讀舊草稿、公開刊登時都會再分一次（`server/src/lib/listingSellerChecks.ts`），所以 Mac 上的副本還沒換也不會公開那段。更新時照上面的步驟換 `~/Library/Application Support/WishlistMiniMax/server.mjs`（先把原檔另存 `server.mjs.pre-…`），再重啟 `com.hankhuang.wishlist.minimax-vision`；要退回就把另存的檔放回去、再重啟一次。
+
 ## 完成工作量收據
 
 `poller.mjs` 與 `marketing-poller.mjs` 在伺服器以 HTTP 204 接受完成結果後，透過 `work-receipts.mjs` 寫一筆本機匿名收據到 `~/.local/share/minimax-worker-receipts/<worker-id>/`，供 MiniMax worker 監控統計。收據只有工作 ID 的 SHA-256、指標與時間，不含工作 ID、圖片網址、提示詞或結果。失敗的工作不寫；寫入失敗不影響工作，只會暫停 `alive` 心跳，監控就不會把那段時間當成 0。

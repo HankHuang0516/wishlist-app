@@ -64,6 +64,11 @@ describe('public listing share destination', () => {
     expect(screen.getByText('AI marketing illustration')).toBeVisible();
     expect(screen.queryByRole('img', { name: '二手檯燈 item photo 1' })).not.toBeInTheDocument();
   });
+  it('shows an area typed in the wrong boxes as 縣市, 區, 里', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => responseOk({ ...listing(), location: { ...listing().location, county: '成功里', district: '板橋區' } })));
+    mount('/listings/' + id);
+    expect(await screen.findByText(/新北市板橋區成功里/)).toBeInTheDocument();
+  });
   it.each([false, true])('shows the public listing without login or private fields (older browser: %s)', async olderBrowser => {
     if (olderBrowser) vi.stubGlobal('AbortSignal', class {});
     const fetch = vi.fn(async () => responseOk({ ...listing(), privatePhone: 'DO_NOT_SHOW' }));

@@ -1,4 +1,4 @@
-import { validListingAiDraft } from '../lib/listingAiDraft';
+import { readListingAiDraft, validListingAiDraft } from '../lib/listingAiDraft';
 
 const sample = { recognizable: true, name: '黑色小型相機', description: '可見黑色機身、鏡頭與背面螢幕；功能與型號仍需賣家確認。',
     category: 'electronics', brand: null, condition: null, estimatedPriceLowTwd: 800, estimatedPriceHighTwd: 2000,
@@ -17,5 +17,20 @@ describe('seller-owned photo AI draft validation', () => {
         expect(validListingAiDraft({ ...sample, recognizable: false })).toBeNull();
         expect(validListingAiDraft({ ...sample, evidence: [] })).toBeNull();
         expect(validListingAiDraft({ ...sample, confidence: 0.2 })).toBeNull();
+    });
+    const lamp = '畫面中為三盞黃銅桌燈，燈罩邊緣有細小刮痕。底座貼著絨布。賣家待確認：出售方式（單售或整批、可議）、各尺寸重量、燈泡是否會亮。';
+    it('keeps what the seller has to check out of the description, in the list only the seller sees', () => {
+        expect(validListingAiDraft({ ...sample, description: lamp, uncertainties: ['各尺寸重量', '產地'] })).toMatchObject({
+            description: '三盞黃銅桌燈，燈罩邊緣有細小刮痕。底座貼著絨布。',
+            uncertainties: ['出售方式（單售或整批、可議）', '各尺寸重量', '燈泡是否會亮', '產地'] });
+    });
+    it('does so for a draft stored before, and leaves any other as it is', () => {
+        const stored = { ...validListingAiDraft(sample)!, description: lamp };
+        expect(readListingAiDraft(stored)).toMatchObject({ title: sample.name, description: expect.not.stringMatching(/賣家待確認|畫面中/) });
+        expect(readListingAiDraft(validListingAiDraft(sample))).toEqual(validListingAiDraft(sample));
+        expect(readListingAiDraft(null)).toBeNull();
+    });
+    it('still has a description when the model wrote only things to check', () => {
+        expect(validListingAiDraft({ ...sample, description: '賣家待確認：型號、功能是否正常、有沒有配件、保固還剩多久' })).toMatchObject({ description: '可見鏡頭、可見螢幕' });
     });
 });

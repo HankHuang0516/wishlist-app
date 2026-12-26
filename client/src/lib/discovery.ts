@@ -1,6 +1,7 @@
 import {parsePublicMapLocation,type PublicMapLocation} from './discoveryMapLayout';
 import {getDisplayLocale} from '../utils/localization';
 import {saysNew} from './plainlyNew';
+import {listingArea} from './listingArea';
 export type RetailPriceReference={price:number;priceType:'MANUFACTURER_MSRP'|'RETAIL_REGULAR';sourceUrl:string;sourceTitle:string;sourceProductTitle?:string;sourcePeriod:string|null;checkedAt:string};
 export type RetailConversion={originalPrice:number;priceRatio:number;savingsPercent:number;pricePoints:number};
 export type DiscoveryProduct = {
@@ -85,6 +86,7 @@ export function discoveryRequest(f:DiscoveryFilters,cursor='',map?:{bbox?:[numbe
 export function parseDiscovery(value:unknown,mapPresentation=false):DiscoveryPage{
   const v=value as DiscoveryPage;
   if(!v||v.complete!==true||!Array.isArray(v.items)||!Array.isArray(v.categories)||!Array.isArray(v.counties)||!Number.isSafeInteger(v.total)||v.total<0||!v.counts||Object.values(v.counts).some(x=>!Number.isSafeInteger(x)||x<0)||v.items.some(p=>!['listing','source','external'].includes(p.kind)||typeof p.id!=='string'||p.key!==p.kind+':'+p.id||typeof p.title!=='string'||!Array.isArray(p.photos)||p.price!==null&&(!Number.isFinite(p.price)||p.price<0)))throw Error('Invalid discovery response');
+  const items=v.items.map(p=>p.kind==='listing'&&p.county&&p.district?{...p,...listingArea({county:p.county,district:p.district})}:p);
   if(mapPresentation||v.mapTotals!==undefined){
     const m=v.mapTotals;
     if(!m||!Number.isSafeInteger(m.located)||m.located<0||!Number.isSafeInteger(m.unmapped)||m.unmapped<0||m.located+m.unmapped!==v.total||
@@ -95,7 +97,7 @@ export function parseDiscovery(value:unknown,mapPresentation=false):DiscoveryPag
       new Set(points.map(p=>p.coordinates.join(','))).size!==points.length||points.reduce((n,p)=>n+p.count,0)!==m.located)throw Error('Invalid map result places');
     // When the first place shown leaves the map (its display consent ends); the map reads its places again then.
     if(v.mapPointsUntil!=null&&(typeof v.mapPointsUntil!=='string'||!Number.isFinite(Date.parse(v.mapPointsUntil))))throw Error('Invalid map result places');
-    return {...v,items:v.items.map(p=>({...p,mapLocation:parsePublicMapLocation(p.mapLocation)}))};
+    return {...v,items:items.map(p=>({...p,mapLocation:parsePublicMapLocation(p.mapLocation)}))};
   }
-  return v;
+  return {...v,items};
 }

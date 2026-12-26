@@ -45,6 +45,15 @@ describe('wish item reads / authorization in the actual SELECT', () => {
         const res = response(); await getItem(request(), res);
         expect(first.mock.calls[1][0]).toEqual({ where: { id: 7, isHidden: false, wishlist: { isPublic: true } }, select: publicWishItemSelect }); expect(res.json).toHaveBeenCalledWith({ id: 7 });
     });
+    it('shows what photo recognition asks the wisher to the wisher only', async () => {
+        const notes = '可見依據：白色扇葉\n辨識可信度：85%\n待確認：型號';
+        first.mockResolvedValueOnce({ id: 7, notes }); const own = response(); await getItem(request(), own);
+        expect(own.json).toHaveBeenCalledWith({ id: 7, notes });
+        first.mockResolvedValueOnce(null).mockResolvedValueOnce({ id: 7, notes }); const other = response(); await getItem(request(), other);
+        expect(other.json).toHaveBeenCalledWith({ id: 7, notes: '可見依據：白色扇葉' });
+        many.mockResolvedValueOnce([{ id: 7, notes }]); const feed = response(); await getPublicItems({} as Request, feed);
+        expect(feed.json).toHaveBeenCalledWith([{ id: 7, notes: '可見依據：白色扇葉' }]);
+    });
     it('uses the same non-enumerating response for missing, private and hidden items', async () => {
         first.mockResolvedValueOnce(null).mockResolvedValueOnce(null);
         const res = response(); await getItem(request(), res); expect(res.status).toHaveBeenCalledWith(404); expect(res.setHeader).toHaveBeenCalledWith('Cache-Control', 'private, no-store');

@@ -2,6 +2,7 @@ import { Response, Request } from 'express';
 import prisma from '../lib/prisma';
 import type { AuthRequest } from '../middleware/auth';
 import { API_ERROR_CODES } from '../lib/errorCodes';
+import { publicWish } from '../lib/wishNotes';
 
 // Matches existing public-search display fields; never spread a DB item or its
 // parent into an outsider response (proxy IDs, AI diagnostics and private list
@@ -24,7 +25,7 @@ export async function getPublicItems(_req: Request, res: Response) {
             take: 20, orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
             select: publicWishItemSelect,
         }), { isolationLevel: 'RepeatableRead' });
-        return res.json(items);
+        return res.json(items.map(publicWish));
     } catch {
         console.error('Public wish read unavailable; database details withheld');
         return res.status(500).json({ error: 'Internal server error', errorCode: API_ERROR_CODES.INTERNAL_ERROR });
@@ -45,10 +46,11 @@ export async function getItem(req: AuthRequest, res: Response) {
                 include: { wishlist: { include: { user: { select: { name: true, avatarUrl: true } } } } },
             });
             if (owned) return owned;
-            return tx.item.findFirst({
+            const shown = await tx.item.findFirst({
                 where: { id, isHidden: false, wishlist: { isPublic: true } },
                 select: publicWishItemSelect,
             });
+            return shown && publicWish(shown);
         }, { isolationLevel: 'RepeatableRead' });
         if (!item) return res.status(404).json({ error: 'Item not found', errorCode: API_ERROR_CODES.ITEM_NOT_FOUND });
         return res.json(item);

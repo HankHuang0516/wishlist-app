@@ -1,6 +1,7 @@
 import { Request, Response } from 'express';
 import prisma from '../lib/prisma';
 import { API_ERROR_CODES } from '../lib/errorCodes';
+import { publicWish } from '../lib/wishNotes';
 import { parseEclawPublicCode, verifyPublicCode, ECLAW_PUBLIC_CODE_PREFIX } from '../lib/eclawBridge';
 import { parseOptionalPrice, parseOptionalCurrency } from '../lib/matchmakingPrice';
 
@@ -155,7 +156,7 @@ export const searchItems = async (req: Request, res: Response) => {
             offset,
             total,
             count: items.length,
-            items,
+            items: items.map(publicWish),
         });
     } catch (error) {
         console.error('Search Items Error:', error);
@@ -237,7 +238,7 @@ export const listItemsByEclawCode = async (req: Request, res: Response) => {
             offset,
             total,
             count: items.length,
-            items,
+            items: items.map(publicWish),
         });
     } catch (error) {
         console.error('List Items By EClaw Code Error:', error);

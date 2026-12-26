@@ -19,7 +19,7 @@ beforeAll(async () => {
  const users = await Promise.all(['owner','reader'].map(role => prisma.user.create({ data: { phoneNumber: `social-privacy-${run}-${role}`, name: role, password: 'synthetic-only' }, select: { id: true } })));
  [owner, reader] = users.map(u => u.id);
  const pub = await prisma.wishlist.create({ data: { userId: owner, title: 'Synthetic public', isPublic: true, items: { create: [
-  { name: 'Visible synthetic wish', notes: 'Public note', maxPrice: 500, priceCurrency: 'TWD', proxy_end_user_id: 'synthetic-internal', aiError: 'synthetic-diagnostic', originalUserId: owner, purchasedById: reader },
+  { name: 'Visible synthetic wish', notes: '可見依據：Public note\n辨識可信度：85%\n待確認：型號', maxPrice: 500, priceCurrency: 'TWD', proxy_end_user_id: 'synthetic-internal', aiError: 'synthetic-diagnostic', originalUserId: owner, purchasedById: reader },
   { name: 'Hidden synthetic wish', notes: 'Hidden note', isHidden: true, proxy_end_user_id: 'synthetic-hidden' }
  ] } }, include: { items: true } });
  publicId = pub.id; visibleId = pub.items.find(i => !i.isHidden)!.id; hiddenId = pub.items.find(i => i.isHidden)!.id;
@@ -60,7 +60,7 @@ describe('actual social route / public wishlist privacy', () => {
  it('returns only the explicit public DTO, never internal or identity fields', async () => {
   const r = await get(); expect(Object.keys(r.body[0]).sort()).toEqual(['id','title','description','isPublic','createdAt','updatedAt','items','_count'].sort());
   expect(Object.keys(r.body[0].items[0]).sort()).toEqual(['id','name','price','currency','askPrice','maxPrice','priceCurrency','link','imageUrl','notes','priority','isPurchased','createdAt','updatedAt'].sort());
-  expect(r.body[0].items[0]).toMatchObject({ name: 'Visible synthetic wish', notes: 'Public note', maxPrice: 500, priceCurrency: 'TWD' });
+  expect(r.body[0].items[0]).toMatchObject({ name: 'Visible synthetic wish', notes: '可見依據：Public note', maxPrice: 500, priceCurrency: 'TWD' });
  });
  it('keeps a public list with zero visible items and reports zero visible count', async () => {
   await prisma.item.update({ where: { id: visibleId }, data: { isHidden: true } });

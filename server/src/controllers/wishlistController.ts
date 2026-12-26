@@ -2,6 +2,7 @@ import { Request, Response } from 'express';
 import prisma from '../lib/prisma';
 import { API_ERROR_CODES } from '../lib/errorCodes';
 import { publicWishItemSelect } from './wishItemReadController';
+import { publicWish } from '../lib/wishNotes';
 import { enqueueWishPhotoErasure } from '../lib/wishPhotoErasure';
 
 interface AuthRequest extends Request {
@@ -122,7 +123,7 @@ export const getWishlist = async (req: AuthRequest, res: Response) => {
             },
         }), { isolationLevel: 'RepeatableRead' });
         if (!visible) return res.status(403).json({ error: 'Access denied', errorCode: API_ERROR_CODES.ACCESS_DENIED });
-        return res.json(visible);
+        return res.json({ ...visible, items: visible.items.map(publicWish) });
     } catch (error) {
         console.error('Error fetching wishlist:', error);
         res.status(500).json({ error: 'Internal server error', errorCode: API_ERROR_CODES.INTERNAL_ERROR });

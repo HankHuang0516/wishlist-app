@@ -4,6 +4,7 @@ import { API_ERROR_CODES } from '../lib/errorCodes';
 import { socialCard, socialCardSelect, socialSearchQuery, socialSearchWhere } from '../lib/socialPrivacy';
 import { legacyFollow } from './followOperationController';
 import { followUserId } from '../lib/followOperation';
+import { publicWish } from '../lib/wishNotes';
 
 // Search users by name or phone (excluding self)
 export const searchUsers = async (req: Request, res: Response) => {
@@ -109,7 +110,7 @@ export const getUserPublicWishlists = async (req: Request, res: Response) => {
         });
 
         res.set('Cache-Control', 'private, no-store').json(wishlists.map(list => ({
-            ...list, _count: { items: list.items.length },
+            ...list, items: list.items.map(publicWish), _count: { items: list.items.length },
         })));
     } catch (error) {
         console.error('Get user wishlists error:', error);

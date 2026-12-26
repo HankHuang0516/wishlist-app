@@ -598,8 +598,8 @@ it('tells buyers to ask first wherever a tool had promised shipping, and leaves 
     await prisma.user.deleteMany({ where: { id: buyer } });
   }
 }, 60_000);
-it.each([['name', { title: '合成公仔A賞全新未拆' }], ['description', { title: '合成公仔', summary: '旋轉拍賣商品，標價100元。全新，附吊牌。' }]])('finds a %s that says 全新 under the 全新 filter, and brings an entry stored before that rule up to date', async (_where, extra) => {
-  const now = new Date(), added = lead(910, now, extra), key = 'source:' + added.id;
+it.each([['name', 910, { title: '合成公仔A賞全新未拆' }], ['description', 911, { title: '合成公仔', summary: '旋轉拍賣商品，標價100元。全新，附吊牌。' }]])('finds a %s that says 全新 under the 全新 filter, and brings an entry stored before that rule up to date', async (_where, index, extra) => {
+  const now = new Date(), added = lead(index, now, extra), key = 'source:' + added.id;
   leadIds.push(added.id);
   await prisma.externalSourceLead.create({ data: added });
   try {

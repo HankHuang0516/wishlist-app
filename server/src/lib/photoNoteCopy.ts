@@ -101,12 +101,29 @@ function withoutCount(said: string[]) {
         : s.replace(new RegExp(alone.source + '(?=為|皆為|是)'), '照片').replace(new RegExp(alone.source + '\\s*(?=[^\\d\\s為皆是，；、])'), '照片：').replace(/^(?:照片：)?1(?=[\u4e00-\u9fff])(?![張個組盒套本冊件片瓶款隻雙對年月日號])/, '照片：'));
 }
 
+const DIGITS = '一二三四五六七八九十';
+/** The photo numbers a text names: 第 2、4-6 張 → 2, 4, 5, 6. */
+const numbers = (text: string) => [...text.matchAll(/(第|前)\s*([\d一二三四五六七八九十、–~\s-]+)張/g)].flatMap(([, word, list]) => list.split('、').flatMap(part => {
+    const [from, to = from] = part.split(/[–~-]/).map(n => Number(n) || DIGITS.indexOf(n.trim()) + 1);
+    return Array.from({ length: Math.min(Math.max(to - from + 1, 0), 50) }, (_, i) => from + i).concat(word === '前' ? Array.from({ length: Math.min(from, 50) }, (_, i) => i + 1) : []);
+}));
+/** 第 2 張為封裝盒照 counts the source page's photos. When one before it is not shown here, the number points at the wrong
+ *  photo, so a lone number goes: 照片含封裝盒照 is true whatever else there is. With several, the numbers tell the photos
+ *  apart, and which is which cannot be known from the text: they stay. */
+function withoutShiftedNumber(said: string[], note: string) {
+    const own = said.filter(s => !s.startsWith('原賣場')), shown = numbers(own.join('；')), last = Math.max(...shown);
+    const missing = numbers(note).some(n => !shown.includes(n) && n < last), at = said.findIndex(s => !s.startsWith('原賣場') && numbers(s).length);
+    if (!missing || at < 0 || own.join('；').match(/[第前]\s*[\d一二三四五六七八九十][^，；張]*張/g)?.length !== 1) return said;
+    return said.map((s, i) => i === at ? s.replace(/^(?:照片：)?第[^，；張（]*張(?:照片)?為/, '照片含') : s);
+}
+
 /** One sentence of a description. Anything that is not our own note about the photos comes back as it is. */
 function sentence(text: string): string {
     if (/^(?:全部|全數)綁定$/.test(text)) return '';
     const note = oneWording(text);
     if (!BOUND.test(note) || !PHOTO.test(note)) return text;
-    return withoutCount(split(note, '；').flatMap(part => statement(part).map(opening)).filter(s => s && !OUR_WORDS.test(s))).join('；');
+    const said = withoutCount(split(note, '；').flatMap(part => statement(part).map(opening)).filter(s => s && !OUR_WORDS.test(s)));
+    return withoutShiftedNumber(said, note).join('；');
 }
 /** A public reference's description or notice without our own words for its photos. */
 export function plainPhotoNote(text: string) {

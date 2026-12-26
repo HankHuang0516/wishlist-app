@@ -101,7 +101,7 @@ describe('same DB record save -> review -> publication (isolated only)',()=>{
   const s=await save(id,f);expect(s.status).toBe(200);const r=(await get(s.body.results[0].id)).body;
   expect((await publish(r)).status).toBe(200);
   expect((await http.get('/leads/'+r.id+'?approximate=1')).status).toBe(404);
-  const one=await http.get('/leads/'+r.id+'?approximate=1&unlocated=1');expect(one.status).toBe(200);expect(one.body.locationPrecision).toBe('CONTACT_FOR_LOCATION');expect(one.body.latitude).toBeNull();expect(one.body.notice).toContain('需聯絡賣家');
+  const one=await http.get('/leads/'+r.id+'?approximate=1&unlocated=1');expect(one.status).toBe(200);expect(one.body.locationPrecision).toBe('CONTACT_FOR_LOCATION');expect(one.body.latitude).toBeNull();expect(one.body.notice).toContain('請先問賣家');
   const ids=async(qs:string)=>(await http.get('/leads?'+qs)).body.items.map((i:any)=>i.id);
   expect(await ids('bbox=117,20,123.8,26.6&q=合成無地區')).not.toContain(r.id);
   expect(await ids('bbox=120,22,120.1,22.1&q=合成無地區&unlocated=1')).toContain(r.id);

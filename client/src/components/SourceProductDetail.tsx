@@ -11,7 +11,7 @@ import { sourceLeadText as text, sourceLeadRoutingReason } from '../lib/sourceLe
 import { isLocatedLead, sourceLocationLabel, type SourceLead } from '../lib/sourceLeadData';
 
 export default function SourceProductDetail({ item }: { item: SourceLead }) {
-  const displayedPrice = sourceLeadPrice(item.publicFacts?.priceText);
+  const displayedPrice = sourceLeadPrice(item.publicFacts?.priceText, item.publicFacts?.currencyStatus);
   return <article className="min-w-0 space-y-6">
     <header className="space-y-3">
       <div className="flex flex-wrap items-center gap-2 text-xs font-medium"><span className="rounded-full bg-stone-100 px-3 py-1.5 text-stone-700">{text('外部來源商品')}</span><span className="rounded-full bg-amber-50 px-3 py-1.5 text-amber-900">{text('庫存待確認')}</span></div>

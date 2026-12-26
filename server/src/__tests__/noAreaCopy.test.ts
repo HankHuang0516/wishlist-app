@@ -26,3 +26,7 @@ it('never touches a member listing or a partner product, nor the products it is 
     expect(shownProducts(items).map(p => p.description)).toEqual([text, text, '二手社團出售商品，賣家標價700元。' + NEW]);
     expect(items[2].description).toBe(text);
 });
+it('puts an ordinary space between the day and the time, in a copy', () => {
+    const facts = Object.freeze({ priceText: '700', originalDateLabel: '約2026/12/09\u200923:11～2026/12/09\u200923:13（台北時間，依 FB 相對時間推算）' });
+    expect(shownFacts(facts)).toEqual({ priceText: '700', originalDateLabel: '約2026/12/09 23:11～2026/12/09 23:13（台北時間，依 FB 相對時間推算）' });
+});

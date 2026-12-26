@@ -150,6 +150,9 @@ describe('public browser account deletion path', () => {
     vi.spyOn(window,'confirm').mockReturnValue(false);const fetch=vi.fn(async()=>ok(preview));vi.stubGlobal('fetch',fetch);render(<StrictMode><MemoryRouter><AuthContext.Provider value={auth}><AccountDeletionPage/></AuthContext.Provider></MemoryRouter></StrictMode>);await screen.findByText(/願望清單 1、願望 2、刊登 3/);
     fireEvent.change(screen.getByLabelText('刪除帳號的目前密碼'),{target:{value:'fixture-password'}});fireEvent.change(screen.getByLabelText('輸入刪除帳號以確認'),{target:{value:'刪除帳號'}});fireEvent.click(screen.getByRole('button',{name:'永久刪除本人帳號'}));expect(window.confirm).toHaveBeenCalledTimes(1);expect(fetch.mock.calls.every(([input])=>String(input).endsWith('/deletion-impact'))).toBe(true);expect(localStorage.getItem(PENDING_DELETION_KEY)).toBeNull();
   });
+  it.each([['zh-TW',/不能復原.*對方自己傳的訊息還會留著.*照片會接著自動刪除.*大頭貼.*由人工刪除.*購買紀錄會留著.*訂閱不會跟著取消/,/後台刪除流程|舊資產|背景工作/],['en-US',/cannot be restored.*other person sent stay.*deleted automatically.*by hand.*Purchase records are kept.*not cancelled/,/deletion process|legacy assets/]])('says in plain words what goes, what stays and what is not cancelled (%s)',async(locale,said,old)=>{
+    localStorage.setItem('user-locale',locale);const view=mount({...auth,user:null,token:null,isAuthenticated:false});await waitFor(()=>expect(view.container).toHaveTextContent(said));expect(view.container).not.toHaveTextContent(old);
+  });
   it('is usable without an installed app or an existing web login', async () => {
     const fetch = vi.fn(); vi.stubGlobal('fetch', fetch);
     mount({ ...auth, user: null, token: null, isAuthenticated: false });

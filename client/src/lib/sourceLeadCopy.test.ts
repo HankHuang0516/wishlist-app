@@ -6,7 +6,7 @@ afterEach(()=>{vi.restoreAllMocks();if(originalLocale===null)localStorage.remove
 describe('closed source-lead UI copy preserves source evidence',()=>{
  it('interpolates original titles literally and defaults to English when locale storage is unavailable',()=>{
   expect(sourceLeadText('查看 {title}',{title:'原商品 {title} $&'})).toBe('View 原商品 {title} $&');
-  vi.spyOn(Storage.prototype,'getItem').mockImplementation(()=>{throw new Error('storage unavailable')});expect(sourceLeadText('來源線索地圖')).toBe('Source lead map');
+  vi.spyOn(Storage.prototype,'getItem').mockImplementation(()=>{throw new Error('storage unavailable')});expect(sourceLeadText('附近二手商品地圖')).toBe('Second-hand items near you');
  });
  it('translates generated route notices without upgrading verification or delivery, and preserves independently recorded reasons',()=>{
   expect(sourceLeadRoutingReason()).toContain('needs verification');

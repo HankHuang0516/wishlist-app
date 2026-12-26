@@ -208,6 +208,14 @@ describe('web private batch listing flow', () => {
     return input;
   }
 
+  it.each([['zh-TW','拍張照就能刊登','登入'],['en-US','Take a photo to list your item','Sign in']])('tells a visitor what the page is for and signs them in back to it (%s)', (locale, heading, button) => {
+    localStorage.setItem('user-locale', locale);
+    render(<MemoryRouter><AuthContext.Provider value={{ ...auth, user: null, token: null, isAuthenticated: false }}><ListingBatchPage /></AuthContext.Provider></MemoryRouter>);
+    expect(screen.getByRole('heading', { name: heading })).toBeVisible();
+    expect(screen.getByRole('link', { name: button })).toHaveAttribute('href', '/login?next=%2Fsell');
+    localStorage.removeItem('user-locale');
+  });
+
   it('focuses and highlights the exact missing field when review cannot be checked', async () => {
     showUploadedPrivatePhoto = true;
     render(<MemoryRouter><AuthContext.Provider value={auth}><ListingBatchPage /></AuthContext.Provider></MemoryRouter>);

@@ -58,10 +58,12 @@ it('reads again by itself when the browser could not read the saved like, withou
 });
 it('checks an unconfirmed like by itself, only asks after three tries, and never sends it twice',async()=>{
  const source=store();await source.refresh();vi.useFakeTimers({toFake:['setTimeout','clearTimeout']});try{const read=vi.fn(async(_path:string,_init?:RequestInit):Promise<unknown>=>{throw Error('offline');});
- const view=renderHook(()=>useInterestOperation(read,apiUrl,1,source)),settle=(ms:number)=>act(async()=>{await vi.advanceTimersByTimeAsync(ms);await new Promise(resolve=>setImmediate(resolve));await new Promise(resolve=>setImmediate(resolve));});
- await settle(0);await act(()=>view.result.current.toggle(productKey));const raw=state.journals.get('owner:1')!;expect(view.result.current).toMatchObject({issue:'unknown',unanswered:false});
- for(const seconds of [5,15]){await settle(seconds*1000);expect(view.result.current.unanswered).toBe(false);}
- await settle(30000);expect(view.result.current.unanswered).toBe(true);
- read.mockImplementation(async()=>applied(raw));await settle(60000);
- expect(view.result.current).toMatchObject({pending:null,unanswered:false,issue:'confirmed'});expect(read.mock.calls.filter(([,init])=>init?.method==='POST')).toHaveLength(1);expect(read).toHaveBeenCalledTimes(5);view.unmount();}finally{vi.useRealTimers();source.destroy();}
+ const view=renderHook(()=>useInterestOperation(read,apiUrl,1,source)),op=()=>view.result.current;
+ // The journal is hashed outside the test's clock and takes as long as the machine needs: wait for the result, not for a fixed number of turns.
+ const until=async(done:()=>boolean)=>{const end=performance.now()+4000;while(!done()&&performance.now()<end)await act(()=>new Promise(resolve=>setImmediate(resolve)));expect(done()).toBe(true);};
+ const after=async(seconds:number,calls:number)=>{await act(async()=>{vi.advanceTimersByTime(seconds*1000-1);});expect(read).toHaveBeenCalledTimes(calls-1);await act(async()=>{vi.advanceTimersByTime(1);});await until(()=>read.mock.calls.length===calls&&!op().busy);};
+ await until(()=>op().ready);await act(()=>op().toggle(productKey));const raw=state.journals.get('owner:1')!;expect(op()).toMatchObject({issue:'unknown',unanswered:false});
+ await after(5,2);expect(op().unanswered).toBe(false);await after(15,3);expect(op().unanswered).toBe(false);await after(30,4);expect(op().unanswered).toBe(true);
+ read.mockImplementation(async()=>applied(raw));await after(60,5);await until(()=>op().pending===null);
+ expect(op()).toMatchObject({unanswered:false,issue:'confirmed'});expect(read.mock.calls.filter(([,init])=>init?.method==='POST')).toHaveLength(1);view.unmount();}finally{vi.useRealTimers();source.destroy();}
 });

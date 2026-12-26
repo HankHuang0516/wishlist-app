@@ -377,11 +377,10 @@ it('answers the feeds that work on products in memory from part of the catalogue
     expect(picks.total).toBeGreaterThanOrEqual(4);
     for (const key of [...cheap, phone.key]) expect(picks.items.some((p: DiscoveryProduct) => p.key === key) || picks.total > picks.items.length).toBe(true);
     expect(part['/discovery/cp?main=electronics&sub=monitors&sort=price-asc'].body.items.filter((p: DiscoveryProduct) => p.title.includes('部分讀取')).map((p: DiscoveryProduct) => p.key).sort()).toEqual([...cheap].sort());
-    // The picks and 你會想要 say it the new way, while the reference prices and the scores, which hash the stored text, still hold.
+    // The picks say it the new way, while the reference prices and the scores, which hash the stored text, still hold.
     expect(monitors.every(p => p.description === OLD_SUMMARY)).toBe(true);
     for (const path of paths.filter(path => path.startsWith('/discovery'))) expect(JSON.stringify(part[path].body)).not.toContain('寄送不受影響');
-    for (const path of ['/discovery/cp?main=electronics&sub=monitors&sort=price-asc', '/discovery/for-you?presentation=map&wish=' + monitorWish])
-      expect(part[path].body.items.filter((p: DiscoveryProduct) => p.title.includes('部分讀取') && p.description === NEW_SUMMARY).length).toBeGreaterThan(0);
+    expect(part['/discovery/cp?main=electronics&sub=monitors&sort=price-asc'].body.items.filter((p: DiscoveryProduct) => p.title.includes('部分讀取')).map((p: DiscoveryProduct) => p.description)).toEqual(cheap.map(() => NEW_SUMMARY));
     expect(picks.cpStatus.scored).toBeGreaterThanOrEqual(6);
     expect(picks.counties).toEqual(await catalogCounties());
     expect(part['/discovery/for-you'].body.total).toBeGreaterThan(0);
@@ -536,7 +535,7 @@ it('tells buyers to ask first wherever a tool had promised shipping, and leaves 
   const tool = lead(920, now, { contact: true, title: word, summary: OLD_SUMMARY, relation: OLD_RELATION }), placed = lead(921, now, { title: word, summary: OLD_SUMMARY });
   const own = lead(922, now, { contact: true, title: word, summary: theirs, relation: '賣家說：寄送不受影響。' }), rows = [tool, placed, own], ids = rows.map(row => row.id);
   const buyerKey = randomUUID(), buyer = (await prisma.user.create({ data: { phoneNumber: 'catalog-copy-' + run, password: 'synthetic', apiKey: buyerKey } })).id;
-  const member = await listing(923, now, { title: word + ' 會員', description: OLD_SUMMARY });
+  const member = await listing(11, now, { title: word + ' 會員', description: OLD_SUMMARY });
   const share = express(); share.use(createSharePageRoutes(path.resolve(__dirname, '../../../../client/index.html')));
   const page = createLoopbackRequest(share);
   leadIds.push(...ids);

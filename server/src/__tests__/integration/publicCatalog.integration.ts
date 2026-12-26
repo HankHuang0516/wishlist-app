@@ -24,6 +24,8 @@ if (process.env.DATABASE_URL !== process.env.TEST_DATABASE_URL) throw Error('Iso
 const ADMIN = 'synthetic-catalog-admin';
 const app = express(); app.use(express.json()); app.use('/discovery', createDiscoveryRoutes()); app.use('/source-leads', createSourceLeadRoutes()); app.use('/retail', createRetailPriceAdmin(() => ADMIN));
 const http = createLoopbackRequest(app);
+const share = express(); share.use(createSharePageRoutes(path.resolve(__dirname, '../../../../client/index.html')));
+const page = createLoopbackRequest(share);
 const run = randomUUID().slice(0, 8), flags = { source: process.env.SOURCE_LEADS_PUBLIC_ENABLED, off: process.env.PUBLIC_CATALOG_DISABLED };
 const leadIds: string[] = [], listingIds: string[] = [];
 let userId: number;
@@ -536,8 +538,6 @@ it('tells buyers to ask first wherever a tool had promised shipping, and leaves 
   const own = lead(922, now, { contact: true, title: word, summary: theirs, relation: '賣家說：寄送不受影響。' }), rows = [tool, placed, own], ids = rows.map(row => row.id);
   const buyerKey = randomUUID(), buyer = (await prisma.user.create({ data: { phoneNumber: 'catalog-copy-' + run, password: 'synthetic', apiKey: buyerKey } })).id;
   const member = await listing(11, now, { title: word + ' 會員', description: OLD_SUMMARY });
-  const share = express(); share.use(createSharePageRoutes(path.resolve(__dirname, '../../../../client/index.html')));
-  const page = createLoopbackRequest(share);
   leadIds.push(...ids);
   await prisma.externalSourceLead.createMany({ data: rows });
   try {
@@ -588,7 +588,7 @@ it('tells buyers to ask first wherever a tool had promised shipping, and leaves 
     expect(await stored()).toEqual(before);
     await reconcileCatalog(); await buildCatalog();
     expect(await stored()).toEqual(before);
-    expect(before.leads.every(row => leadCurrent({ ...rows.find(r => r.id === row.id), ...row } as any))).toBe(true);
+    expect((await prisma.externalSourceLead.findMany({ where: { id: { in: ids } } })).map(row => leadCurrent(row))).toEqual([true, true, true]);
   } finally {
     delete process.env.PUBLIC_CATALOG_DISABLED;
     await prisma.sourceLeadInquiry.deleteMany({ where: { leadId: { in: ids } } });

@@ -48,3 +48,20 @@ it('ignores a previous account acknowledgement while retaining that account’s 
  const raw=state.journals.get('owner:1')!;view.rerender({userId:2});await waitFor(()=>expect(view.result.current.ready).toBe(true));
  await act(async()=>{finish(await applied(raw));await operation;});expect(state.journals.get('owner:1')).toBe(raw);expect(state.journals.has('owner:2')).toBe(false);expect(view.result.current.pending).toBeNull();expect(view.result.current.busy).toBe(false);source.destroy();
 });
+
+it('reads again by itself when the browser could not read the saved like, without a word to the person',async()=>{
+ vi.useFakeTimers();try{const source=store(),read=vi.fn();vi.mocked(privatePendingStore.get).mockRejectedValueOnce(Error('storage')).mockRejectedValueOnce(Error('storage'));
+ const view=renderHook(()=>useInterestOperation(read,apiUrl,1,source));await act(()=>vi.advanceTimersByTimeAsync(0));
+ expect(view.result.current).toMatchObject({issue:'restore',ready:false,unanswered:false});
+ await act(()=>vi.advanceTimersByTimeAsync(5000));expect(view.result.current.issue).toBe('restore');
+ await act(()=>vi.advanceTimersByTimeAsync(15000));expect(view.result.current).toMatchObject({issue:'',ready:true,unanswered:false});expect(read).not.toHaveBeenCalled();view.unmount();source.destroy();}finally{vi.useRealTimers();}
+});
+it('checks an unconfirmed like by itself, only asks after three tries, and never sends it twice',async()=>{
+ const source=store();await source.refresh();vi.useFakeTimers({toFake:['setTimeout','clearTimeout']});try{const read=vi.fn(async(_path:string,_init?:RequestInit):Promise<unknown>=>{throw Error('offline');});
+ const view=renderHook(()=>useInterestOperation(read,apiUrl,1,source)),settle=(ms:number)=>act(async()=>{await vi.advanceTimersByTimeAsync(ms);await new Promise(resolve=>setImmediate(resolve));await new Promise(resolve=>setImmediate(resolve));});
+ await settle(0);await act(()=>view.result.current.toggle(productKey));const raw=state.journals.get('owner:1')!;expect(view.result.current).toMatchObject({issue:'unknown',unanswered:false});
+ for(const seconds of [5,15]){await settle(seconds*1000);expect(view.result.current.unanswered).toBe(false);}
+ await settle(30000);expect(view.result.current.unanswered).toBe(true);
+ read.mockImplementation(async()=>applied(raw));await settle(60000);
+ expect(view.result.current).toMatchObject({pending:null,unanswered:false,issue:'confirmed'});expect(read.mock.calls.filter(([,init])=>init?.method==='POST')).toHaveLength(1);expect(read).toHaveBeenCalledTimes(5);view.unmount();}finally{vi.useRealTimers();source.destroy();}
+});

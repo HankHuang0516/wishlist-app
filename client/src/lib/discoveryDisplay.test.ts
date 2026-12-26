@@ -94,3 +94,13 @@ describe('探索最新上架顯示修正 (#1027)',()=>{
     expect(productPrice({price:0,currency:'TWD',priceText:'免費贈送',title:'贈送（每件300元）'})).toBe('免費贈送');
   });
 });
+
+describe('a collected description that opens with 全新',()=>{
+  const p={condition:'UNKNOWN' as const,kind:'source' as const,title:'布丁狗長尾夾'};
+  it('is labelled the way the filter finds it',()=>{
+    expect(productCondition({...p,description:'旋轉拍賣商品，標價169元。全新，附吊牌。照片為賣家實拍。'})).toBe('全新');
+    expect(productCondition({...p,description:'旋轉拍賣商品，標價169元。幾乎全新。照片為賣家實拍。'})).toBe('狀況待確認');
+    expect(productCondition({...p,title:'二手長尾夾',description:'旋轉拍賣商品，標價169元。全新。'})).toBe('狀況待確認');
+    expect(productCondition({...p,kind:'listing',description:'旋轉拍賣商品，標價169元。全新。'})).toBe('狀況待確認');
+  });
+});

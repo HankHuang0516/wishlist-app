@@ -24,3 +24,30 @@ const NOT_PLAINLY_NEW=new RegExp([
 const NEW_INSIDE_OTHER_WORDS=/[完安健齊保]全新|全新(?:竹|莊|營|北(?!歐))/g;
 /** The product's own name plainly says it is 全新. */
 export function plainlyNew(title:string){return !NOT_PLAINLY_NEW.test(title)&&title.replace(NEW_INSIDE_OTHER_WORDS,'').includes('全新');}
+
+// Many collected products say it in the description only, always in one place: right after the asking price
+// (「旋轉拍賣商品，標價520元。全新，附吊牌。」, 「…標價95元。商品狀況：全新未使用。」). Only that place is read, and only when 全新 is the
+// whole statement: 近全新, 幾乎全新, 全新但有拆封 and 附全新電池 do not fit it.
+const DESCRIPTION_SAYS_NEW=/^[^。]{0,40}標價\s*(?:NT\$\s*)?\d[\d,.]*元。(?:(?:商品|物品)狀況：)?全新(?:品|未使用過?|未拆(?:封|袋|膜|盒)?|未開封)?(?=[。，；、（(])/;
+// Wordings that hold a word below without saying anything against 全新; the first is the collector's own closing note.
+const HARMLESS=/商品所在地僅為來源標示|(?:未|沒|無|尚未|從未|沒有|未曾)(?:經)?(?:拆封|拆袋|拆膜|拆盒|拆|開封|使用過?|用過|穿過)|無瑕疵?/g;
+// Anything else in the description that could mean opened, tried, worn, kept for years, damaged or only partly new. The
+// list is wide on purpose: a miss leaves 狀況待確認, which is what the product showed before.
+const DOUBT=new RegExp([
+  '拆|開封|開盒|打開|使用|用了|過|曾|試[用穿戴吃喝裝機聽]|測試|開機|啟用|穿|洗|下水|戴了|上身|組裝|擺|確認款|確認內',
+  '二手|2手|中古|USED|舊|老|早期|久|平時|收藏|閒置|長期|多年|陳年|年前|存放|保存(?!期)|儲存|品相|外觀|現狀|成新|近新|近乎|接近|幾乎|成色|品況|書況|盒況|況良|狀態|狀況(?!：全新)',
+  '瑕|污|汙|髒|刮|磨|損|痕|裂|斑|黃|褪|掉漆|脫|鏽|銹|皺|翹|沾|氧化|受潮|小傷|撕|剪|差|故障|維修|修補|修復|不良|缺|丟失|不完整|已換|擦|磕|碰|破|斷|碎|暈染|黑點|有點|不美觀|不好看|少量|變形|鉛筆|二次',
+  '部分|部份|其中|其餘|除了|另有|各[1一]|僅|但|不過|惟|然而|稍|略|微|些許|少許|展示|陳列|樣品|福利|整新|翻新|不一致|存疑|疑似|一樣|基本|樣板|開發中',
+].join('|'),'i');
+// The same in a name, without the everyday words a name is full of (黃色, 不鏽鋼, 老虎, 展示架).
+const NAME_DOUBT=/展示品|早期|樣品|拆盒|拆袋|拆擺|已拆|瑕/;
+function descriptionSaysNew(title:string,description:string){
+  return DESCRIPTION_SAYS_NEW.test(description)&&!NOT_PLAINLY_NEW.test(title)&&!title.includes('全新')&&!NAME_DOUBT.test(title.replace(HARMLESS,''))
+    &&!NOT_PLAINLY_NEW.test(description)&&!DOUBT.test(description.replace(HARMLESS,''));
+}
+/** The product is shown as 全新 and found by the 全新 filter although no condition was recorded: its name says so, or,
+ *  for a public source whose name says nothing about it, the start of its description does. */
+export function saysNew(p:{title?:string|null;kind?:string;description?:string|null}){
+  const title=p.title??'';
+  return plainlyNew(title)||p.kind==='source'&&descriptionSaysNew(title,p.description??'');
+}

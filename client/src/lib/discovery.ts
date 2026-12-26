@@ -1,6 +1,6 @@
 import {parsePublicMapLocation,type PublicMapLocation} from './discoveryMapLayout';
 import {getDisplayLocale} from '../utils/localization';
-import {plainlyNew} from './plainlyNew';
+import {saysNew} from './plainlyNew';
 export type RetailPriceReference={price:number;priceType:'MANUFACTURER_MSRP'|'RETAIL_REGULAR';sourceUrl:string;sourceTitle:string;sourceProductTitle?:string;sourcePeriod:string|null;checkedAt:string};
 export type RetailConversion={originalPrice:number;priceRatio:number;savingsPercent:number;pricePoints:number};
 export type DiscoveryProduct = {
@@ -46,13 +46,14 @@ export function productPrice(p:Pick<DiscoveryProduct,'price'|'currency'|'priceTe
   }
   return p.priceText||unstated;
 }
-/** A product's condition as lists and detail show it. A name that plainly says 全新 is shown as 全新 like a recorded NEW:
- *  both are the seller's own word, and the 全新 filter finds both. Any doubt stays 狀況待確認 (see plainlyNew), because a
+/** A product's condition as lists and detail show it. A name that plainly says 全新, or a public source whose
+ *  description opens with it, is shown as 全新 like a recorded NEW:
+ *  both are the seller's own word, and the 全新 filter finds both. Any doubt stays 狀況待確認 (see plainlyNew.ts), because a
  *  wrong 全新 is worse. A recorded NEW/USED always wins over the title. The stored data is untouched. */
-export function productCondition(p:Pick<DiscoveryProduct,'condition'|'title'>){
+export function productCondition(p:Pick<DiscoveryProduct,'condition'|'title'>&Partial<Pick<DiscoveryProduct,'kind'|'description'>>){
   const zh=getDisplayLocale().startsWith('zh');
   if(p.condition==='USED')return zh?'二手':'Used';
-  if(p.condition==='NEW'||plainlyNew(p.title??''))return zh?'全新':'New';
+  if(p.condition==='NEW'||saysNew(p))return zh?'全新':'New';
   return zh?'狀況待確認':'Condition unconfirmed';
 }
 export type DiscoveryFilters={q:string;main:string;sub:string;source:string;condition:string;county:string;min:string;max:string;sort:string;feed:string;display:string;mode:'list'|'map'};

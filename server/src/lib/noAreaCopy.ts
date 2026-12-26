@@ -1,4 +1,5 @@
 import type { DiscoveryProduct } from './discovery';
+import { plainPhotoNote } from './photoNoteCopy';
 
 // Until 2026-12-26 our own listing tools wrote 「寄送不受影響」 for a post without an area. No seller said so, and
 // published references still hold it. Those rows are not rewritten: their content hash, the buyers' open
@@ -13,11 +14,14 @@ const OLD_RELATION = '不放上地圖，面交地點需聯絡賣家，寄送不�
 const TOOL_RELATIONS = ['社團名稱與介紹都沒有單一地區，貼文也沒寫；', '原帖未提供單一地區；'].map(start => start + OLD_RELATION);
 
 /** A public reference's own description, as a buyer reads it. */
-export const shownSummary = (text: string) => text.replace(TOOL_TEXT, (_all, opening: string) => opening + NEW);
+export const shownSummary = (text: string) => plainPhotoNote(text.replace(TOOL_TEXT, (_all, opening: string) => opening + NEW));
 /** The facts of a public reference, as a buyer reads them. The stored object is never changed. */
 export function shownFacts<T>(facts: T): T {
-    const relation = (facts as { locationRelation?: unknown } | null)?.locationRelation;
-    return typeof relation === 'string' && TOOL_RELATIONS.includes(relation) ? { ...facts, locationRelation: relation.replace(OLD_RELATION, NEW_RELATION) } : facts;
+    const said = facts as { locationRelation?: unknown; sourceAccessNotice?: unknown } | null, relation = said?.locationRelation, notice = said?.sourceAccessNotice;
+    const changed: Record<string, string> = {};
+    if (typeof relation === 'string' && TOOL_RELATIONS.includes(relation)) changed.locationRelation = relation.replace(OLD_RELATION, NEW_RELATION);
+    if (typeof notice === 'string' && plainPhotoNote(notice) !== notice) changed.sourceAccessNotice = plainPhotoNote(notice);
+    return Object.keys(changed).length ? { ...facts, ...changed } : facts;
 }
 /** Products on their way out to a buyer: last step of an answer, after everything that hashes a description. Only a
  *  public reference can hold a tool's sentence; a member's listing and a partner's product keep their own words. */

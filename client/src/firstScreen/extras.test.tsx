@@ -181,7 +181,7 @@ describe('what the boot script sends ahead is what the page sends', () => {
     const large = leads[0].media[0].imageUrl;
     await waitFor(() => expect(container.querySelector(`img[src="${large}"]`)).not.toBeNull());
     expect(container.querySelector(`img[src="${large}"]`)!.getAttribute('referrerpolicy')).toBe('no-referrer');
-    const rows = [...container.querySelectorAll('[aria-label="來源商品清單"] img')];
+    const rows = [...container.querySelectorAll('[aria-label="商品清單"] img')];
     expect(rows.map(image => image.getAttribute('src'))).toEqual(leads.map(lead => lead.media[0].thumbnailUrl));
     expect(rows.every(image => image.getAttribute('referrerpolicy') === 'no-referrer' && !image.hasAttribute('crossorigin'))).toBe(true);
   });

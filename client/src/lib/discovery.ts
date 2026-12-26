@@ -1,5 +1,6 @@
 import {parsePublicMapLocation,type PublicMapLocation} from './discoveryMapLayout';
 import {getDisplayLocale} from '../utils/localization';
+import {plainlyNew} from './plainlyNew';
 export type RetailPriceReference={price:number;priceType:'MANUFACTURER_MSRP'|'RETAIL_REGULAR';sourceUrl:string;sourceTitle:string;sourceProductTitle?:string;sourcePeriod:string|null;checkedAt:string};
 export type RetailConversion={originalPrice:number;priceRatio:number;savingsPercent:number;pricePoints:number};
 export type DiscoveryProduct = {

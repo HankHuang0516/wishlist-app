@@ -4,6 +4,7 @@ import { Prisma } from '@prisma/client';
 import prisma from '../lib/prisma';
 import type { AuthRequest } from '../middleware/auth';
 import { API_ERROR_CODES } from '../lib/errorCodes';
+import { publicWishNotes } from '../lib/wishNotes';
 import { cloneWishPhoto } from '../lib/cloneWishPhoto';
 import { attachStagedWishPhoto, discardStagedWishPhoto, StagedWishPhoto } from '../lib/stagedWishPhoto';
 import { FlickrMediaUnavailable } from '../lib/listingFlickrStorage';
@@ -92,7 +93,7 @@ export async function cloneItem(req:AuthRequest,res:Response) {
       if(imageSnapshot(fresh)!==imageSnapshot(snapshot))throw new CloneError(409);
       const resource=await tx.item.create({data:{
         name:source.name,price:source.price,currency:source.currency,maxPrice:source.maxPrice,priceCurrency:source.priceCurrency,
-        link:source.link,aiLink:source.aiLink,imageUrl:photo?.imageUrl??source.imageUrl,notes:source.notes,priority:source.priority,
+        link:source.link,aiLink:source.aiLink,imageUrl:photo?.imageUrl??source.imageUrl,notes:source.wishlist.userId===userId?source.notes:publicWishNotes(source.notes),priority:source.priority,
         aiStatus:source.aiStatus,uploadStatus:photo?'COMPLETED':source.uploadStatus,aiError:source.aiError?.includes('403')?'403':null,
         wishlistId:targetId,isHidden:false,isPurchased:false,originalUserId:source.originalUserId??source.wishlist.userId,
       }});

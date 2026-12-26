@@ -17,8 +17,11 @@ const TOOL_RELATIONS = ['社團名稱與介紹都沒有單一地區，貼文也�
 export const shownSummary = (text: string) => plainPhotoNote(text.replace(TOOL_TEXT, (_all, opening: string) => opening + NEW));
 /** The facts of a public reference, as a buyer reads them. The stored object is never changed. */
 export function shownFacts<T>(facts: T): T {
-    const relation = (facts as { locationRelation?: unknown } | null)?.locationRelation;
-    return typeof relation === 'string' && TOOL_RELATIONS.includes(relation) ? { ...facts, locationRelation: relation.replace(OLD_RELATION, NEW_RELATION) } : facts;
+    const said = facts as { locationRelation?: unknown; sourceAccessNotice?: unknown } | null, relation = said?.locationRelation, notice = said?.sourceAccessNotice;
+    const changed: Record<string, string> = {};
+    if (typeof relation === 'string' && TOOL_RELATIONS.includes(relation)) changed.locationRelation = relation.replace(OLD_RELATION, NEW_RELATION);
+    if (typeof notice === 'string' && plainPhotoNote(notice) !== notice) changed.sourceAccessNotice = plainPhotoNote(notice);
+    return Object.keys(changed).length ? { ...facts, ...changed } : facts;
 }
 /** Products on their way out to a buyer: last step of an answer, after everything that hashes a description. Only a
  *  public reference can hold a tool's sentence; a member's listing and a partner's product keep their own words. */

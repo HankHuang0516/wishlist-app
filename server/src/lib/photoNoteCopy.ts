@@ -5,8 +5,9 @@
 // variant, because it says what is not for sale. A photo we do not show (a shop's map, an advert) is not mentioned, and
 // a statement that still holds a word of ours after all this is left out rather than guessed at.
 
-// Only what our tools composed: the platform and price line, the note, and the closing line they all end with.
-const TOOL_TEXT = /^(?:旋轉拍賣|露天直購|蝦皮二手)商品，標價/, CLOSING = /(?:商品所在地僅為來源標示；)?面交與庫存須至原賣場確認。$/;
+// Only what our tools composed: a description (the platform and price line, the note, and the closing line they all end
+// with) and the notice under it, which repeats the note.
+const TOOL_TEXT = /^(?:(?:旋轉拍賣|露天直購|蝦皮二手)商品，標價|(?:旋轉拍賣|露天|蝦皮)公開(?:直購)?商品；)/, CLOSING = /(?:商品所在地僅為來源標示；)?面交與庫存須至原賣場確認。$/;
 // 綁定 or 不綁 as we use it: at the end of a statement. The seller's own words are not ours: 綁帶, 特殊款需綁購, 不綁約,
 // 無法綁定悠遊卡, 已解除綁定, 帳號未綁定.
 const OURS = '(?<!解除|無法|[可能需須要]|ID|帳號|帳戶|手機|門號|裝置)', END = '(?=\\s*(?:$|[，；：、（）]|\\d+\\s*張))';
@@ -107,7 +108,7 @@ function sentence(text: string): string {
     if (!BOUND.test(note) || !PHOTO.test(note)) return text;
     return withoutCount(split(note, '；').flatMap(part => statement(part).map(opening)).filter(s => s && !OUR_WORDS.test(s))).join('；');
 }
-/** A public reference's description without our own words for its photos. */
+/** A public reference's description or notice without our own words for its photos. */
 export function plainPhotoNote(text: string) {
     if (!text.includes('綁') || !TOOL_TEXT.test(text)) return text;
     const closing = CLOSING.exec(text)?.[0] ?? '', own = text.slice(0, text.length - closing.length);

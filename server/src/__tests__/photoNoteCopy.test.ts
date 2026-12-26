@@ -1,5 +1,5 @@
 import { filterCondition } from '../lib/discovery';
-import { shownProducts, shownSummary } from '../lib/noAreaCopy';
+import { shownFacts, shownProducts, shownSummary } from '../lib/noAreaCopy';
 import { plainPhotoNote } from '../lib/photoNoteCopy';
 
 const END = '商品所在地僅為來源標示；面交與庫存須至原賣場確認。';
@@ -51,6 +51,19 @@ describe('our own words for a listing\'s photos', () => {
     expect(shown.map(product => product.description)).toEqual([shownSummary(text), text]);
     expect(shown[0].description).toBe(stored('原賣場第 3 張照片是紅色別款，不在這次販售內'));
     expect(source.description).toBe(text);
+  });
+
+  it('says the same in the notice under the description, which repeats the note', () => {
+    for (const start of ['旋轉拍賣公開商品；庫存未確認，請至原賣場核對。', '露天公開直購商品；庫存未確認，請至原賣場核對。', '蝦皮公開商品；刊登日期未提供，庫存與交易未確認。']) {
+      const facts = { priceText: '100', sourceAccessNotice: start + '照片為賣家實拍，第2、10張為金色別款，不綁定。' };
+      expect(shownFacts(facts)).toEqual({ priceText: '100', sourceAccessNotice: start + '照片為賣家實拍；原賣場第2、10張照片是金色別款，不在這次販售內。' });
+      expect(facts.sourceAccessNotice).toContain('不綁定');
+      expect(shownFacts({ sourceAccessNotice: start + '原頁 7 張，已綁定。' })).toEqual({ sourceAccessNotice: start });
+      const plain = { sourceAccessNotice: start + '照片為賣家實拍。' };
+      expect(shownFacts(plain)).toBe(plain);
+    }
+    const own = { sourceAccessNotice: '賣家說：照片不綁定。' };
+    expect(shownFacts(own)).toBe(own);
   });
 
   it('files an item under the condition its card shows', () => {

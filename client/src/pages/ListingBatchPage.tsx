@@ -14,6 +14,7 @@ import type { AiDraft, AiState, AiStatus, ListingDraftForm, ListingField, Listin
 import { loadPrivateMediaPages } from '../lib/listingUploadJournal';
 import { chooseCondition, conditionChoice, giftPrice, isConditionChoice, GIFT_CHOICE_LABEL, GIFT_PRICE_TEXT } from '../../../mobile/shared/listingGiftChoice';
 import { API_URL } from '../config';
+import { getDisplayLocale } from '../utils/localization';
 import { pendingRequestKey, privatePendingStore } from '../lib/webPendingStore';
 import { abandonListingCreation, listingCreationJournal, parseListingCreationJournal, readListingCreation, sendListingCreation, type ListingCreationResult } from '../lib/listingCreationWeb';
 import { abandonPhotoUpload, parsePhotoUploadJournal, photoUploadJournal, readPhotoUpload, sendPhotoUpload, type PhotoUploadResult } from '../lib/listingPhotoUploadWeb';
@@ -52,9 +53,19 @@ function applyAi(card: Card, ai: AiState): Card {
     confirmed: reviewChanged ? false : card.confirmed, error: '' };
 }
 
+function SignInToSell() {
+  const zh = getDisplayLocale().startsWith('zh');
+  return <div className="mx-auto max-w-xl rounded-3xl bg-white p-8 text-center shadow-sm">
+    <Camera className="mx-auto h-10 w-10 text-stone-500" aria-hidden="true" />
+    <h1 className="mt-3 text-2xl font-bold">{zh ? '拍張照就能刊登' : 'Take a photo to list your item'}</h1>
+    <p className="mt-2 text-stone-600">{zh ? '請先登入，登入後會回到這一頁。' : 'Sign in first. You will come back to this page.'}</p>
+    <Link to="/login?next=%2Fsell" className="mt-6 inline-flex min-h-11 min-w-40 items-center justify-center rounded-md bg-muji-primary px-6 py-2 font-medium text-white shadow-sm hover:bg-opacity-90">{zh ? '登入' : 'Sign in'}</Link>
+  </div>;
+}
+
 export default function ListingBatchPage() {
   const { token, user } = useAuth();
-  if (!token || !user) return <div className="mx-auto max-w-xl rounded-3xl bg-white p-8 text-center shadow-sm">請先 <Link to="/login" className="text-blue-600 underline">登入</Link> 再刊登商品。</div>;
+  if (!token || !user) return <SignInToSell />;
   // A new account gets a new component instance. Late responses from the
   // previous account cannot populate the replacement account's draft state.
   return <ListingBatchSession key={`${user.id}:${token}`} token={token} userId={user.id} />;

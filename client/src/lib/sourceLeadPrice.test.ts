@@ -9,11 +9,23 @@ describe('original source price presentation', () => {
     localStorage.setItem('user-locale', 'en-US');
     expect(sourceLeadPrice(value)).toBe('Ask about price');
   });
-  it.each(['原帖標價：0元；非即時報價。', '原帖標價：150元；非即時報價。', '原帖標價：50–100元；依尺寸。', '價格另議', 'None 品牌售價 NT$ 100'])('retains the original valid price verbatim: %s', value => {
+  it.each(['原帖標價：150元；非即時報價。', '原帖標價：50–100元；依尺寸。', '價格另議', 'None 品牌售價 NT$ 100'])('retains the original valid price verbatim: %s', value => {
     expect(sourceLeadPrice(value)).toBe(value);
     localStorage.setItem('user-locale', 'en-US');
     expect(sourceLeadPrice(value)).toBe(value);
   });
+  it.each([['1200', 'NT$ 1,200'], ['28000', 'NT$ 28,000'], ['99.5', 'NT$ 99.5'], ['1,200元', 'NT$ 1,200'], ['NT$ 350', 'NT$ 350'], ['5', 'NT$ 5']])('puts NT$ in front of a bare amount in Taiwan dollars: %s', (value, shown) => {
+    expect(sourceLeadPrice(value, 'TWD')).toBe(shown);
+    expect(sourceLeadPrice(value, 'UNKNOWN')).toBe(value);
+    expect(sourceLeadPrice(value)).toBe(value);
+  });
+  it.each(['0', '免費贈送', '原帖標價：0元；非即時報價。'])('writes a giveaway the way the lists do: %s', value => {
+    localStorage.setItem('user-locale', 'zh-TW');
+    expect(sourceLeadPrice(value, 'TWD')).toBe('免費贈送');
+    localStorage.setItem('user-locale', 'en-US');
+    expect(sourceLeadPrice(value, 'TWD')).toBe('Free');
+  });
+  it.each(['未標價', '100-200', '每件300', '1200（可議）', '12000 起'])('leaves a price line that says more than one amount as written: %s', value => expect(sourceLeadPrice(value, 'TWD')).toBe(value));
 });
 
 describe('a source that gives its product away (asking about it has no limit)', () => {

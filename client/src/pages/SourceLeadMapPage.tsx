@@ -1,5 +1,5 @@
 import { sourceLocationLabel, parseLead, parseLeadMap, parseLeadPage, isLocatedLead, type SourceLead, type LocatedSourceLead, type SourceMapPoint } from '../lib/sourceLeadData';
-import { sourceLeadText as text, sourceLeadRoutingReason } from '../lib/sourceLeadCopy';
+import { sourceLeadText as text } from '../lib/sourceLeadCopy';
 import { sourceDescription } from '../lib/sourceDescription';
 import { sourceLeadPrice } from '../lib/sourceLeadPrice';
 import { ApiFailure, publicApi } from '../lib/marketplaceApi';
@@ -137,17 +137,17 @@ export default function SourceLeadMapPage() {
 
   const points = map.points, choices = selected && !items.includes(selected) ? [selected, ...items] : items;
   return <main className="max-w-6xl mx-auto p-4 space-y-4">
-    <h1 className="text-2xl font-bold">{text('來源線索地圖')}</h1>
-    <p>{text('庫存、圖文權利與交易仍待確認；來源線索不計入已驗證商品達成率。公共面交點不是賣家或現貨所在地；概略位置是縣市示意，非取貨點。')}</p>
-    <p role="status">{busy ? text('讀取中…') : loaded ? text('{count} 件來源線索・{points} 個公共／概略示意位置', { count: map.total, points: points.length }) : text('來源讀取尚未確認。')}</p>
-    {failed && <div role="alert"><p>{text('來源線索未完成讀取，已暫停自動更新；不代表沒有資料，請明確重新讀取。')}</p>
+    <h1 className="text-2xl font-bold">{text('附近二手商品地圖')}</h1>
+    <p>{text('這些是別的網站上的商品，有沒有貨、在哪裡面交，請先問賣家。')}</p>
+    <p role="status">{busy ? text('讀取中…') : loaded ? text('{count} 件商品，分布在 {points} 個地點', { count: map.total, points: points.length }) : text('商品還沒讀到。')}</p>
+    {failed && <div role="alert"><p>{text('商品清單沒有讀完，已暫停自動更新；不代表沒有商品，請按下面的按鈕重新讀取。')}</p>
       {remaining > 0 && <p>{text('{seconds} 秒後可再試。', { seconds: remaining })}</p>}
-      <button type="button" disabled={busy || remaining > 0} className="min-h-11 rounded-xl border px-4 disabled:opacity-50" onClick={() => setRetry(value => value + 1)}>{text('重新讀取來源')}</button>
+      <button type="button" disabled={busy || remaining > 0} className="min-h-11 rounded-xl border px-4 disabled:opacity-50" onClick={() => setRetry(value => value + 1)}>{text('重新讀取商品')}</button>
     </div>}
     <div className="grid md:grid-cols-2 gap-4"><div>
-      <div className="relative overflow-hidden border rounded" style={{ aspectRatio: '2/3' }} aria-label={text('台灣來源線索位置地圖')}>
-        <svg viewBox="0 0 512 768" role="img" aria-label={text('OpenStreetMap 台灣來源示意位置')}>
-          <title>{text('來源線索公共與概略位置地圖')}</title>
+      <div className="relative overflow-hidden border rounded" style={{ aspectRatio: '2/3' }} aria-label={text('台灣二手商品地圖')}>
+        <svg viewBox="0 0 512 768" role="img" aria-label={text('OpenStreetMap 台灣地圖')}>
+          <title>{text('二手商品的大概位置')}</title>
           {[106,107].flatMap(x => [53,54,55].map(y => <foreignObject key={`${x}-${y}`} x={(x-106)*256} y={(y-53)*256} width="256" height="256">
             <img alt="" referrerPolicy="origin" src={`https://tile.openstreetmap.org/7/${x}/${y}.png`} width="256" height="256" />
           </foreignObject>))}
@@ -160,32 +160,31 @@ export default function SourceLeadMapPage() {
         </svg>
       </div>
       <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">© OpenStreetMap contributors · ODbL</a>
-      <p>{text('地圖含公共地點與縣市示意點；概略位置，非取貨點，不提供精確距離或導航。實際面交地點待確認可轉告後私訊買家。')}</p>
+      <p>{text('地圖上的點只是大概位置，不是取貨地點。')}</p>
     </div><div className="space-y-3">
-      <div ref={list} className="max-h-80 overflow-auto space-y-2" aria-label={text('來源商品清單')}>{items.map(item => <button key={item.id} onClick={() => setParams({ id: item.id })} aria-label={text('查看 {title}', { title: item.title })} className="flex w-full gap-3 rounded-2xl border border-stone-200 bg-white p-3 text-left">
+      <div ref={list} className="max-h-80 overflow-auto space-y-2" aria-label={text('商品清單')}>{items.map(item => <button key={item.id} onClick={() => setParams({ id: item.id })} aria-label={text('查看 {title}', { title: item.title })} className="flex w-full gap-3 rounded-2xl border border-stone-200 bg-white p-3 text-left">
         <ListingPhoto src={item.media?.[0]?.thumbnailUrl} alt={item.media?.[0]?.alt || item.title} />
         <span className="min-w-0 space-y-1"><span className="block text-xs text-stone-500">{text('外部來源 · 庫存待確認')}</span>
-          <span className="block font-semibold text-stone-900">{item.title}</span><span className="block font-semibold text-blue-700">{sourceLeadPrice(item.publicFacts?.priceText)}</span>
+          <span className="block font-semibold text-stone-900">{item.title}</span><span className="block font-semibold text-blue-700">{sourceLeadPrice(item.publicFacts?.priceText, item.publicFacts?.currencyStatus)}</span>
           <span className="block text-sm text-stone-600">{item.county}{item.district} · {text(sourceLocationLabel(item))}</span>
         </span>
       </button>)}
         {more && <div ref={end}><button type="button" disabled={busy} className="min-h-11 w-full rounded-xl border px-4 disabled:opacity-50" onClick={() => readMore.current()}>
-          {busy ? text('讀取更多來源中…') : text('載入更多來源（已顯示 {shown}／{total} 件）', { shown: items.length, total: map.total })}</button></div>}
+          {busy ? text('讀取更多商品中…') : text('載入更多商品（已顯示 {shown}／{total} 件）', { shown: items.length, total: map.total })}</button></div>}
       </div>
-      <label>{text('選擇線索')} <select className="w-full border p-2" disabled={!selected} value={selected?.id ?? ''} onChange={event => setParams({ id: event.target.value })}>
+      <label>{text('選擇商品')} <select className="w-full border p-2" disabled={!selected} value={selected?.id ?? ''} onChange={event => setParams({ id: event.target.value })}>
         {choices.map(item => <option key={item.id} value={item.id}>{item.title} — {item.publicPlaceName}</option>)}
       </select></label>
       {selected && <><article className="overflow-hidden rounded-3xl border border-stone-200 bg-white shadow-sm">
         <ListingPhotoGallery key={selected.id} photos={selected.media ?? []} title={selected.title} completeness={selected.photoCompleteness} />
         <div className="space-y-4 p-5"><p className="text-sm text-stone-500">{text('外部來源 · 庫存與交易待確認')}</p>
-          <h2 className="text-2xl font-bold text-stone-900">{selected.title}</h2><p className="text-2xl font-semibold text-blue-700">{sourceLeadPrice(selected.publicFacts?.priceText)}</p>
+          <h2 className="text-2xl font-bold text-stone-900">{selected.title}</h2><p className="text-2xl font-semibold text-blue-700">{sourceLeadPrice(selected.publicFacts?.priceText, selected.publicFacts?.currencyStatus)}</p>
           <p className="text-stone-600">{selected.county}{selected.district} · {text(sourceLocationLabel(selected))}{text('，非現貨所在地')}</p>
           <h3 className="font-semibold">{text('商品說明')}</h3><p className="whitespace-pre-wrap text-stone-700">{sourceDescription(selected.summary)}</p>
           <p className="text-sm text-stone-600">{selected.locationPrecision === 'COUNTY_ILLUSTRATION' ? selected.publicAddress : selected.publicPlaceName + '：' + selected.publicAddress}</p>
-          <p role="status" className="text-sm text-stone-600">{sourceLeadRoutingReason(selected.contactRouting)}</p>
         </div>
       </article><p>{selected.publicFacts?.originalDateLabel}</p><p>{selected.publicFacts?.sourceAccessNotice}</p>
-        <a className="underline" href={selected.canonicalUrl} target="_blank" rel="noreferrer">{text('查看原始來源')}</a>
+        <a className="mr-4 inline-flex min-h-11 items-center underline" href={selected.canonicalUrl} target="_blank" rel="noreferrer">{text('查看原始來源')}</a>
         <button className="min-h-12 rounded-xl bg-blue-700 px-5 py-3 font-semibold text-white" onClick={() => navigate('/chat?source=' + selected.id)}>{text('聯絡賣家')}</button>
       </>}
     </div></div>

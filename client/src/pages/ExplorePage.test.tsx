@@ -65,10 +65,10 @@ describe('bilingual exploration keeps original filters and verified facts', () =
     expect(screen.getByText(/1 external references/)).toBeTruthy();expect(screen.getByText('External sources are references. Stock and transactions are unconfirmed; these are not verified available goods.')).toBeTruthy();expect(screen.getByRole('button',{name:`View on the map: ${item.title}`})).toBeTruthy();
     fireEvent.click(card);const dialog=await screen.findByRole('dialog',{name:'External-source item'});await within(dialog).findByRole('heading',{name:item.title});
     expect(within(dialog).getByText(item.summary)).toBeTruthy();expect(within(dialog).getByText(item.publicFacts!.priceText)).toBeTruthy();expect(within(dialog).getByText(item.publicFacts!.originalDateLabel)).toBeTruthy();
-    expect(within(dialog).getByText(/nothing has been forwarded/)).toBeTruthy();expect(within(dialog).getByText('All source item images have been imported (Source: 2; imported: 2)')).toBeTruthy();
+    expect(within(dialog).getByText(/nothing has been forwarded/)).toBeTruthy();expect(within(dialog).getByText('Photo 1 of 2')).toBeTruthy();
     expect(within(dialog).getByRole('link',{name:'Ask Wishlist AI to inquire'})).toHaveAttribute('href','/chat?source='+item.id);expect(within(dialog).getByRole('link',{name:'View on the original site'})).toHaveAttribute('href',item.canonicalUrl);
     await expectProductShare(dialog, item.title, '/products/source/' + item.id);
-    fireEvent.click(within(dialog).getByRole('button',{name:'Next source image'}));expect(within(dialog).getByText('Image 2 of 2 imported images')).toBeTruthy();noWrites(fetch);
+    fireEvent.click(within(dialog).getByRole('button',{name:'Next source image'}));expect(within(dialog).getByText('Photo 2 of 2')).toBeTruthy();noWrites(fetch);
   });
 
   it('preserves entered keywords and original enum values across a display-language change, querying only on explicit apply', async () => {

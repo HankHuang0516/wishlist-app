@@ -1,0 +1,25 @@
+import type { DiscoveryProduct } from './discovery';
+
+// Until 2026-12-26 our own listing tools wrote 「寄送不受影響」 for a post without an area. No seller said so, and
+// published references still hold it. Those rows are not rewritten: their content hash, the buyers' open
+// inquiries, the reference prices and the comparison evidence are all bound to the stored text. The sentence is
+// replaced where an answer leaves for a buyer instead, and only there.
+const OLD = '未提供地區，面交地點需聯絡賣家；寄送不受影響。';
+const NEW = '賣家沒寫地區，能不能寄送、在哪面交請先問賣家。';
+// The whole text has to be one the tools composed (publish-records, dcard-publish and threads-publish .cjs): the platform
+// and price line, then the sentence, and nothing else. Anything a person wrote around the same words stays as it is.
+const TOOL_TEXT = new RegExp('^((?:(?:二手社團|Dcard 看板|Threads 串文)出售商品，賣家(?:未標價|標價[^。；，]{1,40}元)|二手社團贈送物品，原貼文免費贈送|(?:Dcard 看板|Threads 串文)贈送物品，作者免費贈送)。)' + OLD + '$');
+const OLD_RELATION = '不放上地圖，面交地點需聯絡賣家，寄送不受影響。', NEW_RELATION = '不放上地圖，能不能寄送、在哪面交請先問賣家。';
+const TOOL_RELATIONS = ['社團名稱與介紹都沒有單一地區，貼文也沒寫；', '原帖未提供單一地區；'].map(start => start + OLD_RELATION);
+
+/** A public reference's own description, as a buyer reads it. */
+export const shownSummary = (text: string) => text.replace(TOOL_TEXT, (_all, opening: string) => opening + NEW);
+/** The facts of a public reference, as a buyer reads them. The stored object is never changed. */
+export function shownFacts<T>(facts: T): T {
+    const relation = (facts as { locationRelation?: unknown } | null)?.locationRelation;
+    return typeof relation === 'string' && TOOL_RELATIONS.includes(relation) ? { ...facts, locationRelation: relation.replace(OLD_RELATION, NEW_RELATION) } : facts;
+}
+/** Products on their way out to a buyer: last step of an answer, after everything that hashes a description. Only a
+ *  public reference can hold a tool's sentence; a member's listing and a partner's product keep their own words. */
+export const shownProducts = <T extends Pick<DiscoveryProduct, 'kind' | 'description'>>(items: T[]): T[] =>
+    items.map(p => p.kind === 'source' ? { ...p, description: shownSummary(p.description) } : p);

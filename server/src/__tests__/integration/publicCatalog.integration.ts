@@ -16,26 +16,31 @@ import { createDiscoveryRoutes } from '../../routes/discoveryRoutes';
 import { createRetailPriceAdmin } from '../../routes/retailPriceRoutes';
 import { createSourceLeadRoutes } from '../../routes/sourceLeadRoutes';
 import { createLoopbackRequest } from './loopbackHttp';
+import path from 'path';
+import { createSharePageRoutes } from '../../routes/sharePageRoutes';
 require('../../../../scripts/assert-test-database.cjs').assertTestDatabase(process.env.TEST_DATABASE_URL);
 if (process.env.DATABASE_URL !== process.env.TEST_DATABASE_URL) throw Error('Isolated DB required');
 
 const ADMIN = 'synthetic-catalog-admin';
 const app = express(); app.use(express.json()); app.use('/discovery', createDiscoveryRoutes()); app.use('/source-leads', createSourceLeadRoutes()); app.use('/retail', createRetailPriceAdmin(() => ADMIN));
 const http = createLoopbackRequest(app);
+const share = express(); share.use(createSharePageRoutes(path.resolve(__dirname, '../../../../client/index.html')));
+const page = createLoopbackRequest(share);
 const run = randomUUID().slice(0, 8), flags = { source: process.env.SOURCE_LEADS_PUBLIC_ENABLED, off: process.env.PUBLIC_CATALOG_DISABLED };
 const leadIds: string[] = [], listingIds: string[] = [];
 let userId: number;
 
+const OLD_SUMMARY = '二手社團出售商品，賣家標價700元。未提供地區，面交地點需聯絡賣家；寄送不受影響。', NEW_SUMMARY = '二手社團出售商品，賣家標價700元。賣家沒寫地區，能不能寄送、在哪面交請先問賣家。';
 const names: Array<[string, number]> = [['BenQ GW2270 二手電腦螢幕', 900], ['Apple MacBook Air 筆電', 18500], ['Sony 無線耳機', 4200], ['兒童繪本套書', 600], ['IKEA 書桌', 0], ['登山背包', 1300]];
 const counties = ['臺北市', '新北市', '臺南市'];
-function lead(index: number, now: Date, extra: { title?: string; contact?: boolean; unitStated?: boolean } = {}) {
+function lead(index: number, now: Date, extra: { title?: string; contact?: boolean; unitStated?: boolean; summary?: string; relation?: string } = {}) {
   const [name, price] = names[index % names.length], county = counties[index % counties.length], point = countyIllustration(county)!;
   const id = randomUUID(), url = 'https://www.facebook.com/groups/9000000002/posts/' + id.replace(/-/g, '');
   const posted = new Date(now.getTime() - (1 + index % 30) * 3_600_000).toISOString().replace(/\.\d{3}Z$/, 'Z');
   const located = !extra.contact;
   const data = parseLead({
     archiveItemId: 'PC' + run + '-' + index, libraryFileId: null, archiveVersion: null, archiveSha256: null, title: (extra.title ?? name) + ' ' + run + ' ' + index,
-    summary: '公開來源參考，庫存與交易待確認。', canonicalUrl: url, county: located ? county : null, district: located ? UNKNOWN_SOURCE_DISTRICT : null,
+    summary: extra.summary ?? '公開來源參考，庫存與交易待確認。', canonicalUrl: url, county: located ? county : null, district: located ? UNKNOWN_SOURCE_DISTRICT : null,
     publicPlaceName: located ? county + '概略示意位置' : null, publicAddress: located ? county + '（' + COUNTY_ILLUSTRATION_LABEL + '）' : null,
     latitude: located ? point.latitude : null, longitude: located ? point.longitude : null, postedEarliestAt: posted, postedLatestAt: posted, checkedAt: new Date(now.getTime() - 60_000).toISOString(),
     evidence: {
@@ -44,7 +49,7 @@ function lead(index: number, now: Date, extra: { title?: string; contact?: boole
       publicPlace: false, locationType: located ? 'COUNTY_ILLUSTRATION' : 'SELLER_CONTACT_REQUIRED', sourceMeetingPointConfirmed: false, independentlyReviewed: true, selfWrittenSummary: true,
       noCopiedTextOrImages: true, noPrivateData: true, reviewRef: 'review:catalog-test', sourceCheckRef: 'source:catalog-test-check/' + index,
       ...(located ? { countyIllustration: { county, sourceUrl: url, sourceCountyRef: 'source:catalog-test-county/' + index, representativeKey: point.key, approvalRef: 'review:catalog-test-county', districtStatus: 'UNKNOWN' } } : {}),
-      publicFacts: { priceText: index % 7 === 3 ? '未標價' : 'NT$ ' + (price + index), priceUnitStatus: extra.unitStated ? 'SOURCE_STATED' : 'unknown', currencyStatus: 'TWD', sourceAccessNotice: '合成公開來源。', originalDateLabel: '合成刊登時間 ' + posted, locationRelation: located ? '概略位置，非取貨點。' : '未提供地區，需向賣家確認。', coordinateQualityNotes: [] },
+      publicFacts: { priceText: index % 7 === 3 ? '未標價' : 'NT$ ' + (price + index), priceUnitStatus: extra.unitStated ? 'SOURCE_STATED' : 'unknown', currencyStatus: 'TWD', sourceAccessNotice: '合成公開來源。', originalDateLabel: '合成刊登時間 ' + posted, locationRelation: extra.relation ? extra.relation : located ? '概略位置，非取貨點。' : '未提供地區，需向賣家確認。', coordinateQualityNotes: [] },
     },
   }, now, true);
   return { id, ...data, recordOrigin: 'DB_MASTER', status: 'PUBLISHED' };
@@ -286,7 +291,7 @@ it('answers the feeds that work on products in memory from part of the catalogue
   // is chosen across batches), two the price table answers, and five monitors that get an observation.
   const added = [...Array.from({ length: 520 }, (_, index) => lead(2000 + index, now, { contact: index % 4 === 0, unitStated: index % 3 !== 0 })),
     lead(2600, now, { ...stated, title: 'Apple iPhone 15 128GB 黑色' }), lead(2601, now, { ...stated, title: 'iPhone 14 128GB 午夜色 二手' }),
-    ...[2602, 2603, 2604, 2605, 2606].map(index => lead(index, now, { ...stated, title: 'BenQ GW2270 二手螢幕 部分讀取' }))];
+    ...[2602, 2603, 2604, 2605, 2606].map(index => lead(index, now, { ...stated, title: 'BenQ GW2270 二手螢幕 部分讀取', summary: OLD_SUMMARY }))];
   await prisma.externalSourceLead.createMany({ data: added });
   process.env.DISCOVERY_CP_MODEL = model;
   // The module's own exports object: the import above is a read-only view of it.
@@ -374,6 +379,10 @@ it('answers the feeds that work on products in memory from part of the catalogue
     expect(picks.total).toBeGreaterThanOrEqual(4);
     for (const key of [...cheap, phone.key]) expect(picks.items.some((p: DiscoveryProduct) => p.key === key) || picks.total > picks.items.length).toBe(true);
     expect(part['/discovery/cp?main=electronics&sub=monitors&sort=price-asc'].body.items.filter((p: DiscoveryProduct) => p.title.includes('部分讀取')).map((p: DiscoveryProduct) => p.key).sort()).toEqual([...cheap].sort());
+    // The picks say it the new way, while the reference prices and the scores, which hash the stored text, still hold.
+    expect(monitors.every(p => p.description === OLD_SUMMARY)).toBe(true);
+    for (const path of paths.filter(path => path.startsWith('/discovery'))) expect(JSON.stringify(part[path].body)).not.toContain('寄送不受影響');
+    expect(part['/discovery/cp?main=electronics&sub=monitors&sort=price-asc'].body.items.filter((p: DiscoveryProduct) => p.title.includes('部分讀取')).map((p: DiscoveryProduct) => p.description)).toEqual(cheap.map(() => NEW_SUMMARY));
     expect(picks.cpStatus.scored).toBeGreaterThanOrEqual(6);
     expect(picks.counties).toEqual(await catalogCounties());
     expect(part['/discovery/for-you'].body.total).toBeGreaterThan(0);
@@ -521,6 +530,74 @@ it('uses the full scan while more changes are pending than a request should rebu
   const after = new Date();
   expect(comparable(await readModel({ q: run, limit: '60' }, after))).toEqual(comparable(await fullScan({ q: run, limit: '60' }, after)));
 });
+it('tells buyers to ask first wherever a tool had promised shipping, and leaves the stored text, its hashes and an open inquiry alone', async () => {
+  const OLD_RELATION = '社團名稱與介紹都沒有單一地區，貼文也沒寫；不放上地圖，面交地點需聯絡賣家，寄送不受影響。';
+  const now = new Date(), word = '合成無地區展示櫃', theirs = '自取優先。未提供地區，面交地點需聯絡賣家；寄送不受影響。';
+  // One as the tool wrote it, one with a county, and one whose text only contains the same words.
+  const tool = lead(920, now, { contact: true, title: word, summary: OLD_SUMMARY, relation: OLD_RELATION }), placed = lead(921, now, { title: word, summary: OLD_SUMMARY });
+  const own = lead(922, now, { contact: true, title: word, summary: theirs, relation: '賣家說：寄送不受影響。' }), rows = [tool, placed, own], ids = rows.map(row => row.id);
+  const buyerKey = randomUUID(), buyer = (await prisma.user.create({ data: { phoneNumber: 'catalog-copy-' + run, password: 'synthetic', apiKey: buyerKey } })).id;
+  const member = await listing(11, now, { title: word + ' 會員', description: OLD_SUMMARY });
+  leadIds.push(...ids);
+  await prisma.externalSourceLead.createMany({ data: rows });
+  try {
+    await prisma.wishlist.create({ data: { userId: buyer, title: word, items: { create: [{ name: word, aiStatus: 'SKIPPED' }] } } });
+    const stored = async () => ({ leads: await prisma.externalSourceLead.findMany({ where: { id: { in: ids } }, orderBy: { id: 'asc' }, select: { id: true, summary: true, evidence: true, contentHash: true, updatedAt: true } }),
+      entries: await prisma.publicCatalogEntry.findMany({ where: { refId: { in: ids } }, orderBy: { key: 'asc' }, select: { key: true, contentHash: true, product: true } }),
+      bindings: (await catalogPart({ keys: ids.map(id => 'source:' + id) })).map(retailBinding) });
+    expect(await catalogReady()).toBe(true);
+    const before = await stored();
+    expect(before.entries).toHaveLength(3);
+    const q = encodeURIComponent(word), as = (path: string) => http.get(path).set('X-Api-Key', buyerKey);
+    // The feed, the map, 你會想要 and the home page's matches: description of every product by id.
+    const seen = (items: DiscoveryProduct[]) => Object.fromEntries(items.filter(p => [...ids, member].includes(p.id)).map(p => [p.id, p.description]));
+    const said = { [tool.id]: NEW_SUMMARY, [placed.id]: NEW_SUMMARY, [own.id]: theirs, [member]: OLD_SUMMARY };
+    for (const off of [false, true]) {
+      if (off) process.env.PUBLIC_CATALOG_DISABLED = '1';
+      for (const path of ['/discovery?q=' + q, '/discovery?presentation=map&limit=60&q=' + q, '/discovery/for-you?limit=60']) expect({ path, off, said: seen((await as(path)).body.items) }).toEqual({ path, off, said });
+      expect(seen((await as('/discovery/wish-matches')).body.groups.flatMap((group: { items: DiscoveryProduct[] }) => group.items))).toEqual(said);
+      for (const id of ids) expect((await http.get('/discovery/products/source/' + id)).body.items[0].description).toBe(said[id]);
+    }
+    delete process.env.PUBLIC_CATALOG_DISABLED;
+    // The source list and one source, as the website and every App version ask for them.
+    for (const flags of ['approximate=1&unlocated=1', 'presentation=1&approximate=1&unlocated=1', 'presentation=1&photos=2&approximate=1&unlocated=1']) {
+      const listed = (await http.get('/source-leads?' + flags + '&q=' + q)).body.items;
+      expect(listed).toHaveLength(3);
+      for (const id of ids) {
+        const one = (await http.get('/source-leads/' + id + '?' + flags)).body;
+        for (const item of [one, listed.find((row: { id: string }) => row.id === id)]) expect(item.summary).toBe(said[id]);
+      }
+      const one = (await http.get('/source-leads/' + tool.id + '?' + flags)).body;
+      expect(JSON.stringify(one)).not.toContain('寄送不受影響');
+      expect(one.publicFacts).toMatchObject({ locationRelation: '社團名稱與介紹都沒有單一地區，貼文也沒寫；不放上地圖，能不能寄送、在哪面交請先問賣家。', priceText: (tool.evidence as any).publicFacts.priceText });
+      expect((await http.get('/source-leads/' + own.id + '?' + flags)).body.publicFacts.locationRelation).toBe('賣家說：寄送不受影響。');
+    }
+    expect((await http.get('/source-leads/map')).text).not.toContain('寄送不受影響');
+    // The preview another app draws of a shared address.
+    const preview = (await page.get('/products/source/' + tool.id)).text;
+    expect(preview).toContain('能不能寄送、在哪面交請先問賣家'); expect(preview).not.toContain('寄送不受影響');
+    expect((await page.get('/products/source/' + own.id)).text).toContain('寄送不受影響');
+    // An inquiry opened before and read after: still open, still bound to the same content.
+    const room = await http.post('/source-leads/' + tool.id + '/inquiry?presentation=1').set('X-Api-Key', buyerKey).send({});
+    expect(room.body).toMatchObject({ available: true, leadId: tool.id });
+    const again = await as('/source-leads/' + tool.id + '/inquiry?presentation=1'), inbox = await as('/source-leads/inquiries/mine');
+    expect([again.body.available, again.body.transferHash]).toEqual([true, room.body.transferHash]);
+    expect(JSON.stringify([again.body, inbox.body])).not.toContain('寄送不受影響');
+    expect((await prisma.sourceLeadInquiry.findUniqueOrThrow({ where: { id: room.body.id } })).leadContentHash).toBe(tool.contentHash);
+    // Reading changed nothing, and a later full upkeep finds nothing to rewrite.
+    expect(await stored()).toEqual(before);
+    await reconcileCatalog(); await buildCatalog();
+    expect(await stored()).toEqual(before);
+    expect((await prisma.externalSourceLead.findMany({ where: { id: { in: ids } } })).map(row => leadCurrent(row))).toEqual([true, true, true]);
+  } finally {
+    delete process.env.PUBLIC_CATALOG_DISABLED;
+    await prisma.sourceLeadInquiry.deleteMany({ where: { leadId: { in: ids } } });
+    await prisma.externalSourceLead.updateMany({ where: { id: { in: ids } }, data: { status: 'WITHDRAWN' } });
+    await prisma.listing.update({ where: { id: member }, data: { status: 'REMOVED' } });
+    await prisma.wishlist.deleteMany({ where: { userId: buyer } });
+    await prisma.user.deleteMany({ where: { id: buyer } });
+  }
+}, 60_000);
 it('finds a name that says 全新 further in under the 全新 filter, and brings an entry stored before that rule up to date', async () => {
   const now = new Date(), added = lead(910, now, { title: '合成公仔A賞全新未拆' }), key = 'source:' + added.id;
   leadIds.push(added.id);

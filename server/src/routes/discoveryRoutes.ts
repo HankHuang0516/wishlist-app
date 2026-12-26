@@ -7,6 +7,7 @@ import {retailReferences} from '../lib/retailPrices';
 import {catalogCounties,catalogDiscoveryPage,catalogProduct,catalogReady} from '../lib/publicCatalog';
 import {privateStorePreviewProducts} from '../lib/privateStorePreview';
 import {warmThumbnails} from '../lib/mediaWarm';
+import {shownProducts} from '../lib/noAreaCopy';
 
 async function withRetailReferences(products: Awaited<ReturnType<typeof loadDiscovery>>) {
   const references=await retailReferences(products);
@@ -31,7 +32,7 @@ export function createDiscoveryRoutes() {
       if(ordinary&&await catalogReady(now)){
         const page=await catalogDiscoveryPage(query,now,true);
         void warmThumbnails(page.items.map(item=>item.thumbnailUrl));
-        return res.json({...page,items:await withRetailReferences(page.items)});
+        return res.json({...page,items:shownProducts(await withRetailReferences(page.items))});
       }
       if(cp){
         // A pick has a score, a score needs a reference price: only the products that can have one are read, never
@@ -43,7 +44,7 @@ export function createDiscoveryRoutes() {
         // The category counts are the picks themselves, so the category lists say how many picks each one holds; the
         // area list keeps every county in scope, also the counties of the products that were not read.
         const counties=candidates.whole?countyOptions(evaluated.map(p=>p.county)):await catalogCounties(now,true);
-        return res.json({...page,counties,cpStatus:{evaluated:scopeProducts.filter(p=>p.cp).length,scored:scopeProducts.filter(p=>p.cp?.score!==null&&p.cp?.score!==undefined).length,pending:cpTargets(scopeProducts,new Set(scopeProducts.filter(p=>p.cp).map(p=>p.key))).length,providerConfigured:!!process.env.GEMINI_API_KEY,threshold:75,assessments:scopeProducts.filter(p=>p.cp).slice(0,12).map(p=>({key:p.key,title:p.title,score:p.cp!.score,reasons:p.cp!.reasons,evaluatedAt:p.cp!.evaluatedAt,retail:p.cp!.retail,conversion:p.cp!.conversion}))}});
+        return res.json({...page,items:shownProducts(page.items),counties,cpStatus:{evaluated:scopeProducts.filter(p=>p.cp).length,scored:scopeProducts.filter(p=>p.cp?.score!==null&&p.cp?.score!==undefined).length,pending:cpTargets(scopeProducts,new Set(scopeProducts.filter(p=>p.cp).map(p=>p.key))).length,providerConfigured:!!process.env.GEMINI_API_KEY,threshold:75,assessments:scopeProducts.filter(p=>p.cp).slice(0,12).map(p=>({key:p.key,title:p.title,score:p.cp!.score,reasons:p.cp!.reasons,evaluatedAt:p.cp!.evaluatedAt,retail:p.cp!.retail,conversion:p.cp!.conversion}))}});
       }
       let products:Awaited<ReturnType<typeof loadDiscovery>>;
       // 你會想要 reads the products that hold a keyword of a wish, not every product.
@@ -52,7 +53,7 @@ export function createDiscoveryRoutes() {
       else products=await loadDiscovery(now,map,req.user?.id,ordinary);
       const page=discoveryPage(await withRetailReferences(products),query);
       void warmThumbnails(page.items.map(item=>item.thumbnailUrl));
-      return res.json(page);
+      return res.json({...page,items:shownProducts(page.items)});
     }catch(e){return res.status(e instanceof DiscoveryError?e.status:503).json({errorCode:e instanceof DiscoveryError?e.code:'DISCOVERY_UNAVAILABLE'});}
   };
   router.get('/for-you',authenticateToken,read);
@@ -60,7 +61,8 @@ export function createDiscoveryRoutes() {
   router.get('/wish-matches',authenticateToken,async(req:AuthRequest,res)=>{
     try{
       if(Object.keys(req.query).length)throw new DiscoveryError(400,'INVALID_DISCOVERY_QUERY');
-      return res.json(await wishMatchGroups(req.user!.id));
+      const matches=await wishMatchGroups(req.user!.id);
+      return res.json({...matches,groups:matches.groups.map(group=>({...group,items:shownProducts(group.items)}))});
     }catch(e){return res.status(e instanceof DiscoveryError?e.status:503).json({errorCode:e instanceof DiscoveryError?e.code:'DISCOVERY_UNAVAILABLE'});}
   });
   router.get('/cp',read);
@@ -74,7 +76,8 @@ export function createDiscoveryRoutes() {
       const direct=await privateStorePreviewProducts(viewer,now,false)===null;
       const product=direct&&await catalogReady(now)?await catalogProduct(key,now,true):(await loadDiscovery(now,false,viewer,direct)).find(p=>p.key===key);
       if(!product)throw new DiscoveryError(404,'DISCOVERY_PRODUCT_UNAVAILABLE');
-      return res.json(discoveryPage(await withRetailReferences([product]),discoveryQuery({})));
+      const page=discoveryPage(await withRetailReferences([product]),discoveryQuery({}));
+      return res.json({...page,items:shownProducts(page.items)});
     } catch(e) {return res.status(e instanceof DiscoveryError?e.status:503).json({errorCode:e instanceof DiscoveryError?e.code:'DISCOVERY_UNAVAILABLE'});}
   });
   router.post('/cp-evaluations',authenticateToken,rateLimit({windowMs:10*60_000,limit:2,keyGenerator:(req:AuthRequest)=>'cp-owner-'+req.user!.id,standardHeaders:true,legacyHeaders:false,message:{errorCode:'CP_RATE_LIMIT'}}),async(req:AuthRequest,res)=>{

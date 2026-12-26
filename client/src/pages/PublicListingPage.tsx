@@ -119,14 +119,16 @@ function PublicListingSession({ id, token, userId }: { id?: string; token: strin
       <p className="text-2xl font-semibold text-blue-700">{publicListingPrice(listing.price)}</p><ProductRetailPriceNote kind="listing" id={listing.id} title={listing.title} price={listing.price}/>
       {listing.location && <p className="flex items-center gap-2 text-stone-600"><MapPin className="h-4 w-4" aria-hidden="true" />{listing.location.county}{listing.location.district}{text('（約略地區）')}</p>}
       <ProductInterest kind="listing" id={listing.id} readOnly={userId===listing.owner.id}/>
-      <Link className="inline-flex min-h-11 items-center text-blue-800 underline" to={'/users/'+listing.owner.id+'/storefront'}>{text('刊登者：')}{listing.owner?.name || text('用戶')}</Link>
+      <Link className="inline-flex min-h-11 items-center text-blue-800 underline" to={'/users/'+listing.owner.id+'/storefront'} state={{fromListing:true}}>{text('刊登者：')}{listing.owner?.name || text('用戶')}</Link>
       {listing.description && <section><h2 className="font-semibold">{text('商品說明')}</h2><p className="mt-2 whitespace-pre-wrap break-words text-stone-700">{listing.description}</p></section>}
       <details className="rounded-xl border border-stone-200"><summary className="flex min-h-12 cursor-pointer list-none items-center justify-between gap-3 px-3 font-medium">{say('商品資訊','Item information')}<ChevronDown className="h-4 w-4" aria-hidden="true"/></summary><dl className="space-y-2 px-3 pb-3 text-sm"><div><dt className="inline font-semibold">{text('品牌：')}</dt><dd className="inline">{listing.brand ?? text('未提供')}</dd></div><div><dt className="inline font-semibold">{text('交付：')}</dt><dd className="inline">{listing.deliveryMethods.map(method => text(method === 'MEETUP' ? '面交' : '寄送')).join(' / ')} · {text(listing.negotiable ? '可議價' : '不議價')}</dd></div><div><dt className="inline font-semibold">{text('失效時間：')}</dt><dd className="inline">{publicListingTime(listing.expiresAt)}{text('（台灣時間）')}</dd></div></dl></details>
+      <div className="flex flex-wrap items-center gap-x-2 gap-y-5">
       <Link to={`/explore?listing=${listing.id}`} className="inline-flex min-h-11 items-center rounded-xl border px-4">{text('在探索地圖定位此商品')}</Link>
       <ProductWishButton variant="labeled" product={{ kind: 'listing', id: listing.id, title: listing.title }} />
       <button type="button" disabled={sharing} onClick={() => void share()} className="inline-flex min-h-11 items-center gap-2 rounded-xl bg-blue-700 px-5 text-white disabled:opacity-50"><Share2 className="h-4 w-4" aria-hidden="true" />{text(sharing ? '正在分享…' : '分享商品')}</button>
       <button type="button" disabled={sharing} onClick={toggleManualShare} className="inline-flex min-h-11 items-center rounded-xl border px-4 disabled:opacity-50">{text(manualShareVisible ? '收合分享文字' : '顯示分享文字與連結')}</button>
       <button type="button" disabled={sharing} onClick={reloadItem} className="inline-flex min-h-11 items-center rounded-xl border px-4 disabled:opacity-50">{text('重新載入商品')}</button>
+      </div>
       <ProductWishStatus />
       {shareNotice && <p role="status" className="text-sm text-stone-600">{text(shareNotice)}</p>}
       {manualShareVisible && <label className="block space-y-2">

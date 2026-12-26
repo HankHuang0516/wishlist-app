@@ -1,3 +1,4 @@
+import { listingArea } from './listingArea';
 import { validateApiUrl } from './marketplaceUrl';
 import { listingCategories as CATEGORIES, isUuid as uuid } from './listingBatch';
 import type { FeatureCollection, Point } from 'geojson';
@@ -78,7 +79,7 @@ export function parsePublicListing(value: unknown, apiUrl: string, local = false
     price, deliveryMethods: row.deliveryMethods as PublicListing['deliveryMethods'], negotiable: row.negotiable, status: row.status as PublicListing['status'], expiresAt: row.expiresAt,
     mapVisibleUntil: row.mapVisibleUntil as string | null | undefined ?? null,
     owner: { id: owner.id as number, name: owner.name as string | null },
-    location: { county: location.county, district: location.district, publicLatitude: location.publicLatitude, publicLongitude: location.publicLongitude, precisionMeters: location.precisionMeters }, media };
+    location: { ...listingArea({ county: location.county, district: location.district }), publicLatitude: location.publicLatitude, publicLongitude: location.publicLongitude, precisionMeters: location.precisionMeters }, media };
 }
 export function parseListingPage(value: unknown, apiUrl: string, local = false, now = Date.now()) {
   const page = object(value);

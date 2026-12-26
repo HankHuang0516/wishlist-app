@@ -156,8 +156,8 @@ const PROMPT = [
 
 // Keep the vision instruction compact: the Connector has returned detailed JSON
 // for this shape, while the longer policy-style prompt repeatedly timed out.
-const LISTING_PROMPT = '只依照片像素，以繁體中文 JSON 寫尚未公開的二手商品草稿：recognizable,name,description(可見外觀與瑕疵、賣家待確認),category(electronics/home/fashion/sports/books/toys/other),brand(不確定null),condition(NEW/USED/null),estimatedPriceLowTwd,estimatedPriceHighTwd,priceBasis,evidence(至少2項陣列),uncertainties(陣列),confidence(0到1)。不要猜品牌或已測功能。二手價格可依可見品類與磨損作極保守、較寬的台幣參考區間；無法辨識或無法估計則null。未測試功能的電器要納入故障風險，不可用正常品價格。priceBasis註明「僅依照片粗估，非即時行情」。不得輸出私人聯絡資訊。只輸出JSON。';
-const EXTERNAL_CANDIDATE_PROMPT = '只依照片像素，用繁體中文 JSON 寫供後台人工審查的二手商品圖片補充建議：recognizable,name,description(可見外觀與瑕疵，不要捏造測試結果),category(electronics/home/fashion/sports/books/toys/other),brand(不確定null),condition(null),estimatedPriceLowTwd(null),estimatedPriceHighTwd(null),priceBasis(null),evidence(至少2項陣列),uncertainties(陣列),confidence(0到1)。不可臆測價格、賣家、地點或授權；不可輸出聯絡資訊。只輸出JSON。';
+const LISTING_PROMPT = '只依照片像素，以繁體中文 JSON 寫尚未公開的二手商品草稿：recognizable,name,description(只寫商品本身的可見外觀與瑕疵；直接寫商品，不用「畫面中」「照片中」，不寫待確認的事),category(electronics/home/fashion/sports/books/toys/other),brand(不確定null),condition(NEW/USED/null),estimatedPriceLowTwd,estimatedPriceHighTwd,priceBasis,evidence(至少2項陣列),uncertainties(陣列，賣家刊登前要確認的事，每項一件),confidence(0到1)。不要猜品牌或已測功能。二手價格可依可見品類與磨損作極保守、較寬的台幣參考區間；無法辨識或無法估計則null。未測試功能的電器要納入故障風險，不可用正常品價格。priceBasis註明「僅依照片粗估，非即時行情」。不得輸出私人聯絡資訊。只輸出JSON。';
+const EXTERNAL_CANDIDATE_PROMPT = '只依照片像素，用繁體中文 JSON 寫供後台人工審查的二手商品圖片補充建議：recognizable,name,description(只寫商品本身的可見外觀與瑕疵；直接寫商品，不用「畫面中」「照片中」，不寫待確認的事，不要捏造測試結果),category(electronics/home/fashion/sports/books/toys/other),brand(不確定null),condition(null),estimatedPriceLowTwd(null),estimatedPriceHighTwd(null),priceBasis(null),evidence(至少2項陣列),uncertainties(陣列),confidence(0到1)。不可臆測價格、賣家、地點或授權；不可輸出聯絡資訊。只輸出JSON。';
 
 export function parseListingVisionDescription(description) {
     if (typeof description !== 'string') throw new Error('VISION_BAD_RESPONSE');

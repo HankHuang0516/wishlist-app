@@ -324,6 +324,8 @@ export async function applyListingEdit(tx: Prisma.TransactionClient, ownerUserId
                 select: { id: true } });
             if (media.length !== parsed.mediaIds.length) throw new ListingForbidden('圖片不存在、已被使用或不屬於此帳號');
             const { publishedAt, expiresAt, expiryMode, lastVerifiedAt, mapVisibleUntil, mapUntilListingEnd, status, ...editable } = parsed.data;
+            // An edit of something else leaves the description exactly as the seller published it.
+            if (typeof changes.description !== 'string' || changes.description.trim() === listing.description) editable.description = listing.description;
             // No expiry/publication/status fields are written by normal editing.
             const changed = await tx.listing.updateMany({ where: { id, ownerUserId, version: expectedVersion as number, status: listing.status }, data: { ...editable,
                 // A new location shows on the map only with the seller's explicit choice in the same edit.
@@ -356,7 +358,7 @@ export async function publishListing(req: AuthRequest, res: Response) {
         const parsed = parseListingCreate({ ...editablePayload(listing), publish: true, consentToMap: body.consentToMap, ...(body.mapCheckIn !== undefined ? { mapCheckIn: body.mapCheckIn } : {}), ...(body.mapUntilListingEnd !== undefined ? { mapUntilListingEnd: body.mapUntilListingEnd } : {}), ...(expiryDate !== undefined ? { expiryDate } : {}) }, new Date());
         assertListingPolicy(parsed.data);
         const changed = await prisma.listing.updateMany({ where: { id, ownerUserId: req.user.id, version: body.expectedVersion as number, status: 'DRAFT' },
-            data: { status: 'ACTIVE', publishedAt: parsed.data.publishedAt, expiresAt: parsed.data.expiresAt, expiryMode: parsed.data.expiryMode, lastVerifiedAt: parsed.data.lastVerifiedAt, mapVisibleUntil: parsed.data.mapVisibleUntil, mapUntilListingEnd: parsed.data.mapUntilListingEnd, version: { increment: 1 } } });
+            data: { status: 'ACTIVE', description: parsed.data.description, publishedAt: parsed.data.publishedAt, expiresAt: parsed.data.expiresAt, expiryMode: parsed.data.expiryMode, lastVerifiedAt: parsed.data.lastVerifiedAt, mapVisibleUntil: parsed.data.mapVisibleUntil, mapUntilListingEnd: parsed.data.mapUntilListingEnd, version: { increment: 1 } } });
         if (changed.count !== 1) throw new ListingConflict();
         return res.json(await prisma.listing.findUnique({ where: { id }, select: publicListingSelect }));
     } catch (error) { return fail(res, error); }

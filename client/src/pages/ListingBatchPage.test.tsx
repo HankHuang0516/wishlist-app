@@ -309,6 +309,19 @@ describe('web private batch listing flow', () => {
     expect(screen.getByDisplayValue('二手檯燈')).toBeInTheDocument();
   });
 
+  it('reminds the seller of what the photo cannot tell, without holding the listing back', async () => {
+    showPendingPrivatePhoto = true;
+    render(<MemoryRouter><AuthContext.Provider value={auth}><ListingBatchPage /></AuthContext.Provider></MemoryRouter>);
+    const reminder = await screen.findByRole('region', { name: '第 1 件刊登前提醒' }, { timeout: 5000 });
+    expect(reminder).toHaveTextContent('未測試功能');
+    expect(reminder).toHaveTextContent('不補也可以刊登');
+    expect(screen.queryByText(/待確認：未測試功能/)).toBeNull();
+    await fillSharedDetails();
+    const review = screen.getByLabelText(/我已逐欄確認第 1 件/);
+    fireEvent.click(review);
+    expect(review).toBeChecked();
+  });
+
   it('publishes only checked items with one batch confirmation and distinct original IDs', async () => {
     manyPrivateDrafts = 3; completedPrivateDrafts = true;
     render(<MemoryRouter><AuthContext.Provider value={auth}><ListingBatchPage /></AuthContext.Provider></MemoryRouter>);

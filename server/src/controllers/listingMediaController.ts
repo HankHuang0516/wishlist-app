@@ -14,6 +14,7 @@ import { isMinimaxWorker, listingAiEnabledFor, listingAiUserIds } from '../lib/m
 import { aiQueueStatus } from '../lib/aiQueueStatus';
 import { visionPauseStart } from '../lib/marketingGeneratorPause';
 import { ListingSellerDraftError, parseListingSellerDraft } from '../lib/listingSellerDraft';
+import { readListingAiDraft } from '../lib/listingAiDraft';
 import { ListingCreationError, listingCreationGate } from '../lib/listingCreation';
 import { assertUploadReceipt, compatibleUploadHash, photoUploadHash } from '../lib/photoUploadReceipt';
 
@@ -232,7 +233,7 @@ export function getListingAiAvailability(req: AuthRequest, res: Response) {
 const VISION_LEASE_MS = 10 * 60 * 1000;
 async function aiDraftResponse(record: { id: string; aiDraftStatus: string; aiDraft: Prisma.JsonValue | null; aiDraftUpdatedAt: Date | null;
     aiDraftAttempts?: number; aiDraftError?: string | null }) {
-    const base = { mediaId: record.id, status: record.aiDraftStatus, draft: record.aiDraftStatus === 'COMPLETED' ? record.aiDraft : null,
+    const base = { mediaId: record.id, status: record.aiDraftStatus, draft: record.aiDraftStatus === 'COMPLETED' ? readListingAiDraft(record.aiDraft) : null,
         updatedAt: record.aiDraftUpdatedAt,
         // After three recognitions the server refuses another (LISTING_AI_RETRY_LIMIT); pages hide the button then.
         ...(record.aiDraftAttempts !== undefined ? { retryLimitReached: record.aiDraftAttempts >= 3 } : {}) };
@@ -340,7 +341,7 @@ export async function myUnusedListingMedia(req: AuthRequest, res: Response) {
             orderBy: [{ createdAt: 'desc' }, { id: 'desc' }], take: 31,
             select: { ...select, clientUploadId: true, ...aiDraftSelect, sellerDraft: true, sellerDraftVersion: true } });
         const page = records.slice(0, 30);
-        return res.json({ items: page.map(record => ({ ...record, aiDraft: record.aiDraftStatus === 'COMPLETED' ? record.aiDraft : null })),
+        return res.json({ items: page.map(record => ({ ...record, aiDraft: record.aiDraftStatus === 'COMPLETED' ? readListingAiDraft(record.aiDraft) : null })),
             nextCursor: records.length > 30 ? page[29].id : null });
     } catch { return res.status(503).json({ error: '暫時無法恢復未刊登照片', errorCode: 'PHOTO_RECOVERY_UNAVAILABLE' }); }
 }

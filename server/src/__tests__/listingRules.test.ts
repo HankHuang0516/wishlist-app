@@ -53,6 +53,22 @@ describe('listing validation and idempotent data', () => {
         expect(first.data.publishedAt).toEqual(now);
         expect(parseListingCreate({ ...full, price: 7501 }, now).requestHash).not.toBe(first.requestHash);
     });
+    describe('the seller’s to-check list is not published', () => {
+        const published = (description: string) => parseListingCreate({ ...full, description }, now).data.description;
+        it.each([
+            ['木質底座的桌燈。賣家待確認：單售或整批、電線是否正常。', '木質底座的桌燈。'],
+            ['木質底座的桌燈。\n\n【賣家待確認】尺寸、重量\n\n可面交', '木質底座的桌燈。\n\n可面交'],
+            ['賣家待確認事項:\n- 尺寸\n- 重量\n\n木質底座的桌燈', '木質底座的桌燈'],
+            ['桌燈一座。賣家待確認：尺寸。燈泡是否會亮？面交地點在板橋車站。', '桌燈一座。面交地點在板橋車站。'],
+        ])('leaves it out of %p', (written, shown) => expect(published(written)).toBe(shown));
+        it.each(['功能請面交時確認', '待確認：下週才有空面交', '尺寸請跟賣家確認：可聊聊', '賣家待確認的事都確認過了，功能正常'])('keeps the seller’s own words: %s', written => expect(published(written)).toBe(written));
+        it('asks for a description when nothing else was written', () => expect(() => published('賣家待確認：尺寸')).toThrow('請補上商品本身的說明'));
+        it('keeps it in a private draft, and hashes what was sent', () => {
+            const written = '桌燈一座。賣家待確認：尺寸。';
+            expect(parseListingCreate({ ...full, description: written, publish: false }, now).data.description).toBe(written);
+            expect(parseListingCreate({ ...full, description: written }, now).requestHash).not.toBe(parseListingCreate({ ...full, description: '桌燈一座。' }, now).requestHash);
+        });
+    });
     it('allows incomplete drafts without starting a 30-day clock', () => {
         const draft = parseListingCreate({ clientListingId: uuid, title: '待整理', publish: false }, now);
         expect(draft.data).toMatchObject({ status: 'DRAFT', publishedAt: null, expiresAt: null, price: null, description: null, negotiable: false, condition: 'USED' });

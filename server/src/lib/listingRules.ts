@@ -1,4 +1,5 @@
 import { createHash } from 'crypto';
+import { publicListingDescription } from './listingSellerChecks';
 
 export class ListingInputError extends Error {
     constructor(public readonly field: string, message = '商品資料格式不正確') { super(message); }
@@ -66,7 +67,10 @@ export function parseListingCreate(input: unknown, now: Date) {
     // Current clients ask for display until the listing ends; legacy ones get one hour.
     if (body.mapUntilListingEnd !== undefined && (typeof body.mapUntilListingEnd !== 'boolean' || body.mapUntilListingEnd && body.mapCheckIn !== true)) throw new ListingInputError('mapUntilListingEnd');
     const title = text(body.title, 'title', 100);
-    const description = body.description === undefined ? null : text(body.description, 'description', 3000);
+    const written = body.description === undefined ? null : text(body.description, 'description', 3000);
+    // A private draft keeps the seller's to-check list; what is published leaves it out.
+    const description = body.publish && written !== null ? publicListingDescription(written) : written;
+    if (written && !description) throw new ListingInputError('description', '商品說明只寫了「賣家待確認」的事，請補上商品本身的說明');
     const condition = body.condition === undefined ? 'USED' : body.condition;
     if (condition !== 'NEW' && condition !== 'USED') throw new ListingInputError('condition');
     const category = body.category === undefined ? null : text(body.category, 'category', 30);
@@ -93,7 +97,8 @@ export function parseListingCreate(input: unknown, now: Date) {
     };
     const { mapVisibleUntil, mapUntilListingEnd, ...hashData } = data;
     // Legacy request hashes stay unchanged: the new flag only enters the hash when sent.
-    const normalized = { ...hashData, publishedAt: undefined, lastVerifiedAt: undefined, expiresAt: undefined, expiryDate: body.expiryDate, location, mediaIds, consentToMap: body.consentToMap === true, ...(body.mapCheckIn !== undefined ? { mapCheckIn: body.mapCheckIn } : {}), ...(body.mapUntilListingEnd !== undefined ? { mapUntilListingEnd: body.mapUntilListingEnd } : {}) };
+    // The hash is of what was sent (clients compute the same one), so a repeated request still matches its first.
+    const normalized = { ...hashData, description: written, publishedAt: undefined, lastVerifiedAt: undefined, expiresAt: undefined, expiryDate: body.expiryDate, location, mediaIds, consentToMap: body.consentToMap === true, ...(body.mapCheckIn !== undefined ? { mapCheckIn: body.mapCheckIn } : {}), ...(body.mapUntilListingEnd !== undefined ? { mapUntilListingEnd: body.mapUntilListingEnd } : {}) };
     return { clientListingId: body.clientListingId, data, location, mediaIds: mediaIds as string[], requestHash: createHash('sha256').update(JSON.stringify(normalized)).digest('hex') };
 }
 

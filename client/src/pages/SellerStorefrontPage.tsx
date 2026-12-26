@@ -1,6 +1,6 @@
 import ProductInterest from '../components/ProductInterest';
 import { useEffect,useRef,useState } from 'react';
-import { Link,useParams } from 'react-router-dom';
+import { Link,useLocation,useParams } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import { api } from '../lib/marketplaceApi';
 import { marketplaceOrigin } from '../lib/marketplaceUrl';
@@ -14,7 +14,12 @@ import MarketplaceDialog from '../components/MarketplaceDialog';
 import { getDisplayLocale } from '../utils/localization';
 import { useGoBack } from '../lib/goBack';
 const say=(zh:string,en:string)=>getDisplayLocale().startsWith('zh')?zh:en,button='inline-flex min-h-11 items-center justify-center rounded-xl border px-4 py-2 disabled:opacity-50';
-export default function SellerStorefrontPage(){const {id}=useParams(),{token,user}=useAuth();if(!id||!/^[1-9]\d{0,9}$/.test(id)||Number(id)>2147483647)return <p role="alert">{say('賣場連結無效','Invalid storefront link')}</p>;if(!user||!token)return <section className="space-y-4 p-4"><h1 className="col-span-2 row-start-2 break-words text-xl font-bold">{say('查看賣場','View storefront')}</h1><Link className={button} to={'/login?next='+encodeURIComponent('/users/'+id+'/storefront')}>{say('登入查看賣場','Sign in to view storefront')}</Link></section>;return <Session key={user.id+':'+token+':'+id} id={Number(id)} userId={user.id} token={token}/>;}
+export default function SellerStorefrontPage(){const {id}=useParams(),{token,user}=useAuth();if(!id||!/^[1-9]\d{0,9}$/.test(id)||Number(id)>2147483647)return <p role="alert">{say('賣場連結無效','Invalid storefront link')}</p>;if(!user||!token)return <SignedOut id={id}/>;return <Session key={user.id+':'+token+':'+id} id={Number(id)} userId={user.id} token={token}/>;}
+function SignedOut({id}:{id:string}){
+ // Opened from a listing, Back returns to it and can say so; opened any other way it is just 返回.
+ const goBack=useGoBack('/explore'),fromListing=(useLocation().state as {fromListing?:boolean}|null)?.fromListing===true;
+ return <section className="space-y-4 p-4"><h1 className="break-words text-xl font-bold">{say('查看賣場','View storefront')}</h1><p className="text-stone-600">{say('登入後可以看這位賣家的其他商品','Sign in to see this seller’s other items')}</p><div className="flex flex-wrap gap-2"><Link className={button+' border-blue-700 bg-blue-700 text-white'} to={'/login?next='+encodeURIComponent('/users/'+id+'/storefront')}>{say('登入查看賣場','Sign in to view storefront')}</Link><button type="button" className={button+' bg-white'} onClick={goBack}>{fromListing?say('返回商品','Back to item'):say('返回','Back')}</button></div></section>;
+}
 function Session({id,userId,token}:{id:number;userId:number;token:string}){
  const goBack=useGoBack('/explore');
  const [data,setData]=useState<Storefront|null>(null),[tab,setTab]=useState<'items'|'about'>('items'),[busy,setBusy]=useState(false),[error,setError]=useState(''),[report,setReport]=useState(false),[confirmBlock,setConfirmBlock]=useState(false),[blockUnknown,setBlockUnknown]=useState(false),[reload,setReload]=useState(0);

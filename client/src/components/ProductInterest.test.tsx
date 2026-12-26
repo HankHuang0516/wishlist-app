@@ -2,7 +2,10 @@ import { cleanup, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { MemoryRouter } from 'react-router-dom';
 import { AuthContext } from '../context/AuthContext';
+import { useInterestOperation } from '../lib/useInterestOperation';
 import ProductInterest, { ProductInterestProvider } from './ProductInterest';
+
+vi.mock('../lib/useInterestOperation', async original => { const module = await original<typeof import('../lib/useInterestOperation')>(); return { ...module, useInterestOperation: vi.fn(module.useInterestOperation) }; });
 
 /* The counts under a product are public. A browser that holds a sign-in asks for them with it, to learn the
  * account's own like as well; when the server no longer accepts that sign-in, the counts are still there to be read.
@@ -58,5 +61,17 @@ describe('the number of people asking', () => {
     accepted = true; answer({ inquiringCount: null }); show();
     expect(await screen.findByText('3 人喜歡')).toBeInTheDocument();
     expect(screen.getByText('— 人代問中')).toBeInTheDocument();
+  });
+});
+
+describe('a like that could not be read or confirmed', () => {
+  const operation = { pending: null, ready: true, busy: false, issue: '', unanswered: false, toggle: vi.fn(), recover: vi.fn(), reload: vi.fn() };
+  const at = (path: string, over: object) => { vi.mocked(useInterestOperation).mockReturnValue({ ...operation, ...over });
+    render(<MemoryRouter initialEntries={[path]}><AuthContext.Provider value={member}><ProductInterestProvider><p>page</p></ProductInterestProvider></AuthContext.Provider></MemoryRouter>); };
+  it.each([['/explore', { issue: 'restore' }], ['/explore', { pending: 'x', issue: 'unknown' }], ['/chat', { pending: 'x', issue: 'unknown', unanswered: true }]])('covers nothing on %s with %j', (path, over) => {
+    at(path, over); expect(screen.getByText('page')).toBeVisible(); expect(screen.queryByRole('complementary')).not.toBeInTheDocument();
+  });
+  it('asks elsewhere once several tries have gone unanswered', () => {
+    at('/explore', { pending: 'x', issue: 'unknown', unanswered: true }); expect(screen.getByRole('complementary', { name: '喜歡操作待核對' })).toHaveTextContent('剛才按的「喜歡」還不知道有沒有成功。');
   });
 });

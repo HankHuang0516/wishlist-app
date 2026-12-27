@@ -173,6 +173,13 @@ test('Hank 2026-10-30 broader identity: short model codes and Apple families, ne
  expect(retailIdentity({...e,title:'Apple Watch Series 8 45mm LTE 不鏽鋼 銀'})).toBe('apple:watch:series8:45mm:lte:stainless');
  expect(retailIdentity({...e,title:'Apple Watch 愛馬仕 Hermès Ultra 3 49mm 銀鈦金屬'})).toBeNull();
  expect(retailIdentity({...e,title:'Apple Watch 運動型錶帶 45mm 午夜色'})).toBeNull(); // a strap is not a 45th-generation watch
+ // 2026-12-27 (#1207): a strap sold on its own must not borrow the whole watch's reference price;
+ // a watch sold with its strap keeps the watch identity.
+ expect(retailIdentity({...e,title:'Apple Watch Ultra 49mm 深土棕色越野錶環'})).toBeNull();
+ expect(retailIdentity({...e,title:'Apple Watch Ultra 49mm 越野錶帶'})).toBeNull();
+ expect(retailIdentity({...e,title:'Apple Watch Series 10 46mm 運動型錶帶 午夜色'})).toBeNull();
+ expect(retailIdentity({...e,title:'Apple Watch Ultra 49mm Trail Loop band'})).toBeNull();
+ expect(retailIdentity({...e,title:'Apple Watch Ultra 3 LTE 49mm＋黑越野錶環'})).toBe('apple:watch:ultra3:49mm:lte');
  expect(retailIdentity({...e,title:'Apple iPad mini（A17 Pro）Wi-Fi 128GB 星光色'})).toBe('apple:ipad-mini:a17pro:wifi:128gb');
  expect(retailIdentity({...e,title:'Apple MacBook Air 13 2020 M1 8GB/256GB 灰'})).toBe('apple:macbook-air:13:m1:256gb');
  expect(retailIdentity({...e,title:'Apple iPhone Air 256GB 天藍'})).toBe('apple:iphone-air:256gb');

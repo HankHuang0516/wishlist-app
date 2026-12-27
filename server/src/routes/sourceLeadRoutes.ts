@@ -1,3 +1,4 @@
+import { beforeToStore } from '../lib/recordEventBefore';
 import { queuePush } from '../lib/pushOutbox';
 import { reserveInquiry, InquiryAllowanceError } from '../lib/inquiryAllowance';
 import { refreshBilling, verifiedPremium } from '../lib/billingService';
@@ -126,7 +127,7 @@ export function createSourceLeadAdmin(getCredential: () => unknown = () => proce
             // Only DB_MASTER records get a SourceLeadRecordEvent, like SAVE/PUBLISH/REOPEN/PHOTOS:
             // the event FK is onDelete Restrict, so writing one for a general (ARCHIVE) lead would
             // block any later deletion of that lead. General leads keep evidence.withdrawalRef.
-            if (row.recordOrigin === 'DB_MASTER') await tx.sourceLeadRecordEvent.create({ data: { actorKeyId, leadId: saved.id, operationId: randomUUID(), action: 'WITHDRAW', requestHash: digest({ action: 'WITHDRAW', id: saved.id, reasonRef: b.reasonRef }), appliedRevision: saved.recordRevision, beforeSnapshot: JSON.parse(JSON.stringify(recordSnapshot(row))), afterSnapshot: JSON.parse(JSON.stringify({ record: recordSnapshot(saved), result: { withdrawn: true, reasonRef: b.reasonRef } })) } }); });
+            if (row.recordOrigin === 'DB_MASTER') await tx.sourceLeadRecordEvent.create({ data: { actorKeyId, leadId: saved.id, operationId: randomUUID(), action: 'WITHDRAW', requestHash: digest({ action: 'WITHDRAW', id: saved.id, reasonRef: b.reasonRef }), appliedRevision: saved.recordRevision, beforeSnapshot: await beforeToStore(tx, row), afterSnapshot: JSON.parse(JSON.stringify({ record: recordSnapshot(saved), result: { withdrawn: true, reasonRef: b.reasonRef } })) } }); });
         return res.json({ withdrawn: true });
     }
     catch (e) {

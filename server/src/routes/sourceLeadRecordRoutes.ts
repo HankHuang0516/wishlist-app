@@ -9,6 +9,7 @@ import {ListingFlickrStorage} from '../lib/listingFlickrStorage';
 import {SOURCE_PHOTO_LIMIT} from '../lib/sourcePhotoInventory';
 import {recordPhotoEvidence,signPhotoReceipt,verifyPhotoReceipt} from '../lib/sourceRecordPhotos';
 import {isListingId} from '../lib/listingRules';
+import {beforeToStore,withBefore} from '../lib/recordEventBefore';
 import {parseRecordFacts,parseRecordPublication,recordSnapshot,recordStateHash,exportCsv} from '../lib/sourceLeadRecords';
 const json=(v:unknown)=>JSON.parse(JSON.stringify(v)) as Prisma.InputJsonValue;
 const fail=(res:Response,e:unknown)=>res.status(e instanceof LeadError?409:503).json({errorCode:e instanceof LeadError?e.message:'SOURCE_RECORD_UNAVAILABLE'});
@@ -91,7 +92,7 @@ export function createSourceLeadRecordRoutes(options:{draftOnly?:boolean}={}){
     }
     const receipt={id:saved.id,archiveItemId:saved.archiveItemId,revision:saved.recordRevision,stateHash:recordStateHash(saved),pendingHash:saved.pendingHash,status:saved.status,autoDisplay};
 
-    await tx.sourceLeadRecordEvent.create({data:{actorKeyId:actorKeyId(req),leadId:saved.id,operationId:op,action:autoAllowed?'AUTO_REFERENCE_SAVE':'SAVE',requestHash,appliedRevision:saved.recordRevision,sourceCheckRef:(!options.draftOnly||autoDisplay.state==='DISPLAYED')?input.facts.evidence.sourceCheckRef??null:null,sourceCheckedAt:(!options.draftOnly||autoDisplay.state==='DISPLAYED')&&input.facts.checkedAt?new Date(input.facts.checkedAt):null,sourceUrl:input.facts.canonicalUrl,beforeSnapshot:old?json(recordSnapshot(old)):Prisma.DbNull,afterSnapshot:json({record:recordSnapshot(saved),result:receipt,skipped,...(options.draftOnly?{actor:{sessionRef:res.locals.manager.id,scope:res.locals.manager.scope}}:{})})}});
+    await tx.sourceLeadRecordEvent.create({data:{actorKeyId:actorKeyId(req),leadId:saved.id,operationId:op,action:autoAllowed?'AUTO_REFERENCE_SAVE':'SAVE',requestHash,appliedRevision:saved.recordRevision,sourceCheckRef:(!options.draftOnly||autoDisplay.state==='DISPLAYED')?input.facts.evidence.sourceCheckRef??null:null,sourceCheckedAt:(!options.draftOnly||autoDisplay.state==='DISPLAYED')&&input.facts.checkedAt?new Date(input.facts.checkedAt):null,sourceUrl:input.facts.canonicalUrl,beforeSnapshot:old?await beforeToStore(tx,old):Prisma.DbNull,afterSnapshot:json({record:recordSnapshot(saved),result:receipt,skipped,...(options.draftOnly?{actor:{sessionRef:res.locals.manager.id,scope:res.locals.manager.scope}}:{})})}});
     results.push(receipt);
    }
    return {operationId:op,replayed:false,results,skipped,qualifiedSupplyAdded:0};
@@ -114,7 +115,7 @@ export function createSourceLeadRecordRoutes(options:{draftOnly?:boolean}={}){
     const changed=await tx.externalSourceLead.updateMany({where:{id:old.id,recordRevision:old.recordRevision,updatedAt:old.updatedAt,status:old.status,pendingHash:old.pendingHash},data:{...parsed,recordOrigin:'DB_MASTER',recordRevision:nextRevision,status:'PUBLISHED',sourceClaimState:'UNKNOWN',pendingFacts:Prisma.DbNull,pendingHash:null,pendingEvidenceRef:null,...(parsed.contentHash!==old.contentHash?{sellerRoute:Prisma.DbNull}:{})}});if(changed.count!==1)throw new LeadError('RECORD_STATE_CONFLICT');
     const saved=await tx.externalSourceLead.findUniqueOrThrow({where:{id:old.id}});
     const receipt={id:saved.id,archiveItemId:saved.archiveItemId,revision:saved.recordRevision,stateHash:recordStateHash(saved),contentHash:saved.contentHash,status:saved.status};
-    await tx.sourceLeadRecordEvent.create({data:{actorKeyId:actorKeyId(req),leadId:saved.id,operationId:op,action:'PUBLISH',requestHash,appliedRevision:nextRevision,beforeSnapshot:json(recordSnapshot(old)),afterSnapshot:json({record:recordSnapshot(saved),result:receipt})}});
+    await tx.sourceLeadRecordEvent.create({data:{actorKeyId:actorKeyId(req),leadId:saved.id,operationId:op,action:'PUBLISH',requestHash,appliedRevision:nextRevision,beforeSnapshot:await beforeToStore(tx,old),afterSnapshot:json({record:recordSnapshot(saved),result:receipt})}});
     results.push(receipt);
    }
    return {operationId:op,replayed:false,results,sourceReferencesPublished:results.length,qualifiedSupplyAdded:0};
@@ -153,7 +154,7 @@ export function createSourceLeadRecordRoutes(options:{draftOnly?:boolean}={}){
     const changed=await tx.externalSourceLead.updateMany({where:{id:old.id,recordRevision:old.recordRevision,updatedAt:old.updatedAt,status:'WITHDRAWN'},data:{status:'PRIVATE_PENDING',sourceClaimState:'UNKNOWN',pendingFacts:json(input.facts),pendingHash:digest(input.facts),pendingEvidenceRef:null,recordRevision:nextRevision}});if(changed.count!==1)throw new LeadError('RECORD_STATE_CONFLICT');
     const saved=await tx.externalSourceLead.findUniqueOrThrow({where:{id:old.id}});
     const receipt={id:saved.id,archiveItemId:saved.archiveItemId,revision:saved.recordRevision,stateHash:recordStateHash(saved),pendingHash:saved.pendingHash,status:saved.status};
-    await tx.sourceLeadRecordEvent.create({data:{actorKeyId:actorKeyId(req),leadId:saved.id,operationId:op,action:'REOPEN',requestHash,appliedRevision:nextRevision,sourceCheckRef:sourceRef,sourceCheckedAt:new Date(input.facts.checkedAt),sourceUrl:input.facts.canonicalUrl,beforeSnapshot:json(recordSnapshot(old)),afterSnapshot:json({record:recordSnapshot(saved),result:receipt})}});
+    await tx.sourceLeadRecordEvent.create({data:{actorKeyId:actorKeyId(req),leadId:saved.id,operationId:op,action:'REOPEN',requestHash,appliedRevision:nextRevision,sourceCheckRef:sourceRef,sourceCheckedAt:new Date(input.facts.checkedAt),sourceUrl:input.facts.canonicalUrl,beforeSnapshot:await beforeToStore(tx,old),afterSnapshot:json({record:recordSnapshot(saved),result:receipt})}});
     results.push(receipt);
    }
    return {operationId:op,replayed:false,results,recordsReopened:results.length,sourceReferencesPublished:0,qualifiedSupplyAdded:0};
@@ -191,7 +192,7 @@ export function createSourceLeadRecordRoutes(options:{draftOnly?:boolean}={}){
    const changed=await tx.externalSourceLead.updateMany({where:{id:old.id,recordRevision:old.recordRevision,updatedAt:old.updatedAt,status:old.status},data});if(changed.count!==1)throw new LeadError('RECORD_STATE_CONFLICT');
    const saved=await tx.externalSourceLead.findUniqueOrThrow({where:{id:old.id}});
    const receipt={id:saved.id,archiveItemId:saved.archiveItemId,revision:saved.recordRevision,stateHash:recordStateHash(saved),status:saved.status,photos:(evidence as any).media.length};
-   await tx.sourceLeadRecordEvent.create({data:{actorKeyId:actorKeyId(req),leadId:saved.id,operationId:op,action:'PHOTOS',requestHash,appliedRevision:saved.recordRevision,beforeSnapshot:json(recordSnapshot(old)),afterSnapshot:json({record:recordSnapshot(saved),result:receipt})}});
+   await tx.sourceLeadRecordEvent.create({data:{actorKeyId:actorKeyId(req),leadId:saved.id,operationId:op,action:'PHOTOS',requestHash,appliedRevision:saved.recordRevision,beforeSnapshot:await beforeToStore(tx,old),afterSnapshot:json({record:recordSnapshot(saved),result:receipt})}});
    return {operationId:op,replayed:false,results:[receipt],qualifiedSupplyAdded:0};
   });return res.json(result);
  }catch(e){return fail(res,e);}});
@@ -220,7 +221,7 @@ export function createSourceLeadRecordRoutes(options:{draftOnly?:boolean}={}){
   if(!Number.isSafeInteger(limit)||limit<1||limit>100||cursor&&!isListingId(cursor))throw new LeadError('INVALID_HISTORY_QUERY');
   if(cursor&&!await prisma.sourceLeadRecordEvent.findFirst({where:{id:cursor,leadId:String(req.params.id)}}))throw new LeadError('HISTORY_CURSOR_INVALID');
   const rows=await prisma.sourceLeadRecordEvent.findMany({where:{leadId:String(req.params.id)},orderBy:[{createdAt:'asc'},{id:'asc'}],take:limit+1,...(cursor?{cursor:{id:cursor},skip:1}:{})});
-  return res.json({items:rows.slice(0,limit),nextCursor:rows.length>limit?rows[limit-1].id:null});
+  return res.json({items:await withBefore(prisma,rows.slice(0,limit)),nextCursor:rows.length>limit?rows[limit-1].id:null});
  }catch(e){return fail(res,e);}});
  router.get('/:id/export',async(req,res)=>{if(options.draftOnly)return res.status(403).json({errorCode:'MANAGER_EXPORT_NOT_ALLOWED'});try{
   if(!isListingId(req.params.id)||Object.keys(req.query).some(k=>k!=='format')||req.query.format&&!['json','csv'].includes(String(req.query.format)))throw new LeadError('INVALID_EXPORT_QUERY');

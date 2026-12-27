@@ -36,6 +36,24 @@ describe('same DB record save -> review -> publication (isolated only)',()=>{
   const exported=await http.get('/admin/records/'+r.id+'/export?format=json').set('x-admin-key',admin);expect(exported.body.backupOnly).toBe(true);expect(exported.body.record.id).toBe(r.id);expect(exported.body.authoritativeStore).toBe('DATABASE');
   expect((await http.post('/admin/import').set('x-admin-key',admin).send({items:[{...f,archiveItemId:id,libraryFileId:'libfile_'+'a'.repeat(32),archiveVersion:1,archiveSha256:'a'.repeat(64)}],dryRun:false})).body.errorCode).toBe('DB_RECORD_USE_RECORDS_ROUTE');
  });
+ test('history gives every before in full while the table stores only those that the previous event does not already hold',async()=>{
+  const id=prefix+randomUUID(),f=facts(id),s=await save(id,f),r=(await get(s.body.results[0].id)).body;
+  expect((await publish(r)).status).toBe(200);
+  const live=(await get(r.id)).body;expect((await save(id,{...f,title:'合成改過標題'},live)).status).toBe(200);
+  // Changed without an event, so the next event has to keep what it saw.
+  await prisma.externalSourceLead.update({where:{id:r.id},data:{pendingEvidenceRef:'source:synthetic-changed-outside'}});
+  expect((await publish((await get(r.id)).body)).status).toBe(200);
+  const withdrawn=await http.post('/admin/'+r.id+'/withdraw').set('x-admin-key',admin).send({reasonRef:'review:synthetic-withdraw'});expect(withdrawn.status).toBe(200);
+  const stored=await prisma.sourceLeadRecordEvent.findMany({where:{leadId:r.id},orderBy:[{createdAt:'asc'},{id:'asc'}]});
+  expect(stored.map(e=>[e.action,e.beforeSnapshot!==null])).toEqual([['SAVE',false],['PUBLISH',false],['SAVE',false],['PUBLISH',true],['WITHDRAW',false]]);
+  const read=(q:string)=>http.get('/admin/records/'+r.id+'/history?'+q).set('x-admin-key',admin),all=(await read('limit=100')).body.items;
+  expect(all.map((e:any)=>e.beforeSnapshot?.status??null)).toEqual([null,'PRIVATE_PENDING','PUBLISHED','PUBLISHED','PUBLISHED']);
+  for(const i of [1,2,4])expect(all[i].beforeSnapshot).toEqual(all[i-1].afterSnapshot.record);
+  expect(all[3].beforeSnapshot).toEqual({...all[2].afterSnapshot.record,pendingEvidenceRef:'source:synthetic-changed-outside',updatedAt:all[3].beforeSnapshot.updatedAt});
+  // The same answer one page at a time, where the previous event is on another page.
+  const paged:any[]=[];let cursor='';do{const page=(await read('limit=1'+(cursor&&'&cursor='+cursor))).body;paged.push(...page.items);cursor=page.nextCursor??'';}while(cursor);
+  expect(paged).toEqual(all);
+ });
  test('current DB state conflict and source-reference retiming reject; an older source check still publishes (no passive expiry)',async()=>{const id=prefix+randomUUID(),f=facts(id),s=await save(id,f),r=(await get(s.body.results[0].id)).body;expect((await save(id,f,{...r,recordRevision:99})).body.errorCode).toBe('RECORD_STATE_CONFLICT');expect((await save(id,{...f,checkedAt:new Date(Date.now()-15*86400000).toISOString()},r)).body.errorCode).toBe('SOURCE_CHECK_REFERENCE_TIME_CONFLICT');const stale={...f,checkedAt:new Date(Date.now()-15*86400000).toISOString(),evidence:{...f.evidence,sourceCheckRef:'source:synthetic-new-stale'}};const ss=await save(id,stale,r);expect(ss.status).toBe(200);const rr=(await get(r.id)).body;expect((await publish(rr)).status).toBe(200);expect((await http.get('/leads/'+r.id)).status).toBe(200);});
  test('existing expired published UUID and historical archive preserved; sold signal cannot resurrect',async()=>{
   const id=prefix+randomUUID(),f=facts(id);const {sourceCheckRef,...legacyEvidence}=f.evidence;

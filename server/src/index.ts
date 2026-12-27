@@ -59,6 +59,8 @@ import { startPublicCatalogWorker } from './lib/publicCatalog';
 import { startGiftWatchWorker } from './lib/giftWatch';
 
 import helmet from 'helmet';
+import prisma from './lib/prisma';
+import { createHealthRoutes } from './routes/healthRoutes';
 import { configureProxyTrust } from './lib/proxyTrust';
 import { clientFiles } from './lib/clientFiles';
 import { compressResponses } from './middleware/compressResponses';
@@ -95,6 +97,9 @@ app.use(helmet({
 configureProxyTrust(app);
 // Before every route, so that all of their answers go through it.
 app.use(compressResponses());
+
+// Ahead of the request limits: the host asks once a second while a new version starts.
+app.use('/api/health', createHealthRoutes(prisma));
 
 const clientBuildPath = path.join(__dirname, '../../client/dist');
 app.use(accountReadBudget(authenticateToken));

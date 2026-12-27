@@ -9,7 +9,7 @@ export default {
             colors: {
                 muji: {
                     primary: '#2D2D2D',
-                    secondary: '#8E8E8E',
+                    secondary: '#595959',
                     accent: '#7F0019',
                     bg: '#F9F9F9',
                     paper: '#FFFFFF',

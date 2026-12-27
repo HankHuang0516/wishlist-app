@@ -111,3 +111,56 @@ it('observes Retry-After without automatically resuming when the wait expires',a
  render(<MemoryRouter><SourceLeadMapPage/></MemoryRouter>);await act(async()=>{});const button=screen.getByRole('button',{name:'重新讀取商品'});expect(button).toBeDisabled();const calls=f.mock.calls.length;
  limited=false;await act(async()=>{await vi.advanceTimersByTimeAsync(3000)});expect(button).toBeEnabled();expect(f).toHaveBeenCalledTimes(calls);await act(async()=>fireEvent.click(button));expect(screen.getByText('1 件商品，分布在 1 個地點')).toBeTruthy();
 });
+
+import { clusterMapPoints, placeCountLabels, MAP_VIEW } from '../lib/sourceLeadMap';
+describe('map framing, clustering and labels (#1190)', () => {
+  const place = (id: string, latitude: number, longitude: number, count: number, publicPlaceName: string) =>
+    ({ id, latitude, longitude, count, publicPlaceName });
+  const places = [
+    place('11111111-1111-4111-8111-000000000001', 24.183, 120.627, 3372, '臺中市概略示意位置'),
+    place('11111111-1111-4111-8111-000000000002', 24.075, 120.569, 275, '彰化縣概略示意位置'),
+    place('11111111-1111-4111-8111-000000000003', 24.823, 120.949, 143, '新竹市概略示意位置'),
+    place('11111111-1111-4111-8111-000000000004', 24.838, 120.995, 81, '新竹縣概略示意位置'),
+    place('11111111-1111-4111-8111-000000000005', 25.032, 121.520, 1783, '臺北市概略示意位置'),
+    place('11111111-1111-4111-8111-000000000006', 25.012, 121.458, 2754, '新北市概略示意位置'),
+    place('11111111-1111-4111-8111-000000000007', 23.555, 119.592, 3, '澎湖縣概略示意位置'),
+    place('11111111-1111-4111-8111-000000000008', 24.430, 118.320, 7, '金門縣概略示意位置'),
+    place('11111111-1111-4111-8111-000000000009', 26.160, 119.950, 5, '連江縣概略示意位置'),
+  ];
+  it('keeps every place and item: clusters add up to the same totals, insets included', () => {
+    const clusters = clusterMapPoints(places);
+    expect(clusters.reduce((sum, c) => sum + c.count, 0)).toBe(places.reduce((sum, p) => sum + p.count, 0));
+    expect(clusters.reduce((sum, c) => sum + c.items.length, 0)).toBe(places.length);
+    expect(new Set(clusters.flatMap(c => c.items.map(i => i.id))).size).toBe(places.length);
+    expect(clusters.find(c => c.region === 'kinmen')?.count).toBe(7);
+    expect(clusters.find(c => c.region === 'matsu')?.count).toBe(5);
+    for (const c of clusters) {
+      expect(c.x).toBeGreaterThanOrEqual(MAP_VIEW.x); expect(c.x).toBeLessThanOrEqual(MAP_VIEW.x + MAP_VIEW.width);
+      expect(c.y).toBeGreaterThanOrEqual(MAP_VIEW.y); expect(c.y).toBeLessThanOrEqual(MAP_VIEW.y + MAP_VIEW.height);
+    }
+    const taichung = clusters.find(c => c.items.some(i => i.publicPlaceName?.startsWith('臺中')));
+    expect(taichung?.count).toBe(3372 + 275);
+    const hsinchu = clusters.find(c => c.items.some(i => i.publicPlaceName?.startsWith('新竹市')));
+    expect(hsinchu?.items.map(i => i.count).sort((a, b) => b - a)).toEqual([143, 81]);
+  });
+  it('count labels never cover each other', () => {
+    const labels = placeCountLabels(clusterMapPoints(places), c => c.count.toLocaleString() + '件');
+    for (let i = 0; i < labels.length; i++) for (let j = i + 1; j < labels.length; j++) {
+      const a = labels[i], b = labels[j];
+      expect(a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height).toBe(false);
+    }
+  });
+  it('a merged dot lists its places and choosing one selects it like a dot; keyboard works', async () => {
+    const a = { ...lead('a'), latitude: 24.823, longitude: 120.949, publicPlaceName: '新竹市概略示意位置' };
+    const b = { ...lead('b'), latitude: 24.838, longitude: 120.995, publicPlaceName: '新竹縣概略示意位置' };
+    vi.stubGlobal('fetch', backend([a, b]));
+    render(<MemoryRouter><SourceLeadMapPage /></MemoryRouter>);
+    await screen.findByText('2 件商品，分布在 2 個地點');
+    const dot = screen.getByRole('button', { name: /新竹市概略示意位置等2個地點/ });
+    fireEvent.keyDown(dot, { key: ' ' });
+    const choice = await screen.findByRole('button', { name: /新竹縣概略示意位置/ });
+    fireEvent.click(choice);
+    expect(await screen.findByRole('heading', { name: b.title })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: /關閉地點清單/ })).toBeNull();
+  });
+});

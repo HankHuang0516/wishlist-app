@@ -24,7 +24,7 @@ export const firstScreenExtras: Record<string, FirstScreenExtras> = {
   'listings/:id': { d: ['/listings/:id', '/discovery/products/listing/:id', '/product-interest?keys=listing%3A:id'] },
   'source-leads': {
     d: ['/source-leads/map', '/source-leads?presentation=1&photos=2&approximate=1'],
-    o: [106, 107].flatMap(x => [53, 54, 55].map(y => `https://tile.openstreetmap.org/7/${x}/${y}.png`)),
+    o: [212, 213, 214].flatMap(x => [108, 109, 110, 111].map(y => `https://tile.openstreetmap.org/8/${x}/${y}.png`)),
   },
 };
 

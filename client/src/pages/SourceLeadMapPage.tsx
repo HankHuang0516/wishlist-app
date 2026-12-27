@@ -1,3 +1,5 @@
+import { mapPoint, MAP_VIEW, INSETS, clusterMapPoints, placeCountLabels, type MapCluster } from '../lib/sourceLeadMap';
+export { mapPoint };
 import { sourceLocationLabel, parseLead, parseLeadMap, parseLeadPage, isLocatedLead, type SourceLead, type LocatedSourceLead, type SourceMapPoint } from '../lib/sourceLeadData';
 import { sourceLeadNotice, sourceLeadText as text } from '../lib/sourceLeadCopy';
 import { sourceDescription } from '../lib/sourceDescription';
@@ -8,10 +10,6 @@ import { isUuid } from '../lib/listingBatch';
 import { useEffect, useRef, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 
-export const mapPoint = (latitude: number, longitude: number) => ({
-  x: ((longitude + 180) / 360 * 128 - 106) * 256,
-  y: ((1 - Math.asinh(Math.tan(latitude * Math.PI / 180)) / Math.PI) / 2 * 128 - 53) * 256,
-});
 // The server decides freshness (archive leads keep 14 days; DB records stay until a recheck withdraws them).
 export function currentLead(lead: Pick<SourceLead, 'postedEarliestAt' | 'postedLatestAt' | 'checkedAt'>, now = Date.now()) {
   const lower = Date.parse(lead.postedEarliestAt ?? ''), upper = Date.parse(lead.postedLatestAt ?? ''), checked = Date.parse(lead.checkedAt);
@@ -135,7 +133,13 @@ export default function SourceLeadMapPage() {
     return () => controller.abort();
   }, [loaded, listed, known, wanted]);
 
+  const [focused, setFocused] = useState<string | null>(null);
   const points = map.points, choices = selected && !items.includes(selected) ? [selected, ...items] : items;
+  const clusters = clusterMapPoints(points);
+  const labels = placeCountLabels(clusters, cluster => text('{count}件', { count: cluster.count.toLocaleString() }));
+  const openCluster = clusters.find(cluster => cluster.key === params.get('cluster') && cluster.items.length > 1);
+  const openPlace = (item: SourceMapPoint) => setParams({ id: item.id });
+  const openClusterList = (cluster: MapCluster) => setParams(previous => { const next = new URLSearchParams(previous); next.set('cluster', cluster.key); return next; });
   return <main className="max-w-6xl mx-auto p-4 space-y-4">
     <h1 className="text-2xl font-bold">{text('附近二手商品地圖')}</h1>
     <p>{text('這些是別的網站上的商品，有沒有貨、在哪裡面交，請先問賣家。')}</p>
@@ -145,20 +149,55 @@ export default function SourceLeadMapPage() {
       <button type="button" disabled={busy || remaining > 0} className="min-h-11 rounded-xl border px-4 disabled:opacity-50" onClick={() => setRetry(value => value + 1)}>{text('重新讀取商品')}</button>
     </div>}
     <div className="grid md:grid-cols-2 gap-4"><div>
-      <div className="relative overflow-hidden border rounded" style={{ aspectRatio: '2/3' }} aria-label={text('台灣二手商品地圖')}>
-        <svg viewBox="0 0 512 768" role="img" aria-label={text('OpenStreetMap 台灣地圖')}>
+      <div className="relative overflow-hidden border rounded" style={{ aspectRatio: `${MAP_VIEW.width}/${MAP_VIEW.height}` }} aria-label={text('台灣二手商品地圖')}>
+        <svg viewBox={`${MAP_VIEW.x} ${MAP_VIEW.y} ${MAP_VIEW.width} ${MAP_VIEW.height}`} role="img" aria-label={text('OpenStreetMap 台灣地圖')} className="block h-full w-full" style={{ background: '#aad3df' }}>
           <title>{text('二手商品的大概位置')}</title>
-          {[106,107].flatMap(x => [53,54,55].map(y => <foreignObject key={`${x}-${y}`} x={(x-106)*256} y={(y-53)*256} width="256" height="256">
-            <img alt="" referrerPolicy="origin" src={`https://tile.openstreetmap.org/7/${x}/${y}.png`} width="256" height="256" />
-          </foreignObject>))}
-          {points.map(item => {
-            const point = mapPoint(item.latitude, item.longitude);
-            return <g key={item.id} role="button" tabIndex={0} aria-label={item.publicPlaceName ?? undefined} onClick={() => setParams({ id: item.id })} onKeyDown={event => { if (event.key === 'Enter') setParams({ id: item.id }); }}>
-              <circle cx={point.x} cy={point.y} r="9" fill="#2563eb" /><text x={point.x+12} y={point.y} fontSize="12" fill="#111">{text('{count}件', { count: item.count })}</text>
+          <defs>{(Object.keys(INSETS) as ('kinmen' | 'matsu')[]).map(region => <clipPath key={region} id={`inset-${region}`}>
+            <rect x={INSETS[region].x} y={INSETS[region].y} width={INSETS[region].width} height={INSETS[region].height} rx="10" />
+          </clipPath>)}</defs>
+          {[212, 213, 214].flatMap(x => [108, 109, 110, 111].map(y =>
+            <foreignObject key={`${x}-${y}`} id={`tile-8-${x}-${y}`} x={(x - 212) * 256} y={(y - 108) * 256} width="256" height="256">
+              <img alt="" referrerPolicy="origin" src={`https://tile.openstreetmap.org/8/${x}/${y}.png`} width="256" height="256" />
+            </foreignObject>))}
+          {(Object.keys(INSETS) as ('kinmen' | 'matsu')[]).filter(region => clusters.some(cluster => cluster.region === region)).map(region => {
+            const box = INSETS[region], centre = mapPoint(...box.centre), scale = 0.55, tileOrigin = region === 'kinmen' ? { x: 0, y: 512 } : { x: 256, y: 0 };
+            return <g key={region}>
+              <rect x={box.x} y={box.y} width={box.width} height={box.height} rx="10" fill="#aad3df" stroke="#fff" strokeWidth="3" />
+              <g clipPath={`url(#inset-${region})`}>
+                <foreignObject x={box.x + box.width / 2 - (centre.x - tileOrigin.x) * scale} y={box.y + box.height / 2 - (centre.y - tileOrigin.y) * scale} width={256 * scale} height={256 * scale}>
+                  <img alt="" referrerPolicy="origin" src={`https://tile.openstreetmap.org/8/${region === 'kinmen' ? '212/110' : '213/108'}.png`} width={256 * scale} height={256 * scale} />
+                </foreignObject>
+              </g>
+              <rect x={box.x} y={box.y} width={box.width} height={box.height} rx="10" fill="none" stroke="#fff" strokeWidth="3" />
+              <text x={box.x + 14} y={box.y + 24} fontSize="19" fontWeight="700" fill="#111" stroke="#fff" strokeWidth="4" paintOrder="stroke">{text(region === 'kinmen' ? '金門' : '馬祖')}</text>
+            </g>;
+          })}
+          {labels.map(({ cluster, text: label, x, y, width, height }) => {
+            const single = cluster.items.length === 1, first = cluster.items[0];
+            const activate = () => single ? openPlace(first) : openClusterList(cluster);
+            return <g key={cluster.key} role="button" tabIndex={0} className="cursor-pointer focus:outline-none"
+              aria-label={single ? first.publicPlaceName ?? undefined : text('{name}等{places}個地點，共{count}件', { name: first.publicPlaceName ?? '', places: cluster.items.length, count: cluster.count })}
+              onClick={activate} onFocus={() => setFocused(cluster.key)} onBlur={() => setFocused(null)}
+              onKeyDown={event => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); activate(); } }}>
+              <circle cx={cluster.x} cy={cluster.y} r="38" fill="transparent" />
+              {focused === cluster.key && <circle cx={cluster.x} cy={cluster.y} r="24" fill="none" stroke="#111" strokeWidth="3" />}
+              <circle cx={cluster.x} cy={cluster.y} r={single ? 13 : 17} fill="#2563eb" stroke="#fff" strokeWidth="3" />
+              <rect x={x} y={y} width={width} height={height} rx="15" fill="#fff" stroke="#2563eb" strokeWidth="1.5" />
+              <text x={x + width / 2} y={y + height / 2} fontSize="19" fontWeight="600" fill="#111" textAnchor="middle" dominantBaseline="central">{label}</text>
             </g>;
           })}
         </svg>
       </div>
+      {openCluster && <section aria-label={text('選擇地點')} className="space-y-2 rounded-2xl border border-stone-200 bg-white p-3">
+        <div className="flex items-center justify-between gap-3">
+          <h2 className="font-semibold">{text('{places} 個地點，共 {count} 件', { places: openCluster.items.length, count: openCluster.count })}</h2>
+          <button type="button" className="min-h-11 rounded-xl border px-4" onClick={() => setParams(previous => { const next = new URLSearchParams(previous); next.delete('cluster'); return next; })}>{text('關閉地點清單')}</button>
+        </div>
+        {openCluster.items.map(item => <button key={item.id} type="button" onClick={() => openPlace(item)}
+          className="flex min-h-11 w-full items-center justify-between gap-3 rounded-xl border border-stone-200 px-4 text-left">
+          <span>{item.publicPlaceName}</span><span className="font-semibold">{text('{count}件', { count: item.count.toLocaleString() })}</span>
+        </button>)}
+      </section>}
       <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">© OpenStreetMap contributors · ODbL</a>
       <p>{text('地圖上的點只是大概位置，不是取貨地點。')}</p>
     </div><div className="space-y-3">

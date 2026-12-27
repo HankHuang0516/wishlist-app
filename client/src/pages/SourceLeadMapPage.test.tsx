@@ -15,7 +15,7 @@ const page=(items= [lead()],nextCursor:string|null=null)=>({ok:true,status:200,j
 const summary=(leads=[lead()])=>{const points=new Map<string,{id:string;latitude:number;longitude:number;count:number;publicPlaceName:string|null}>();for(const l of leads){const key=l.latitude+','+l.longitude,point=points.get(key);if(point)point.count++;else points.set(key,{id:l.id,latitude:l.latitude!,longitude:l.longitude!,count:1,publicPlaceName:l.publicPlaceName});}return {ok:true,status:200,json:async()=>({enabled:true,total:leads.length,points:[...points.values()]})};};
 const backend=(all=[lead()],size=25)=>vi.fn(async(url:string,_init?:RequestInit)=>{const u=new URL(url,'https://example.invalid');
  if(u.pathname.endsWith('/source-leads/map'))return summary(all);
- if(u.pathname.endsWith('/source-leads')){const cursor=u.searchParams.get('cursor'),start=cursor?all.findIndex(l=>l.id===cursor)+1:0,items=all.slice(start,start+size);return page(items,start+size<all.length?items[items.length-1].id:null);}
+ if(u.pathname.endsWith('/source-leads')){const bbox=u.searchParams.get('bbox')?.split(',').map(Number);const pool=bbox?all.filter(l=>l.longitude!>=bbox[0]&&l.longitude!<=bbox[2]&&l.latitude!>=bbox[1]&&l.latitude!<=bbox[3]):all;const cursor=u.searchParams.get('cursor'),start=cursor?pool.findIndex(l=>l.id===cursor)+1:0,items=pool.slice(start,start+size);return page(items,start+size<pool.length?items[items.length-1].id:null);}
  const one=all.find(l=>u.pathname.endsWith('/source-leads/'+l.id));return one?{ok:true,status:200,json:async()=>one}:{ok:false,status:404,json:async()=>({})};});
 const paths=(f:{mock:{calls:unknown[][]}})=>f.mock.calls.map(call=>String(call[0]).replace(/^.*\/api/,''));
 describe('existing card → contact seller → contextual Wishlist AI chat',()=>{
@@ -33,14 +33,17 @@ describe('existing card → contact seller → contextual Wishlist AI chat',()=>
   const a=lead('a'),b={...lead('b'),latitude:25.04,longitude:121.55,publicPlaceName:'另一個公開地點'},f=backend([a,b],1);vi.stubGlobal('fetch',f);render(<MemoryRouter><SourceLeadMapPage/></MemoryRouter>);
   await screen.findByText('2 件商品，分布在 2 個地點');expect(screen.getByRole('heading',{name:a.title})).toBeTruthy();expect(screen.queryByRole('button',{name:'查看 '+b.title})).toBeNull();
   fireEvent.click(screen.getByRole('button',{name:'另一個公開地點'}));await screen.findByRole('heading',{name:b.title});
-  expect(paths(f)[2]).toBe('/source-leads/'+b.id+'?presentation=1&photos=2&approximate=1');expect(f).toHaveBeenCalledTimes(3);
-  expect((screen.getByLabelText('選擇商品') as HTMLSelectElement).value).toBe(b.id);expect(screen.getByRole('button',{name:'載入更多商品（已顯示 1／2 件）'})).toBeTruthy();
-  fireEvent.click(screen.getByRole('button',{name:'公開地點'}));expect(screen.getByRole('heading',{name:a.title})).toBeTruthy();expect(f).toHaveBeenCalledTimes(3);});
+  expect(paths(f)[2]).toContain('/source-leads/map');expect(paths(f)[3]).toContain('bbox=');
+  expect((screen.getByLabelText('選擇商品') as HTMLSelectElement).value).toBe(b.id);
+  expect(screen.queryByRole('button',{name:'查看 '+a.title})).toBeNull();expect(screen.getByRole('button',{name:'查看 '+b.title})).toBeTruthy();
+  fireEvent.click(screen.getByRole('button',{name:'公開地點'}));await screen.findByRole('heading',{name:a.title});
+  expect(screen.queryByRole('button',{name:'查看 '+b.title})).toBeNull();});
  it('a place whose lead can no longer be read keeps the listed selection and claims nothing about it',async()=>{
   const a=lead('a'),gone={...lead('b'),latitude:25.04,longitude:121.55,publicPlaceName:'已撤下的地點'},f=backend([a],25);const places=summary([a,gone]);
   vi.stubGlobal('fetch',vi.fn(async(url:string,init?:RequestInit)=>String(url).endsWith('/source-leads/map')?places:f(url,init)));render(<MemoryRouter><SourceLeadMapPage/></MemoryRouter>);
   await screen.findByText('2 件商品，分布在 2 個地點');fireEvent.click(screen.getByRole('button',{name:'已撤下的地點'}));await waitFor(()=>expect(f.mock.calls.some(call=>String(call[0]).includes(gone.id))).toBe(true));
-  expect(screen.getByRole('heading',{name:a.title})).toBeTruthy();expect(screen.queryByRole('heading',{name:gone.title})).toBeNull();expect(screen.queryByRole('alert')).toBeNull();});
+  expect(screen.queryByRole('heading',{name:gone.title})).toBeNull();expect(screen.queryByRole('alert')).toBeNull();
+  fireEvent.click(await screen.findByRole('button',{name:'看全部地點'}));expect(await screen.findByRole('heading',{name:a.title})).toBeTruthy();});
 });
 
 it('county illustration shows no pickup address, distance or navigation',async()=>{vi.stubGlobal('fetch',backend([{...lead('county'),county:'桃園市',district:'桃園區',locationPrecision:'COUNTY_ILLUSTRATION',publicPlaceName:'桃園市概略示意位置',publicAddress:'桃園市（概略位置，非取貨點）'}]));render(<MemoryRouter><SourceLeadMapPage/></MemoryRouter>);await screen.findByText('桃園市（概略位置，非取貨點）');expect(screen.getByText('地圖上的點只是大概位置，不是取貨地點。')).toBeTruthy();expect(screen.queryByRole('link',{name:/導航/})).toBeNull();expect(screen.queryByText(/距離.*公里/)).toBeNull();});
@@ -163,4 +166,26 @@ describe('map framing, clustering and labels (#1190)', () => {
     expect(await screen.findByRole('heading', { name: b.title })).toBeTruthy();
     expect(screen.queryByRole('button', { name: /關閉地點清單/ })).toBeNull();
   });
+});
+
+it('choosing a city filters the list to that city only (#1190 return)', async () => {
+  const tc = { ...lead('a'), latitude: 24.183, longitude: 120.627, publicPlaceName: '臺中市概略示意位置', title: '臺中商品' };
+  const kh = { ...lead('b'), latitude: 22.624, longitude: 120.321, publicPlaceName: '高雄市概略示意位置', title: '高雄商品' };
+  const hc = { ...lead('b'), id: '11111111-1111-4111-8111-000000000009', latitude: 24.823, longitude: 120.949, publicPlaceName: '新竹市概略示意位置', title: '新竹商品', media: [], photoCompleteness: undefined };
+  vi.stubGlobal('fetch', backend([kh, tc, hc]));
+  render(<MemoryRouter><SourceLeadMapPage /></MemoryRouter>);
+  await screen.findByText('3 件商品，分布在 3 個地點');
+  expect(screen.getByRole('button', { name: '查看 高雄商品' })).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', { name: '臺中市概略示意位置' }));
+  await screen.findByText('臺中市概略示意位置，共 1 件');
+  expect(screen.getByRole('button', { name: '查看 臺中商品' })).toBeTruthy();
+  expect(screen.queryByRole('button', { name: '查看 高雄商品' })).toBeNull();
+  expect(screen.queryByRole('button', { name: '查看 新竹商品' })).toBeNull();
+  expect(screen.getByRole('heading', { name: '臺中商品' })).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', { name: '新竹市概略示意位置' }));
+  await screen.findByText('新竹市概略示意位置，共 1 件');
+  expect(screen.getByRole('heading', { name: '新竹商品' })).toBeTruthy();
+  expect(screen.queryByRole('button', { name: '查看 高雄商品' })).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: '看全部地點' }));
+  expect(await screen.findByRole('button', { name: '查看 高雄商品' })).toBeTruthy();
 });

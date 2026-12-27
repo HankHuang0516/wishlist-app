@@ -32,6 +32,10 @@ export default function SourceLeadMapPage() {
   const [retry, setRetry] = useState(0), [retryUntil, setRetryUntil] = useState(0), [clock, setClock] = useState(Date.now);
   const readMore = useRef<() => void>(() => {}), list = useRef<HTMLDivElement>(null), end = useRef<HTMLDivElement>(null);
   const wanted = params.get('id');
+  // A place chosen on the map filters the list to that place's box; without it the list is every place.
+  const boxParam = params.get('bbox');
+  const box = boxParam && boxParam.split(',').length === 4 && boxParam.split(',').every(v => Number.isFinite(Number(v))) ? boxParam : null;
+  const listUrl = LIST + (box ? '&bbox=' + encodeURIComponent(box) : '');
   const selected = items.find(item => item.id === wanted) ?? (picked && picked.id === wanted ? picked : undefined) ?? items[0];
   const remaining = Math.max(0, Math.ceil((retryUntil - clock) / 1000));
 
@@ -65,10 +69,10 @@ export default function SourceLeadMapPage() {
           if (after) used.add(after);
           count++;
         };
-        const next = async () => add(parseLeadPage(await publicApi(LIST + (after ? '&cursor=' + encodeURIComponent(after) : ''), { signal })));
+        const next = async () => add(parseLeadPage(await publicApi(listUrl + (after ? '&cursor=' + encodeURIComponent(after) : ''), { signal })));
         if (extend) await next();
         else {
-          const [places, first] = await Promise.all([publicApi('/source-leads/map', { signal }), publicApi(LIST, { signal })]);
+          const [places, first] = await Promise.all([publicApi('/source-leads/map', { signal }), publicApi(listUrl, { signal })]);
           summary = parseLeadMap(places);
           add(parseLeadPage(first));
           while (count < pages && after) {
@@ -111,7 +115,7 @@ export default function SourceLeadMapPage() {
     const timer = setInterval(foreground, 30_000);
     document.addEventListener('visibilitychange', foreground);
     return () => { stopped = true; readMore.current = () => {}; controller?.abort(); clearInterval(timer); document.removeEventListener('visibilitychange', foreground); };
-  }, [retry]);
+  }, [retry, listUrl]);
 
   // Reaching the end of the list reads the next page; the button below does the same without scrolling.
   useEffect(() => {
@@ -134,11 +138,16 @@ export default function SourceLeadMapPage() {
   }, [loaded, listed, known, wanted]);
 
   const [focused, setFocused] = useState<string | null>(null);
+  const clusterList = useRef<HTMLElement>(null);
+  const clusterKey = params.get('cluster');
+  useEffect(() => { if (clusterKey) clusterList.current?.scrollIntoView?.({ block: 'nearest' }); }, [clusterKey]);
   const points = map.points, choices = selected && !items.includes(selected) ? [selected, ...items] : items;
   const clusters = clusterMapPoints(points);
   const labels = placeCountLabels(clusters, cluster => text('{count}件', { count: cluster.count.toLocaleString() }));
   const openCluster = clusters.find(cluster => cluster.key === params.get('cluster') && cluster.items.length > 1);
-  const openPlace = (item: SourceMapPoint) => setParams({ id: item.id });
+  const chosenPlace = map.points.find(point => point.id === params.get('place'));
+  const openPlace = (item: SourceMapPoint) => setParams({ id: item.id, place: item.id, bbox: [item.longitude - 0.0001, item.latitude - 0.0001, item.longitude + 0.0001, item.latitude + 0.0001].join(',') });
+  const chooseLead = (id: string) => setParams(previous => { const next = new URLSearchParams(previous); next.set('id', id); return next; });
   const openClusterList = (cluster: MapCluster) => setParams(previous => { const next = new URLSearchParams(previous); next.set('cluster', cluster.key); return next; });
   return <main className="max-w-6xl mx-auto p-4 space-y-4">
     <h1 className="text-2xl font-bold">{text('附近二手商品地圖')}</h1>
@@ -188,7 +197,7 @@ export default function SourceLeadMapPage() {
           })}
         </svg>
       </div>
-      {openCluster && <section aria-label={text('選擇地點')} className="space-y-2 rounded-2xl border border-stone-200 bg-white p-3">
+      {openCluster && <section ref={clusterList} aria-label={text('選擇地點')} className="space-y-2 rounded-2xl border border-stone-200 bg-white p-3">
         <div className="flex items-center justify-between gap-3">
           <h2 className="font-semibold">{text('{places} 個地點，共 {count} 件', { places: openCluster.items.length, count: openCluster.count })}</h2>
           <button type="button" className="min-h-11 rounded-xl border px-4" onClick={() => setParams(previous => { const next = new URLSearchParams(previous); next.delete('cluster'); return next; })}>{text('關閉地點清單')}</button>
@@ -201,7 +210,11 @@ export default function SourceLeadMapPage() {
       <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">© OpenStreetMap contributors · ODbL</a>
       <p>{text('地圖上的點只是大概位置，不是取貨地點。')}</p>
     </div><div className="space-y-3">
-      <div ref={list} className="max-h-80 overflow-auto space-y-2" aria-label={text('商品清單')}>{items.map(item => <button key={item.id} onClick={() => setParams({ id: item.id })} aria-label={text('查看 {title}', { title: item.title })} className="flex w-full gap-3 rounded-2xl border border-stone-200 bg-white p-3 text-left">
+      {box && <div className="flex items-center justify-between gap-3 rounded-2xl border border-stone-200 bg-white p-3">
+        <span>{chosenPlace ? text('{name}，共 {count} 件', { name: chosenPlace.publicPlaceName ?? '', count: chosenPlace.count }) : text('只看選的地點')}</span>
+        <button type="button" className="min-h-11 rounded-xl border px-4" onClick={() => setParams(previous => { const next = new URLSearchParams(previous); next.delete('place'); next.delete('bbox'); return next; })}>{text('看全部地點')}</button>
+      </div>}
+      <div ref={list} className="max-h-80 overflow-auto space-y-2" aria-label={text('商品清單')}>{items.map(item => <button key={item.id} onClick={() => chooseLead(item.id)} aria-label={text('查看 {title}', { title: item.title })} className="flex w-full gap-3 rounded-2xl border border-stone-200 bg-white p-3 text-left">
         <ListingPhoto src={item.media?.[0]?.thumbnailUrl} alt={item.media?.[0]?.alt || item.title} />
         <span className="min-w-0 space-y-1"><span className="block text-xs text-stone-500">{text('外部來源 · 庫存待確認')}</span>
           <span className="block font-semibold text-stone-900">{item.title}</span><span className="block font-semibold text-blue-700">{sourceLeadPrice(item.publicFacts?.priceText, item.publicFacts?.currencyStatus)}</span>
@@ -209,9 +222,9 @@ export default function SourceLeadMapPage() {
         </span>
       </button>)}
         {more && <div ref={end}><button type="button" disabled={busy} className="min-h-11 w-full rounded-xl border px-4 disabled:opacity-50" onClick={() => readMore.current()}>
-          {busy ? text('讀取更多商品中…') : text('載入更多商品（已顯示 {shown}／{total} 件）', { shown: items.length, total: map.total })}</button></div>}
+          {busy ? text('讀取更多商品中…') : text('載入更多商品（已顯示 {shown}／{total} 件）', { shown: items.length, total: chosenPlace?.count ?? map.total })}</button></div>}
       </div>
-      <label>{text('選擇商品')} <select className="w-full border p-2" disabled={!selected} value={selected?.id ?? ''} onChange={event => setParams({ id: event.target.value })}>
+      <label>{text('選擇商品')} <select className="w-full border p-2" disabled={!selected} value={selected?.id ?? ''} onChange={event => chooseLead(event.target.value)}>
         {choices.map(item => <option key={item.id} value={item.id}>{item.title} — {item.publicPlaceName}</option>)}
       </select></label>
       {selected && <><article className="overflow-hidden rounded-3xl border border-stone-200 bg-white shadow-sm">

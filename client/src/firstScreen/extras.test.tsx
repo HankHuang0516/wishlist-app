@@ -132,7 +132,7 @@ describe('what the boot script sends ahead is what the page sends', () => {
     expect(early.reads).toHaveLength(2);
     expect(asked(fetcher)).toEqual(early.reads);
     const tiles = [...container.querySelectorAll('img')].filter(image => image.src.startsWith('https://tile.openstreetmap.org/'));
-    expect(tiles.map(image => image.src).sort()).toEqual(early.images.map(link => link.href).sort());
+    expect([...new Set(tiles.map(image => image.src))].sort()).toEqual(early.images.map(link => link.href).sort());
     // A preloaded picture is only reused by an <img> that asks for it the same way.
     expect(tiles.every(image => image.getAttribute('referrerpolicy') === 'origin' && !image.hasAttribute('crossorigin'))).toBe(true);
     expect(early.images.every(link => link.referrerPolicy === 'origin' && link.crossOrigin === null)).toBe(true);

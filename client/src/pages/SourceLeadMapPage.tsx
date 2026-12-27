@@ -156,13 +156,17 @@ export default function SourceLeadMapPage() {
             <rect x={INSETS[region].x} y={INSETS[region].y} width={INSETS[region].width} height={INSETS[region].height} rx="10" />
           </clipPath>)}</defs>
           {[212, 213, 214].flatMap(x => [108, 109, 110, 111].map(y =>
-            <image key={`${x}-${y}`} id={`tile-8-${x}-${y}`} href={`https://tile.openstreetmap.org/8/${x}/${y}.png`} x={(x - 212) * 256} y={(y - 108) * 256} width="256" height="256" />))}
+            <foreignObject key={`${x}-${y}`} id={`tile-8-${x}-${y}`} x={(x - 212) * 256} y={(y - 108) * 256} width="256" height="256">
+              <img alt="" referrerPolicy="origin" src={`https://tile.openstreetmap.org/8/${x}/${y}.png`} width="256" height="256" />
+            </foreignObject>))}
           {(Object.keys(INSETS) as ('kinmen' | 'matsu')[]).filter(region => clusters.some(cluster => cluster.region === region)).map(region => {
-            const box = INSETS[region], centre = mapPoint(...box.centre), scale = 0.55;
+            const box = INSETS[region], centre = mapPoint(...box.centre), scale = 0.55, tileOrigin = region === 'kinmen' ? { x: 0, y: 512 } : { x: 256, y: 0 };
             return <g key={region}>
               <rect x={box.x} y={box.y} width={box.width} height={box.height} rx="10" fill="#aad3df" stroke="#fff" strokeWidth="3" />
               <g clipPath={`url(#inset-${region})`}>
-                <use href={`#${box.tile}`} transform={`translate(${box.x + box.width / 2 - centre.x * scale} ${box.y + box.height / 2 - centre.y * scale}) scale(${scale})`} />
+                <foreignObject x={box.x + box.width / 2 - (centre.x - tileOrigin.x) * scale} y={box.y + box.height / 2 - (centre.y - tileOrigin.y) * scale} width={256 * scale} height={256 * scale}>
+                  <img alt="" referrerPolicy="origin" src={`https://tile.openstreetmap.org/8/${region === 'kinmen' ? '212/110' : '213/108'}.png`} width={256 * scale} height={256 * scale} />
+                </foreignObject>
               </g>
               <rect x={box.x} y={box.y} width={box.width} height={box.height} rx="10" fill="none" stroke="#fff" strokeWidth="3" />
               <text x={box.x + 14} y={box.y + 24} fontSize="19" fontWeight="700" fill="#111" stroke="#fff" strokeWidth="4" paintOrder="stroke">{text(region === 'kinmen' ? '金門' : '馬祖')}</text>

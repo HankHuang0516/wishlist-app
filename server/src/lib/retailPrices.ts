@@ -96,6 +96,13 @@ function appleFamilyIdentity(t: string, capacity: RegExpMatchArray | null): stri
     // A generation digit is never the start of the case size: "SE 40mm" is the first SE, "Ultra 49mm" the first Ultra.
     const watch = t.match(/apple\s*watch\s*(series\s*(\d{1,2})(?!\d|\s*mm)|se(?:\s*(\d)(?!\d|\s*mm))?|ultra(?:\s*(\d)(?!\d|\s*mm))?|(\d{1,2})(?!\d|\s*mm))/);
     if (watch) {
+        // A strap sold on its own is not the watch (#1207): "Ultra 49mm 越野錶環" borrowed the
+        // whole watch's reference price. A watch sold with its strap ("Ultra 3 LTE 49mm＋黑越野錶環",
+        // "SE 2 GPS 鋁殼＋副廠錶帶") keeps the watch identity.
+        const strap = /錶帶|錶環|表帶|表環|watch\s*band|\bstrap\b|trail\s*loop|alpine\s*loop|ocean\s*band|solo\s*loop/.test(t);
+        const strapOnly = /不含[^，。]*?(主機|手錶|錶身)|僅(售|賣)?[^，。]*?(錶帶|錶環)|單(賣|售)[^，。]*?(錶帶|錶環)|only\s*(the\s*)?(band|strap)/.test(t);
+        const watchWithStrap = /[+＋]|gps|lte|cellular|行動網路|主機|含錶|附錶/.test(t);
+        if (strap && (strapOnly || !watchWithStrap)) return null;
         const line = watch[2] || watch[5] ? 'series' + (watch[2] ?? watch[5]) : watch[1].startsWith('se') ? 'se' + (watch[3] ?? '1') : 'ultra' + (watch[4] ?? '1');
         const mm = t.match(/(\d{2})\s*mm/)?.[1];
         // Ultra is sold only as GPS + 行動網路 (2026-11-10); any other line that says nothing about the radio is the GPS model.

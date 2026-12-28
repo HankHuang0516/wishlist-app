@@ -3,6 +3,7 @@ import prisma from './prisma';
 import { publicListingSelect } from '../controllers/listingController';
 import { classifyDiscovery, givenAway } from './discoveryCatalog';
 import type { DiscoveryProduct } from './discovery';
+import { withListingArea } from './listingArea';
 
 const uuid = /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/;
 export function privateStorePreview(viewerId: number | undefined, now = new Date()): string[] | null {
@@ -30,7 +31,7 @@ export async function privateStorePreviewProducts(viewerId: number | undefined, 
   const rows = await prisma.listing.findMany({ where: { id: { in: ids }, ownerUserId: viewerId, status: 'DRAFT' },
     select: { ...publicListingSelect, media: { orderBy: { position: 'asc' }, where: { capturePurpose: { not: 'AI_MARKETING' } },
       select: { id: true, flickrImageUrl: true, flickrThumbnailUrl: true } } } });
-  return rows.map(r => {
+  return rows.map(withListingArea).map(r => {
     // The existing private Flickr provider issues opaque image URLs to the
     // owner. They are never listed by the public catalog or retained in logs.
     const photos = r.media.flatMap(m => {

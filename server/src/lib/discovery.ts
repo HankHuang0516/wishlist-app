@@ -14,6 +14,7 @@ import { wishKeywords, normalizeWish } from './wishlistMatch';
 import { privateStorePreviewProducts } from './privateStorePreview';
 import { TAIWAN_DISTRICTS, normalizeTaiwanCounty } from './taiwanAdministrativeDistricts';
 import type { CatalogPart } from './publicCatalog';
+import { withListingArea } from './listingArea';
 
 export type DiscoveryProduct = {
   kind: 'listing' | 'source' | 'external'; id: string; key: string; title: string; description: string;
@@ -99,7 +100,8 @@ async function scan<T extends {id: string}>(read: (cursor?: string) => Promise<T
 export type DiscoveryListingRow = Prisma.ListingGetPayload<{select: typeof publicListingSelect}>;
 export type DiscoveryCandidateRow = Prisma.ExternalListingCandidateGetPayload<{select: typeof externalCandidateSelect}>;
 export const discoveryListingWhere = (now: Date): Prisma.ListingWhereInput => ({status:{in:['ACTIVE','RESERVED']},expiresAt:{gt:now},NOT:{title:{startsWith:NON_SALE_QA_PREFIX}}});
-export function listingProduct(r: DiscoveryListingRow, now: Date, mapPresentation: boolean): DiscoveryProduct {
+export function listingProduct(row: DiscoveryListingRow, now: Date, mapPresentation: boolean): DiscoveryProduct {
+  const r = withListingArea(row);
   const c = classifyDiscovery(r.title,r.category,givenAway(r.price));
   return {kind:'listing',id:r.id,key:'listing:'+r.id,title:r.title,description:r.description??'',...c,classificationMethod:c.method,
     brand:r.brand,price:r.currency==='TWD'&&r.price!==null?Number(r.price):null,priceText:r.price?.toString()??'',currency:r.currency,priceUnitVerified:true,

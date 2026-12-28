@@ -65,6 +65,21 @@ await step('探索清單有會員刊登與外部商品', async () => {
   }
 });
 await step('探索地圖', async () => discovery.parseNativeDiscovery(await need(buyer).call('/discovery?source=all&sort=newest&limit=24&presentation=map&bbox=119,21.5,122.5,25.5'), address, false, true));
+await step('縣市填成里的舊刊登顯示成正確的縣市，也篩得到', async () => {
+  const [, own] = await send(need(seller), '#c0a040');
+  const value = { ...form.emptyListingForm, title: '合成黃色檯燈', description: '隔離測試，不是真實商品。', price: '330', county: '柏翠里', district: '板橋區', latitude: '25.01', longitude: '121.47', consent: true };
+  const { id } = await seller.call('/listings', post(form.buildListingBody(value, randomUUID(), [own.id], true)));
+  const right = (area, where) => need(area?.county === '新北市' && area.district === '板橋區柏翠里', `${where}顯示成「${area?.county} ${area?.district}」`);
+  right(search.parsePublicListing(await need(buyer).call('/listings/' + id), address, false, true).location, '商品頁');
+  right(managed.parseManagedListingPage(await seller.call('/listings/mine?limit=50'), seller.id, address).items.find(item => item.id === id)?.location, '我的刊登');
+  right(front.parseStorefront(await buyer.call('/users/' + seller.id + '/storefront'), seller.id, address).items.find(item => item.id === id)?.location, '賣家頁');
+  for (let turn = 0; ; turn++) {
+    const inCounty = async county => { try { return discovery.parseNativeDiscovery(await buyer.call('/discovery?source=listing&sort=newest&limit=24&county=' + encodeURIComponent(county)), address, false, false).items.find(item => item.id === id); } catch (error) { if (error.status !== 503) throw error; } };
+    const found = await inCounty('新北市');
+    if (found) { right(found, '探索'); need(!await inCounty('柏翠里'), '用「柏翠里」還篩得到'); return; }
+    need(turn < 45, '選新北市找不到這件'); await new Promise(done => setTimeout(done, 1000));
+  }
+});
 const outside = await step('外部商品清單', async () => { const page = leads.parseLeadPage(await need(buyer).call('/source-leads?presentation=1&approximate=1&q=')); need(page.items.length >= 1, '清單是空的'); return page; });
 const every = await step('外部商品（探索列出的每一件都打得開）', async () => {
   const page = discovery.parseNativeDiscovery(await need(buyer).call('/discovery?source=source&sort=newest&limit=24'), address, false, false);

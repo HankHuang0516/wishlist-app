@@ -5,6 +5,7 @@ import { AuthRequest } from '../middleware/auth';
 import { NON_SALE_QA_PREFIX, ListingInputError, isDiscoverable, parseListingSearch } from '../lib/listingRules';
 import { evaluateWishMatch, parseWishMatchQuery, wishKeywords, type MatchPreferences } from '../lib/wishlistMatch';
 import { publicListingSelect } from './listingController';
+import { withListingArea } from '../lib/listingArea';
 function fail(res: Response, e: unknown) {
     if (e instanceof ListingInputError) return res.status(400).json({ error: e.message, field: e.field, errorCode: 'INVALID_WISH_MATCH_INPUT' });
     return res.status(500).json({ error: '願望配對暫時無法使用', errorCode: 'WISH_MATCH_SERVICE_ERROR' });
@@ -68,7 +69,7 @@ function scoredPage(wish: Wish, candidates: Candidate[], rows: Map<string, Row>,
     const items = page.flatMap(({ id }) => {
         const row = rows.get(id);
         const match = row && evaluateWishMatch(wish, { ...row, price: row.price === null ? null : Number(row.price) }, preferences, now);
-        return row && match ? [{ listing: row, ...match, wishItemId: wish.id }] : [];
+        return row && match ? [{ listing: withListingArea(row), ...match, wishItemId: wish.id }] : [];
     }).sort((a, b) => b.score - a.score || a.listing.id.localeCompare(b.listing.id));
     return { items, nextCursor: candidates.length > limit ? page[page.length - 1].id : null, scannedCandidates: page.length, ordering: ORDERING, notice };
 }

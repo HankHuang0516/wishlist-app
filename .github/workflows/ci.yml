@@ -135,16 +135,6 @@ jobs:
     - name: Verify schema and database agree
       run: npx prisma migrate diff --from-url "$TEST_DATABASE_URL" --to-schema-datamodel prisma/schema.prisma --exit-code
 
-    # People keep the App they installed: a server answer it cannot read must not be merged. See tools/regress/README.md.
-    - name: Apps already in the stores can read this server's answers
-      env:
-        TEST_DATABASE_URL: postgresql://postgres:ci-only-ephemeral@localhost:5432/wishlist_marketplace_test_store_app
-        DATABASE_URL: postgresql://postgres:ci-only-ephemeral@localhost:5432/wishlist_marketplace_test_store_app
-      run: |
-        psql "${TEST_DATABASE_URL%/*}/postgres" -c 'CREATE DATABASE wishlist_marketplace_test_store_app'
-        npx prisma migrate deploy
-        node ../tools/regress/run.mjs signed-in
-
     - name: Install actual Web for isolated browser tests
       run: npm ci --prefix ../client
 

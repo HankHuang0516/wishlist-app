@@ -4,7 +4,8 @@ name: 登出
 - scrollUntilVisible:
     element: '帳號安全'
 - tapOn: '帳號安全'
-- tapOn: '登出此裝置'
+# An iPhone puts the button's icon into its name.
+- tapOn: '.*登出此裝置'
 - extendedWaitUntil:
     visible: '登入或建立帳號'
     timeout: 20000

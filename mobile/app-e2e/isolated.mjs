@@ -11,8 +11,8 @@ import path from 'node:path';
 const here = import.meta.dirname, PORT = 18890;
 const wait = ms => new Promise(done => setTimeout(done, ms));
 
-/** address: what the App was built with. attempt: every attempt has its own database. */
-export async function startIsolated({ server, address, certificate, attempt, logs }) {
+/** address: what the App was built with. listen: where this phone can reach it. attempt: every attempt has its own database. */
+export async function startIsolated({ server, address, listen, certificate, attempt, logs }) {
   const base = new URL(process.env.TEST_DATABASE_URL); base.pathname += '_' + attempt;
   createRequire(import.meta.url)('../../scripts/assert-test-database.cjs').assertTestDatabase(base.href);
   const folder = mkdtempSync(path.join(tmpdir(), 'app-e2e-'));
@@ -34,7 +34,7 @@ export async function startIsolated({ server, address, certificate, attempt, log
   });
   const stop = () => { front.closeAllConnections(); front.close(); child.kill('SIGKILL'); rmSync(folder, { recursive: true, force: true }); };
   try {
-    await new Promise((resolve, reject) => { front.once('error', reject); front.listen(443, '127.0.0.1', resolve); });
+    await new Promise((resolve, reject) => { front.once('error', reject); front.listen(443, listen, resolve); });
     for (let turn = 0; !(await fetch(`http://127.0.0.1:${PORT}/api/wishlists`).then(() => true, () => false)); turn++) {
       if (turn > 60 || child.exitCode !== null) throw new Error('隔離的伺服器沒有啟動');
       await wait(500);

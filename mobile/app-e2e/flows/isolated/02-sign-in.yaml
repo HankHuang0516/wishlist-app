@@ -18,16 +18,34 @@ name: 登入
     text: '手機號碼或 Email'
     index: 1
 - inputText: ${ACCOUNT}
-- hideKeyboard
+- runFlow:
+    file: ../shared/close-keyboard.yaml
+    env:
+      FIELD: '手機號碼或 Email'
 - tapOn:
     text: '密碼'
     index: 1
 - inputText: ${PASSWORD}
-- hideKeyboard
+- runFlow:
+    file: ../shared/close-keyboard.yaml
+    env:
+      FIELD: '密碼'
 - takeScreenshot: 02-sign-in
 - tapOn:
     text: '登入'
     index: 1
+# An iPhone offers to keep the password, and nothing of the App can be found until that is answered.
+- runFlow:
+    when:
+      platform: iOS
+    commands:
+      - extendedWaitUntil:
+          visible: 'Not Now'
+          timeout: 30000
+          optional: true
+      - tapOn:
+          text: 'Not Now'
+          optional: true
 - extendedWaitUntil:
     visible: '讓願望更靠近。'
     timeout: 30000

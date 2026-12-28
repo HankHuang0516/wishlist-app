@@ -1,0 +1,23 @@
+# Shows only the goods of one kind. The first tap is sometimes lost on a slow phone, so it is made sure of.
+appId: ${APP}
+---
+- repeat:
+    times: 3
+    while:
+      notVisible: '套用篩選'
+    commands:
+      - tapOn: '篩選商品'
+      - extendedWaitUntil:
+          visible: '套用篩選'
+          timeout: 10000
+          optional: true
+- scrollUntilVisible:
+    element: '${KIND}'
+- tapOn: '${KIND}'
+- tapOn: '套用篩選'
+- extendedWaitUntil:
+    notVisible: '套用篩選'
+    timeout: 20000
+- extendedWaitUntil:
+    visible: '${KIND}.*'
+    timeout: 20000

@@ -4,11 +4,9 @@ name: 打開第一件外部商品
 - runScript:
     file: ../shared/pause.js
     env: { SECONDS: 30 }
-- tapOn: '篩選商品'
-- scrollUntilVisible:
-    element: '公開來源'
-- tapOn: '公開來源'
-- tapOn: '套用篩選'
+- runFlow:
+    file: ../shared/only-from.yaml
+    env: { KIND: 公開來源 }
 - extendedWaitUntil:
     visible: '查看商品：.*'
     timeout: 45000

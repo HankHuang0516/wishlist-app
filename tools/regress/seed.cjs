@@ -6,6 +6,7 @@ require(path.join(root, 'scripts/assert-test-database.cjs')).assertTestDatabase(
 const server = name => require(path.join(root, 'server', name));
 const prisma = server('dist/lib/prisma').default;
 const { parseLead } = server('dist/lib/sourceLeadRules');
+const { sourceLeadMedia } = server('dist/lib/sourceLeadMedia');
 const { countyIllustration, COUNTY_ILLUSTRATION_SOURCE } = server('dist/lib/sourceCountyIllustration');
 
 function outsideItems() {
@@ -22,7 +23,8 @@ function outsideItems() {
   const place = common('合成電腦螢幕（公共面交點）'), url = place.canonicalUrl;
   const media = [0, 1].map(sequence => ({ id: randomUUID(), archiveItemId: place.archiveItemId, sourceUrl: url, permission: 'PUBLIC_DISPLAY_AND_STORAGE',
     rightsBasis: 'HANK_USER_DIRECTED', reviewed: true, storageProvider: 'FLICKR', rightsEvidenceRef: 'consent:synthetic-display', mappingEvidenceRef: 'review:synthetic-photo',
-    uploadReceiptRef: 'source:synthetic-flickr', sequence, alt: '合成商品照片', checkedAt, flickrPhotoId: String(100 + sequence),
+    uploadReceiptRef: 'source:synthetic-flickr', sequence, alt: '合成商品照片', checkedAt,
+    permissionExpiresAt: new Date(+now + 86400000).toISOString(), flickrPhotoId: String(100 + sequence),
     imageUrl: `https://live.staticflickr.com/1/${100 + sequence}_abc_b.jpg`, thumbnailUrl: `https://live.staticflickr.com/1/${100 + sequence}_abc_s.jpg` }));
   const county = common('合成腳踏車（只知道縣市）'), point = countyIllustration('桃園市');
   const contact = common('合成書櫃（地點問賣家）');
@@ -43,7 +45,10 @@ function outsideItems() {
   const password = randomBytes(18).toString('base64url'), hash = server('node_modules/bcryptjs').hashSync(password, 10), run = randomUUID();
   const account = role => prisma.user.create({ data: { phoneNumber: run + role, password: hash, name: '合成' + role, email: run + role + '@example.invalid', isEmailVerified: true }, select: { email: true, id: true } });
   const seller = await account('賣家'), buyer = await account('買家');
-  for (const data of outsideItems()) await prisma.externalSourceLead.create({ data });
+  const items = outsideItems();
+  // The server leaves out a photo it does not accept without a word, and then no photo field is tested at all.
+  if (sourceLeadMedia(items[0]).length !== 2) throw new Error('合成外部商品的照片沒有被伺服器接受，照片欄位會測不到');
+  for (const data of items) await prisma.externalSourceLead.create({ data });
   await prisma.$disconnect();
   process.stdout.write(JSON.stringify({ password, seller: seller.email, buyer: buyer.email }));
 })().catch(error => { console.error(error); process.exit(1); });

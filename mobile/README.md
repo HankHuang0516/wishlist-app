@@ -61,6 +61,25 @@
 - 初始versionCode 15僅為預留；發布前重新查所有既有上傳版本並提高。
 - API URL由環境提供，不保存管理key／密碼／service-account／keystore；token用SecureStore。
 
+## 換成新網址之前一定要先做（2026-12-28）
+
+網站已搬到 `https://wishlist.eclawbot.com`。已安裝的 App 仍用舊網址，由舊網址轉送，功能不受影響。
+
+**不可以只改 `eas.json` 的 `EXPO_PUBLIC_API_URL` 就發版。** App 把舊網址記在手機裡，直接改會讓所有人登出，也找不到還沒送出的內容。發版前要先加一段轉換，把下面這些地方記著的舊網址當成同一個服務：
+
+| 地方 | 不處理會怎樣 |
+|---|---|
+| `src/session.ts` 的 `restoreSession`（存著 `apiBase`） | 判成 `different-service`，所有人要重新登入 |
+| `src/nativePendingStore.ts` 的 `pendingRequestKey`（用網址算鑰匙） | 沒送完的訊息、刊登、照片找不回來 |
+| `src/accountDeletion.ts`、`src/deletionRecovery.ts`（存著 `apiBase`） | 刪帳號做到一半的人無法接續 |
+| `src/authFlow.ts` 的 `recoveryLink`（只收同網址的連結） | 貼上驗證信或重設密碼的整段連結會被拒絕；貼 64 位驗證碼不受影響 |
+
+做法建議：只認這一組「舊網址 → 新網址」，不要放寬成任何網址都接受。
+
+驗收：手機先裝舊版並登入、留一則沒送出的訊息，再直接更新成新版，要仍然登入、訊息還在。iPhone 和 Android 都要做。
+
+現在已安裝的 App 也有最後一列的情況：信裡的連結已經是新網址，整段貼進 App 會被拒絕，點連結用瀏覽器打開則不受影響。
+
 ## 目前狀態
 
 目前最新Android局部介面結果見最上方；下列排程失敗為20:10歷史紀錄：當時共享runtime兩次請求均waiting60秒terminal exit3，iOS冷啟動及Android匿名導覽未開始boot／install／App操作、未產生當輪截圖，本任務leases／queue皆0。當時原生產物只證明build／簽章檢查，不當runtime通過；依manager規則保持排程，不停止其他裝置或強制建立新環境。

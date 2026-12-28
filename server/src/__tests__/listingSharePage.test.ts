@@ -28,9 +28,9 @@ it('serves each live product’s own name, price and real thumbnail in the initi
     expect(response.headers['cache-control']).toBe('no-store');
     expect(response.text).toContain('<meta property="og:title" content="來自北極的禮物｜NT$ 275｜Wishlist.ai" />');
     expect(response.text).toContain('<meta property="og:description" content="二手商品 · NT$ 275 · 保存良好，歡迎洽詢" />');
-    expect(response.text).toContain(`<meta property="og:image" content="https://wishlist-app-production.up.railway.app/api/listing-media/${photoId}/thumbnail" />`);
-    expect(response.text).toContain(`<meta property="og:url" content="https://wishlist-app-production.up.railway.app/listings/${listingId}?v=3" />`);
-    expect(response.text).not.toContain('<meta property="og:image" content="https://wishlist-app-production.up.railway.app/og-image.png" />');
+    expect(response.text).toContain(`<meta property="og:image" content="https://wishlist.eclawbot.com/api/listing-media/${photoId}/thumbnail" />`);
+    expect(response.text).toContain(`<meta property="og:url" content="https://wishlist.eclawbot.com/listings/${listingId}?v=3" />`);
+    expect(response.text).not.toContain('<meta property="og:image" content="https://wishlist.eclawbot.com/og-image.png" />');
     expect(response.text.match(/<meta property="og:image"/g)).toHaveLength(1);
     expect(response.text).toContain('<div id="root"></div>');
 });
@@ -39,8 +39,8 @@ it('uses the current public version for both preview caches despite stale or unt
     findUnique.mockResolvedValue(fakeListing({ version: 4, title: '已更新的商品', price: new Prisma.Decimal('280.5'), status: 'RESERVED' }));
     const response = await http.get(`/listings/${listingId}?v=3&token=SYNTHETIC_PRIVATE_QUERY`);
     expect(response.status).toBe(200);
-    expect(response.text).toContain(`<meta property="og:url" content="https://wishlist-app-production.up.railway.app/listings/${listingId}?v=4" />`);
-    expect(response.text).toContain(`<meta property="twitter:url" content="https://wishlist-app-production.up.railway.app/listings/${listingId}?v=4" />`);
+    expect(response.text).toContain(`<meta property="og:url" content="https://wishlist.eclawbot.com/listings/${listingId}?v=4" />`);
+    expect(response.text).toContain(`<meta property="twitter:url" content="https://wishlist.eclawbot.com/listings/${listingId}?v=4" />`);
     expect(response.text).toContain('已更新的商品｜NT$ 280.5');
     expect(response.text).not.toContain('SYNTHETIC_PRIVATE_QUERY');
     expect(response.headers['cache-control']).toBe('no-store');

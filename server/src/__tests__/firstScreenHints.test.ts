@@ -14,7 +14,7 @@ jest.mock('../lib/mediaWarm', () => ({ warmThumbnails: jest.fn(async () => ({ co
 const ready = catalogReady as jest.Mock, firstPage = catalogFirstPage as jest.Mock, leadList = publicLeadList as jest.Mock;
 const { warmThumbnails } = jest.requireMock('../lib/mediaWarm') as { warmThumbnails: jest.Mock };
 
-const origin = 'https://wishlist-app-production.up.railway.app/api';
+const origin = 'https://wishlist.eclawbot.com/api';
 const uuid = (n: number) => 'ab427730-60af-40c4-b568-' + String(n).padStart(12, '0');
 const rows = (count: number) => Array.from({ length: count }, (_, n) => ({ key: (n % 2 ? 'listing:' : 'source:') + uuid(n), thumbnailUrl: n === 3 ? null : `${origin}/source-leads/${uuid(n)}/media/${uuid(n)}/thumbnail` }));
 const lead = (n: number, photos = true) => ({ id: uuid(n), media: photos ? [{ imageUrl: `${origin}/source-leads/${uuid(n)}/media/${uuid(100 + n)}/image`, thumbnailUrl: `${origin}/source-leads/${uuid(n)}/media/${uuid(100 + n)}/thumbnail` }] : [] });

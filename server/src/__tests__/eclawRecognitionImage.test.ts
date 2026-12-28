@@ -1,7 +1,7 @@
 import { eclawImageResource } from '../lib/eclawRecognitionImage';
 
 describe('private wish photo handoff', () => {
-  const imageUrl = 'https://wishlist-app-production.up.railway.app/api/listing-media/11111111-1111-4111-8111-111111111111/image';
+  const imageUrl = 'https://wishlist.eclawbot.com/api/listing-media/11111111-1111-4111-8111-111111111111/image';
   const flickrImageUrl = 'https://live.staticflickr.com/123/owned_opaque.jpg';
   const photo = { ownerUserId: 946, imageUrl, flickrImageUrl };
   it('resolves the linked owner photo without exposing a user authentication credential', () => {

@@ -15,6 +15,7 @@ if (!['isolated', 'public'].includes(mode) || !app) { console.error('用法：no
 const PACKAGE = 'com.hank_huang0516.snack425e646aa6a74ad8a964aadeb4741fc1', HELPER = 18891;
 const PUBLIC = 'https://wishlist-app-production.up.railway.app';
 const output = path.resolve(process.env.E2E_OUTPUT ?? 'app-e2e-output'), flows = path.join(here, 'flows', mode);
+const NOT_REACHED = '前面沒過，沒有走到';
 mkdirSync(output, { recursive: true });
 const adb = (...args) => execFileSync('adb', args, { maxBuffer: 1 << 26, timeout: 120000 });
 const wait = ms => new Promise(done => setTimeout(done, ms));
@@ -58,7 +59,7 @@ async function walk(attempt) {
   const folder = path.join(output, 'attempt-' + attempt); mkdirSync(folder, { recursive: true });
   let isolated;
   const steps = readdirSync(flows).filter(name => /^\d/.test(name)).sort().map(name => readFileSync(path.join(flows, name), 'utf8').match(/^name: (.+)$/m)[1]);
-  const all = why => steps.map((step, index) => ({ step, ok: false, why: index ? '前面沒過，沒有走到' : why }));
+  const all = why => steps.map((step, index) => ({ step, ok: false, why: index ? NOT_REACHED : why }));
   try {
     let values;
     if (mode === 'isolated') {
@@ -79,7 +80,7 @@ async function walk(attempt) {
     if (!existsSync(report)) return all('測試工具沒有跑起來');
     const cases = new Map([...readFileSync(report, 'utf8').matchAll(/<testcase\b[^>]*?\bname="([^"]*)"[^>]*?(?:\/>|>([\s\S]*?)<\/testcase>)/g)]
       .map(([, name, inside = '']) => [name, inside.match(/<failure[^>]*>([\s\S]*?)<\/failure>/)?.[1].trim() ?? (/<(failure|error)/.test(inside) ? '沒過' : '')]));
-    return steps.map(step => ({ step, ok: cases.get(step) === '', why: cases.has(step) ? cases.get(step).slice(0, 300) || undefined : '前面沒過，沒有走到' }));
+    return steps.map(step => ({ step, ok: cases.get(step) === '', why: cases.has(step) ? cases.get(step).slice(0, 300) || undefined : NOT_REACHED }));
   } catch (error) { console.error(error); return all(String(error.message).split('\n')[0]); }
   finally { isolated?.stop(); if (isolated) forget(folder, isolated.accounts.password); }
 }
@@ -99,5 +100,7 @@ const summary = { project: 'wishlist', test: 'app-android-' + mode, app: JSON.pa
 writeFileSync(path.join(output, 'summary.json'), JSON.stringify(summary, null, 2) + '\n');
 if (process.env.GITHUB_STEP_SUMMARY) writeFileSync(process.env.GITHUB_STEP_SUMMARY, [`### 商店版 App ${summary.app}（Android，${mode === 'public' ? '正式站、訪客' : '隔離伺服器、登入'}）：${failed.length ? '沒過' : '全過'}`, '',
   `通過 ${summary.passed}、失敗 ${summary.failed}，走了 ${attempt} 次`, '', ...rows.map(row => `- ${row.ok ? '✅' : '❌'} ${row.step}${row.why ? '：' + row.why.replace(/\s+/g, ' ') : ''}`), ''].join('\n'), { flag: 'a' });
+// tools/regress/e2e-status.mjs reads these; anyone can, without a key.
+if (process.env.GITHUB_ACTIONS) for (const row of failed) if (row.why !== NOT_REACHED) console.log(`::error title=App E2E::${`${row.step} | ${row.why}`.replaceAll('%', '%25').replace(/[\r\n]+/g, ' ')}`);
 console.log('\n' + JSON.stringify(summary));
 process.exit(failed.length ? 1 : 0);

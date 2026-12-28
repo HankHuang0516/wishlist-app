@@ -18,13 +18,13 @@ Use these commands to check the health and stats of the production server.
 read_url_content https://wishlist-app-production.up.railway.app/api/admin/health
 
 # System Stats (Users, Items, Lists)
-read_url_content https://wishlist-app-production.up.railway.app/api/admin/stats?key=${WISHLIST_ADMIN_KEY}
+curl -H "x-admin-key: $WISHLIST_ADMIN_KEY" https://wishlist.eclawbot.com/api/admin/stats
 
 # Crawler Logs
-read_url_content https://wishlist-app-production.up.railway.app/api/admin/crawler-logs?key=${WISHLIST_ADMIN_KEY}
+curl -H "x-admin-key: $WISHLIST_ADMIN_KEY" https://wishlist.eclawbot.com/api/admin/crawler-logs
 
 # Gemini API Status
-read_url_content https://wishlist-app-production.up.railway.app/api/admin/gemini-status?key=${WISHLIST_ADMIN_KEY}
+curl -H "x-admin-key: $WISHLIST_ADMIN_KEY" https://wishlist.eclawbot.com/api/admin/gemini-status
 ```
 
 ### Report Format

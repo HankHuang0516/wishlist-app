@@ -3,7 +3,7 @@ import path from 'node:path';
 import type { Request, RequestHandler, Response } from 'express';
 import rateLimit, { ipKeyGenerator } from 'express-rate-limit';
 import { opensPage, sendBusyPage } from '../lib/busyPage';
-import { adminHeaderAdmission } from '../lib/adminAdmission';
+import { adminKeyAdmission, countAdminKeyUse } from '../lib/adminAdmission';
 import { isMinimaxWorker } from '../lib/minimaxWorkerAuth';
 
 const rootFiles = new Set(['index.html', 'web-version.json', 'sw.js', 'registerSW.js', 'manifest.webmanifest', 'pwa-cache-policy.js', 'analytics-frame.html', 'analytics-frame.js', 'robots.txt', 'vite.svg', 'logo.png', 'og-image.png']);
@@ -96,7 +96,9 @@ export function adminRequestBudget(getCredential: () => unknown = () => process.
     if (!/^\/api\//.test(req.path) || req.headers['x-admin-key'] === undefined) return next();
     let configured: unknown;
     try { configured = getCredential(); } catch { return next(); }
-    if (adminHeaderAdmission(configured, req.headers['x-admin-key']) !== 'AUTHORIZED') return next();
+    const { admission, used } = adminKeyAdmission(configured, req.headers['x-admin-key']);
+    if (admission !== 'AUTHORIZED' || !used) return next();
+    countAdminKeyUse(used, req.path);
     budget(req, res, error => {
       if (error) return next(error);
       res.locals.verifiedAdminRequest = true;

@@ -7,6 +7,7 @@ import {LeadError,digest,exact,object,ref,leadCurrent,parseLead} from '../lib/so
 import {refreshScamBlacklist,scamCaseUrlFor} from '../lib/scamBlacklist';
 import {ListingFlickrStorage} from '../lib/listingFlickrStorage';
 import {SOURCE_PHOTO_LIMIT} from '../lib/sourcePhotoInventory';
+import {previousAdminKey} from '../lib/adminAdmission';
 import {recordPhotoEvidence,signPhotoReceipt,verifyPhotoReceipt} from '../lib/sourceRecordPhotos';
 import {isListingId} from '../lib/listingRules';
 import {beforeToStore,withBefore} from '../lib/recordEventBefore';
@@ -175,7 +176,7 @@ export function createSourceLeadRecordRoutes(options:{draftOnly?:boolean}={}){
   const key=process.env.ADMIN_API_KEY;if(!key)throw new Error('ADMIN_KEY_MISSING');
   const b=object(req.body);exact(b,['operationId','expectedRevision','expectedStateHash','assignment','uploads']);const op=operation(b.operationId);
   if(!isListingId(req.params.id)||!revision(b.expectedRevision)||!hash(b.expectedStateHash)||!Array.isArray(b.uploads)||b.uploads.length>SOURCE_PHOTO_LIMIT)throw new LeadError('BOUND_RECORD_REVISION_REQUIRED');
-  const id=String(req.params.id),receipts=b.uploads.map((u:any)=>verifyPhotoReceipt(u,id,key));
+  const id=String(req.params.id),previous=previousAdminKey(),receipts=b.uploads.map((u:any)=>{try{return verifyPhotoReceipt(u,id,key);}catch(e){if(!previous)throw e;return verifyPhotoReceipt(u,id,previous);}});
   const requestHash=digest({action:'PHOTOS',id,expectedRevision:b.expectedRevision,expectedStateHash:b.expectedStateHash,assignment:b.assignment,uploads:b.uploads});
   const result=await prisma.$transaction(async tx=>{
    await tx.$executeRaw`SELECT pg_advisory_xact_lock(73009260930::bigint)`;

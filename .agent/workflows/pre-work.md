@@ -21,7 +21,7 @@ Before starting ANY task, execute this checklist sequentially.
 
 ```bash
 # 1. Check Crawler Logs (Stop if count > 0)
-read_url_content https://wishlist-app-production.up.railway.app/api/admin/crawler-logs?key=${WISHLIST_ADMIN_KEY}
+curl -H "x-admin-key: $WISHLIST_ADMIN_KEY" https://wishlist.eclawbot.com/api/admin/crawler-logs
 
 # 2. Check System Health
 read_url_content https://wishlist-app-production.up.railway.app/api/admin/health
@@ -36,7 +36,7 @@ read_url_content https://wishlist-app-production.up.railway.app/api/admin/health
 view_file .cursorrules
 
 # View System Stats (Users, Items) - Optional but recommended for context
-read_url_content https://wishlist-app-production.up.railway.app/api/admin/stats?key=${WISHLIST_ADMIN_KEY}
+curl -H "x-admin-key: $WISHLIST_ADMIN_KEY" https://wishlist.eclawbot.com/api/admin/stats
 ```
 
 ## 2. 🛠️ Development Protocol

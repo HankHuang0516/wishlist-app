@@ -211,8 +211,8 @@ export default function SourceLeadMapPage() {
       <p>{text('地圖上的點只是大概位置，不是取貨地點。')}</p>
     </div><div className="space-y-3">
       {box && <div className="flex items-center justify-between gap-3 rounded-2xl border border-stone-200 bg-white p-3">
-        <span>{chosenPlace ? text('{name}，共 {count} 件', { name: chosenPlace.publicPlaceName ?? '', count: chosenPlace.count }) : text('只看選的地點')}</span>
-        <button type="button" className="min-h-11 rounded-xl border px-4" onClick={() => setParams(previous => { const next = new URLSearchParams(previous); next.delete('place'); next.delete('bbox'); return next; })}>{text('看全部地點')}</button>
+        <span className="min-w-0">{chosenPlace ? text('{name}，共 {count} 件', { name: (chosenPlace.publicPlaceName ?? '').replace(/概略示意位置$/, ''), count: chosenPlace.count.toLocaleString() }) : text('只看選的地點')}</span>
+        <button type="button" className="min-h-11 flex-none whitespace-nowrap rounded-xl border px-4" onClick={() => setParams(previous => { const next = new URLSearchParams(previous); next.delete('place'); next.delete('bbox'); return next; })}>{text('看全部地點')}</button>
       </div>}
       <div ref={list} className="max-h-80 overflow-auto space-y-2" aria-label={text('商品清單')}>{items.map(item => <button key={item.id} onClick={() => chooseLead(item.id)} aria-label={text('查看 {title}', { title: item.title })} className="flex w-full gap-3 rounded-2xl border border-stone-200 bg-white p-3 text-left">
         <ListingPhoto src={item.media?.[0]?.thumbnailUrl} alt={item.media?.[0]?.alt || item.title} />

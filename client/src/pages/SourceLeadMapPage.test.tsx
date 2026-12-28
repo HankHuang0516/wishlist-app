@@ -177,15 +177,34 @@ it('choosing a city filters the list to that city only (#1190 return)', async ()
   await screen.findByText('3 件商品，分布在 3 個地點');
   expect(screen.getByRole('button', { name: '查看 高雄商品' })).toBeTruthy();
   fireEvent.click(screen.getByRole('button', { name: '臺中市概略示意位置' }));
-  await screen.findByText('臺中市概略示意位置，共 1 件');
+  await screen.findByText('臺中市，共 1 件');
   expect(screen.getByRole('button', { name: '查看 臺中商品' })).toBeTruthy();
   expect(screen.queryByRole('button', { name: '查看 高雄商品' })).toBeNull();
   expect(screen.queryByRole('button', { name: '查看 新竹商品' })).toBeNull();
   expect(screen.getByRole('heading', { name: '臺中商品' })).toBeTruthy();
   fireEvent.click(screen.getByRole('button', { name: '新竹市概略示意位置' }));
-  await screen.findByText('新竹市概略示意位置，共 1 件');
+  await screen.findByText('新竹市，共 1 件');
   expect(screen.getByRole('heading', { name: '新竹商品' })).toBeTruthy();
   expect(screen.queryByRole('button', { name: '查看 高雄商品' })).toBeNull();
   fireEvent.click(screen.getByRole('button', { name: '看全部地點' }));
   expect(await screen.findByRole('button', { name: '查看 高雄商品' })).toBeTruthy();
+});
+
+it('chosen city bar shows the short name, a grouped count and a one-line button (#1190 Mac)', async () => {
+  const tc = { ...lead('a'), latitude: 24.183, longitude: 120.627, publicPlaceName: '臺中市概略示意位置', title: '臺中商品' };
+  const kh = { ...lead('b'), latitude: 22.624, longitude: 120.321, publicPlaceName: '高雄市概略示意位置', title: '高雄商品' };
+  const f = backend([kh, tc]);
+  const places = { ok: true, status: 200, json: async () => ({ enabled: true, total: 3373, points: [
+    { id: tc.id, latitude: tc.latitude, longitude: tc.longitude, count: 3372, publicPlaceName: tc.publicPlaceName },
+    { id: kh.id, latitude: kh.latitude, longitude: kh.longitude, count: 1, publicPlaceName: kh.publicPlaceName },
+  ] }) };
+  vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => String(url).endsWith('/source-leads/map') ? places : f(url, init)));
+  render(<MemoryRouter><SourceLeadMapPage /></MemoryRouter>);
+  await screen.findByText('3373 件商品，分布在 2 個地點');
+  fireEvent.click(screen.getByRole('button', { name: '臺中市概略示意位置' }));
+  await screen.findByText('臺中市，共 3,372 件');
+  expect(screen.queryByText('臺中市概略示意位置，共 3372 件')).toBeNull();
+  const all = screen.getByRole('button', { name: '看全部地點' });
+  expect(all.className).toContain('flex-none');
+  expect(all.className).toContain('whitespace-nowrap');
 });

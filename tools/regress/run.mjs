@@ -15,12 +15,13 @@ import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { outsideEnv } from './outside.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url)), root = path.join(here, '../..');
 const versions = JSON.parse(readFileSync(path.join(here, 'versions.json'), 'utf8'));
 // Every address an installed App may use. The first was built into the Apps made before the move.
 const PUBLIC = ['https://wishlist-app-production.up.railway.app', 'https://wishlist.eclawbot.com'];
-const mode = process.argv[2], results = [], screenshots = [];
+const mode = process.argv[2], results = [], screenshots = [], untested = [];
 if (!['signed-in', 'public', 'web', 'daily'].includes(mode)) { console.error('用法：node tools/regress/run.mjs signed-in|public|web|daily'); process.exit(2); }
 const shots = path.resolve(process.env.REGRESS_SCREENSHOTS ?? 'regress-screenshots');
 const work = mkdtempSync(path.join(tmpdir(), 'store-app-'));
@@ -33,6 +34,14 @@ function appSource({ version, commit }) {
   const folder = path.join(work, version); mkdirSync(folder);
   execFileSync('tar', ['-x', '-C', folder], { input: git('archive', commit, 'mobile/src', 'mobile/shared', 'mobile/package.json') });
   return folder;
+}
+/** False, and the part is noted as not tested, when this machine cannot do it at all. */
+function possible(part, what, addresses) {
+  const run = spawnSync(process.execPath, ['--no-warnings', path.join(here, 'probe.mjs'), what, ...addresses],
+    { env: { PATH: process.env.PATH, HOME: process.env.HOME, ...outsideEnv() }, encoding: 'utf8', timeout: 150000, stdio: ['ignore', 'pipe', 'inherit'] });
+  const answer = JSON.parse((run.stdout ?? '').split('\n').find(line => line.startsWith('RESULT '))?.slice(7) ?? '{"ok":false,"why":"檢查環境的程式中途停掉了"}');
+  if (!answer.ok) { untested.push({ at: part, why: answer.why }); console.log(`\n環境跑不起來，${part}今天等於沒有測：${answer.why}`); }
+  return answer.ok;
 }
 function attempt(script, args, env) {
   const run = spawnSync(process.execPath, ['--no-warnings', '--experimental-transform-types', path.join(here, script), ...args],
@@ -76,21 +85,23 @@ async function signedIn() {
   } finally { server.kill(); if (process.env.STORE_APP_SERVER_LOG) console.log(log); }
 }
 async function publicSite() {
-  for (const version of versions) { const folder = appSource(version); for (const address of PUBLIC) check('public.mjs', `App ${version.version} 讀 ${address}`, [folder, address], { again: true }); }
+  for (const version of versions) { const folder = appSource(version); for (const address of PUBLIC) check('public.mjs', `App ${version.version} 讀 ${address}`, [folder, address], { env: outsideEnv(), again: true }); }
   console.log('\n商店裡的版本');
   const answer = await fetch('https://itunes.apple.com/lookup?bundleId=com.hankhuang.weesh&country=tw').then(value => value.json()).catch(() => null), store = answer?.results?.[0]?.version;
   // The store did not answer: that says nothing about Wishlist, so it is only mentioned.
   if (!store) console.log('  略過  App Store 沒有回應');
   else { const ok = versions.some(each => each.version === store); results.push({ step: '商店版 ' + store + ' 有在測試名單', ok, at: '商店裡的版本', why: ok ? undefined : '把這一版加進 versions.json' }); console.log((ok ? '  過  ' : '  壞  ') + 'App Store 目前是 ' + store); }
 }
-function website() { mkdirSync(shots, { recursive: true }); check('web.mjs', '網頁 ' + PUBLIC[1], [PUBLIC[1], shots], { again: true }); }
+function website() { mkdirSync(shots, { recursive: true }); check('web.mjs', '網頁 ' + PUBLIC[1], [PUBLIC[1], shots], { env: outsideEnv(), again: true }); }
 try {
   if (mode === 'signed-in') await signedIn();
-  if (mode === 'public' || mode === 'daily') await publicSite();
-  if (mode === 'web' || mode === 'daily') website();
+  const online = mode === 'signed-in' || possible(mode === 'web' ? '網頁' : mode === 'public' ? '公開回應' : '整套', 'net', PUBLIC);
+  if (online && (mode === 'public' || mode === 'daily')) await publicSite();
+  if (online && (mode === 'web' || mode === 'daily') && possible('網頁', 'browser', [PUBLIC[1]])) website();
 }
 catch (error) { console.error(error.message); results.push({ step: '開始測試', ok: false, at: mode, why: String(error.message).split('\n')[0] }); }
 finally { rmSync(work, { recursive: true, force: true }); }
 const failed = results.filter(row => !row.ok);
-console.log('\n' + JSON.stringify({ project: 'wishlist', test: mode, passed: results.length - failed.length, failed: failed.length, steps: failed.map(({ at, step, why }) => ({ at, step, why })), screenshots }));
-process.exit(failed.length || !results.length ? 1 : 0);
+console.log('\n' + JSON.stringify({ project: 'wishlist', test: mode, environment: !untested.length, passed: results.length - failed.length, failed: failed.length, steps: failed.map(({ at, step, why }) => ({ at, step, why })), untested, screenshots }));
+// 1: Wishlist is broken. 3: nothing found broken, but something could not be tested here.
+process.exit(failed.length ? 1 : untested.length ? 3 : results.length ? 0 : 1);

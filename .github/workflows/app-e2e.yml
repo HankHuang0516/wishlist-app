@@ -59,7 +59,7 @@ jobs:
     name: Android walk (${{ matrix.variant }})
     needs: build
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:
@@ -89,8 +89,8 @@ jobs:
       if: matrix.variant == 'isolated'
       run: |
         cd "$E2E_SERVER" && npm ci --no-audit --no-fund && npm run build
-        "$GITHUB_WORKSPACE/mobile/app-e2e/certificate.sh" "$E2E_CERTIFICATE"
         sudo sysctl -qw net.ipv4.ip_unprivileged_port_start=443
+    - run: mobile/app-e2e/certificate.sh "$E2E_CERTIFICATE" ${{ matrix.variant == 'public' && 'DNS:wishlist-app-production.up.railway.app DNS:wishlist.eclawbot.com' || 'IP:10.0.2.2' }}
     - uses: actions/cache@v4
       id: tool
       with: { path: ~/maestro, key: 'maestro-${{ env.MAESTRO }}' }
@@ -103,7 +103,7 @@ jobs:
     - uses: actions/download-artifact@v4
       with: { name: 'apk-${{ matrix.variant }}', path: apk }
     - name: Phone
-      run: mobile/app-e2e/start-emulator.sh ${{ matrix.variant == 'isolated' && '"$E2E_CERTIFICATE/ca.crt"' || '' }}
+      run: mobile/app-e2e/start-emulator.sh "$E2E_CERTIFICATE/ca.crt"
     - name: Walk
       run: node mobile/app-e2e/run.mjs ${{ matrix.variant }} apk/app.apk
     - uses: actions/upload-artifact@v4

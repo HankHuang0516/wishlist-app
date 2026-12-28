@@ -1,0 +1,30 @@
+appId: ${APP}
+name: 打開會員刊登的商品
+---
+# Its photo address must be the App's own, or the page does not open. Counted as not tested when nobody has goods there.
+- runFlow:
+    when:
+      true: ${MEMBER != ''}
+    commands:
+      - runScript:
+          file: ../shared/pause.js
+          env: { SECONDS: 30 }
+      - tapOn: '篩選商品'
+      - scrollUntilVisible:
+          element: '站內刊登'
+      - tapOn: '站內刊登'
+      - tapOn: '套用篩選'
+      - extendedWaitUntil:
+          visible: '站內刊登.*'
+          timeout: 20000
+      - scrollUntilVisible:
+          element: '查看商品：${MEMBER}'
+          speed: 20
+          timeout: 45000
+      - tapOn: '查看商品：${MEMBER}'
+      - runFlow:
+          file: ../shared/detail.yaml
+          env: { TITLE: '${MEMBER}', PRICE: '${MEMBER_PRICE}', SHOT: 07-member-listing }
+      - runFlow:
+          file: ../shared/back-to-list.yaml
+          env: { TITLE: '${MEMBER}', SHOT: 07-back }

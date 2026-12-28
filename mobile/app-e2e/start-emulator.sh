@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# A fresh Android 13 phone on a GitHub runner. The test certificate, if given, is trusted by this phone only.
-# usage: start-emulator.sh [ca.crt]
+# A fresh Android 13 phone on a GitHub runner. The test certificate is trusted by this phone only.
+# usage: start-emulator.sh <ca.crt>
 set -euo pipefail
 image="system-images;android-33;google_apis;x86_64"
 export PATH="$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/platform-tools:$ANDROID_HOME/emulator:$PATH"
@@ -17,9 +17,7 @@ adb root > /dev/null; sleep 2; timeout 60 adb wait-for-device
 for name in window_animation_scale transition_animation_scale animator_duration_scale; do adb shell settings put global $name 0; done
 adb shell settings put global hide_error_dialogs 1
 adb shell setprop persist.sys.timezone Asia/Taipei
-if [ -n "${1:-}" ]; then
-  name="$(openssl x509 -noout -subject_hash_old -in "$1").0"
-  adb push "$1" "/data/local/tmp/$name" > /dev/null
-  adb shell "set -e; store=/system/etc/security/cacerts; copy=/data/local/tmp/ca; mkdir -p \$copy; cp \$store/* \$copy/; cp /data/local/tmp/$name \$copy/
-    mount -t tmpfs tmpfs \$store; cp \$copy/* \$store/; chown root:root \$store/*; chmod 644 \$store/*; chcon u:object_r:system_file:s0 \$store \$store/*"
-fi
+name="$(openssl x509 -noout -subject_hash_old -in "$1").0"
+adb push "$1" "/data/local/tmp/$name" > /dev/null
+adb shell "set -e; store=/system/etc/security/cacerts; copy=/data/local/tmp/ca; mkdir -p \$copy; cp \$store/* \$copy/; cp /data/local/tmp/$name \$copy/
+  mount -t tmpfs tmpfs \$store; cp \$copy/* \$store/; chown root:root \$store/*; chmod 644 \$store/*; chcon u:object_r:system_file:s0 \$store \$store/*"

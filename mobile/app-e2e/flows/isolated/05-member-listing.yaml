@@ -12,4 +12,4 @@ name: 打開會員刊登的商品
 - tapOn: '查看商品：${MEMBER}'
 - runFlow:
     file: ../shared/detail.yaml
-    env: { TITLE: '${MEMBER}', PRICE: '320', SHOT: 05-member-listing }
+    env: { TITLE: '${MEMBER}', PRICE: '${MEMBER_PRICE}', SHOT: 05-member-listing }

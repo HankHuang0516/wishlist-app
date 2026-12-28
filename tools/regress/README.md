@@ -16,8 +16,20 @@ npm ci --prefix server          # 第一次或 server/package-lock.json 有變�
 node tools/regress/run.mjs daily
 ```
 
+**在 muse 雲端**，安裝時的下載會被擋，改成分兩步，瀏覽器只裝測試要用的那一種：
+
+```sh
+npm ci --prefix server --ignore-scripts
+(cd server && npx puppeteer browsers install chrome-headless-shell)
+node tools/regress/run.mjs daily
+```
+
+雲端出網用的設定（`HTTPS_PROXY`、`NO_PROXY`、`NODE_EXTRA_CA_CERTS`、`PUPPETEER_CACHE_DIR` 等）照原樣留在環境裡就好，會自動帶給 `public`、`web` 和瀏覽器；`signed-in` 不會拿到。
+
 - 需要 Node 24。不用帳號、金鑰或資料庫，只讀公開網址，約 3 分鐘。
-- 全過時結束代碼是 0。最後一行固定是一筆 JSON：`project`、`test`、`passed`、`failed`、`steps`（哪一段、哪一步、原因）、`screenshots`（截圖檔）。
+- 結束代碼：0 全過；1 Wishlist 有東西壞了；**3 環境跑不起來，沒測到的部分等於沒有測**，不算過，也不是產品壞了。
+- 開跑前會先試能不能連網、瀏覽器開不開得起來。不行時 JSON 的 `environment` 是 `false`，`untested` 寫哪一段和原因。
+- 最後一行固定是一筆 JSON：`environment`、`untested`、`project`、`test`、`passed`、`failed`、`steps`（哪一段、哪一步、原因）、`screenshots`（截圖檔）。
 - 一段沒過會自動整段再跑一次，第二次還是沒過才算失敗。
 - 截圖放在目前資料夾的 `regress-screenshots`，用 `REGRESS_SCREENSHOTS` 可以換位置。
 - 每次讀取間隔 3 秒，請不要同時跑兩份，會用掉同一個網路的讀取額度。

@@ -1,13 +1,11 @@
 // The published website in a real browser at phone size: look, search, open a product, see its picture, go back.
 // Read-only and signed out. A step that fails leaves a screenshot.
-import { createRequire } from 'node:module';
 import path from 'node:path';
 import { need, Report } from './app.mjs';
+import { openBrowser } from './browser.mjs';
 
 const [address, shots] = process.argv.slice(2), report = new Report();
-const puppeteer = createRequire(new URL('../../server/package.json', import.meta.url))('puppeteer');
-const browser = await puppeteer.launch({ headless: 'shell', args: ['--no-sandbox', '--disable-dev-shm-usage', '--lang=zh-TW'] });
-const page = await browser.newPage(), crashes = [];
+const { browser, page } = await openBrowser(), crashes = [];
 await page.setViewport({ width: 390, height: 844, deviceScaleFactor: 1, isMobile: true, hasTouch: true });
 await page.setExtraHTTPHeaders({ 'Accept-Language': 'zh-TW' });
 page.setDefaultTimeout(30000); page.on('pageerror', error => crashes.push(error.message));

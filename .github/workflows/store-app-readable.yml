@@ -47,3 +47,4 @@ jobs:
     - run: node ../scripts/assert-test-database.cjs
     - run: npx prisma migrate deploy
     - run: node ../tools/regress/run.mjs signed-in
+    - run: node --test ../tools/regress/environment.test.mjs

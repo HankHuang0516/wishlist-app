@@ -14,7 +14,7 @@
             "header": "x-api-key: <personal_api_key>"
         }
     },
-    "base_url": "https://wishlist-app-production.up.railway.app/api",
+    "base_url": "https://wishlist.eclawbot.com/api",
     "endpoints": {
         "wishlists": {
             "list_wishlists": {

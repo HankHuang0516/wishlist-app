@@ -16,7 +16,7 @@ const PARTNER_REPLY = [
   '您好，我是 Wishlist.ai 合作聯絡助理（自動回覆）。',
   '我們正在徵詢逐件二手商品資料、商品圖片展示及定期更新的正式使用許可；取得許可前不會擅自刊登。',
   '若方便，請提供單位與聯絡窗口、資料來源、可授權的欄位與圖片範圍，以及更新／下架方式。您的訊息會交由 Hank 人工確認；本對話不構成授權、報價或合約承諾。',
-  '合作介紹：https://wishlist-app-production.up.railway.app/partners',
+  '合作介紹：https://wishlist.eclawbot.com/partners',
 ].join('\n\n');
 
 function sameSecret(actual: string, expected: string): boolean {

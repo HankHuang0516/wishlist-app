@@ -11,7 +11,7 @@ jest.mock('../lib/prisma', () => ({ __esModule: true, default: { item: { findUni
 jest.mock('../lib/publicCatalog', () => ({ __esModule: true, catalogReady: jest.fn(), catalogProduct: jest.fn() }));
 
 const findUnique = prisma.item.findUnique as jest.Mock, ready = catalogReady as jest.Mock, product = catalogProduct as jest.Mock;
-const site = 'https://wishlist-app-production.up.railway.app';
+const site = 'https://wishlist.eclawbot.com';
 const app = express();
 app.use('/api/shared-wishes', createSharedWishRoutes());
 app.use(createSharePageRoutes(path.resolve(__dirname, '../../../client/index.html')));

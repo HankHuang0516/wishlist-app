@@ -27,3 +27,11 @@ test('a no-area record is DB-only and must keep every location field empty',()=>
  expect(()=>parseLead({...contact,evidence:{...contact.evidence,publicPlace:true}},now,true)).toThrow();
  const dto=leadDTO({...parseLead(contact,now,true),id:'11111111-1111-4111-8111-111111111111',status:'PUBLISHED'} as any);expect(dto.locationPrecision).toBe('CONTACT_FOR_LOCATION');expect(dto.notice).toContain('能不能寄送、在哪面交請先問賣家');
 });
+
+// The App installed from the stores (2.0.27) refuses a source item with any field outside this list, and then
+// opens nothing. A new field must be left out until that App can no longer be in use, or be asked for by the client.
+test('a public source item carries only fields the installed App knows',()=>{
+ const known=['id','kind','title','summary','canonicalUrl','county','district','publicPlaceName','publicAddress','latitude','longitude','postedEarliestAt','postedLatestAt','checkedAt','stockStatus','qualifiedSupply','checkoutEnabled','notice','publicFacts','coordinateSourceUrl','coordinateAttribution','media','photoCompleteness','contactRouting','locationPrecision','dateBasis','firstObservedAt'];
+ const row={...parseLead(make(),now),id:'11111111-1111-4111-8111-111111111111',status:'PUBLISHED',media:[]} as any;
+ for(const dto of [leadDTO(row),leadDTO(row,true),leadDTO(row,true,true)])expect(Object.keys(dto).filter(k=>!known.includes(k))).toEqual([]);
+});

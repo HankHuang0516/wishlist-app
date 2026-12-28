@@ -26,6 +26,8 @@ const shots = path.resolve(process.env.REGRESS_SCREENSHOTS ?? 'regress-screensho
 const work = mkdtempSync(path.join(tmpdir(), 'store-app-'));
 
 function appSource({ version, commit }) {
+  // Where git is not at hand, each version can be put in a folder of its own beforehand.
+  const ready = process.env.REGRESS_APPS && path.join(process.env.REGRESS_APPS, version); if (ready && existsSync(ready)) return ready;
   const git = (...args) => execFileSync('git', ['-C', root, ...args], { maxBuffer: 1 << 28, stdio: ['ignore', 'pipe', 'pipe'] });
   try { git('cat-file', '-e', commit + '^{commit}'); } catch { git('fetch', '--quiet', '--depth', '1', 'origin', commit); }
   const folder = path.join(work, version); mkdirSync(folder);

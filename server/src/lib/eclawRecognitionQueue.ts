@@ -54,7 +54,7 @@ export function startEclawRecognitionWorker(
                 where: {
                     aiStatus: 'PENDING', uploadStatus: 'COMPLETED',
                     OR: [{ imageUrl: { not: null } }, { link: { not: null } }],
-                    ...(minimaxWishUserIds().length ? { NOT: { wishlist: { userId: { in: minimaxWishUserIds() } }, imageUrl: { startsWith: `${process.env.API_URL || 'https://wishlist-app-production.up.railway.app/api'}/listing-media/` } } } : {}),
+                    ...(minimaxWishUserIds().length ? { NOT: { wishlist: { userId: { in: minimaxWishUserIds() } }, imageUrl: { startsWith: `${process.env.API_URL || 'https://wishlist.eclawbot.com/api'}/listing-media/` } } } : {}),
                 },
                 orderBy: { createdAt: 'asc' },
                 select: { id: true, name: true, imageUrl: true, link: true, aiError: true, wishlist: { select: { userId: true } },

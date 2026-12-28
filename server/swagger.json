@@ -7,7 +7,7 @@
     },
     "servers": [
         {
-            "url": "https://wishlist-app-production.up.railway.app"
+            "url": "https://wishlist.eclawbot.com"
         }
     ],
     "components": {

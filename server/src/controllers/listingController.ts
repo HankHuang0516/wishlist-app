@@ -8,6 +8,7 @@ import { forbiddenListingField, privateContactField } from '../lib/listingPolicy
 import { ListingCreationError, listingCreationGate, listingCreationId, listingCreationReceiptSelect } from '../lib/listingCreation';
 import { mapPresenceBody, mapPresenceUntil } from '../lib/mapPresence';
 import { lockListingAdmission } from '../lib/listingAdmission';
+import { withListingArea } from '../lib/listingArea';
 
 // Explicit projection: no credentials, request hashes, private profile/contact
 // fields or future exact meetup locations can escape through a relation include.
@@ -170,7 +171,7 @@ export async function searchListings(req: AuthRequest, res: Response) {
         const rows = await prisma.listing.findMany({ where, select: publicListingSelect, orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
             take: search.limit + 1, ...(search.cursor ? { cursor: { id: search.cursor }, skip: 1 } : {}) });
         const hasMore = rows.length > search.limit;
-        const items = rows.slice(0, search.limit);
+        const items = rows.slice(0, search.limit).map(withListingArea);
         return res.json({ items, nextCursor: hasMore ? items[items.length - 1].id : null });
     } catch (error) { return fail(res, error); }
 }
@@ -196,7 +197,7 @@ export async function myListings(req: AuthRequest, res: Response) {
                 ] } : {}),
             }, select: publicListingSelect, orderBy: [{ createdAt: 'desc' }, { id: 'desc' }], take: search.limit + 1 });
         }, { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead });
-        const items = rows.slice(0, search.limit);
+        const items = rows.slice(0, search.limit).map(withListingArea);
         return res.json({ items, nextCursor: rows.length > search.limit ? items[items.length - 1].id : null });
     } catch (error) { return fail(res, error); }
 }
@@ -219,7 +220,7 @@ export async function getListing(req: AuthRequest, res: Response) {
         if (!listing || (privateReviewListingIds().includes(id) && !owns && !demoAccess) ||
             ((!isDiscoverable(listing.status, listing.expiresAt, new Date()) || (isExplicitNonSaleFixture(listing.title) && !demoAccess)) && !owns))
             return res.status(404).json({ error: '商品不存在或已停止刊登' });
-        return res.json(listing);
+        return res.json(withListingArea(listing));
     } catch (error) { return fail(res, error); }
 }
 

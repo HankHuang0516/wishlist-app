@@ -80,8 +80,10 @@ beforeAll(async () => {
   leadIds.push(...rows.map(row => row.id));
   await prisma.externalSourceLead.createMany({ data: rows });
   for (let index = 0; index < 9; index++) await listing(index, now);
+  // An old App stored the village as the county: sent as 新北市 板橋區柏翠里, kept as it is in the database.
+  await listing(9, now, { location: { create: { county: '柏翠里', district: '板橋區', publicLatitude: 25.05, publicLongitude: 121.52 } } });
   // A seller's own word for the area: the product is public like any other, the area list leaves the word out.
-  await listing(9, now, { location: { create: { county: '柏翠里', district: '中山區', publicLatitude: 25.05, publicLongitude: 121.52 } } });
+  await listing(10, now, { location: { create: { county: '河濱公園', district: '涼亭旁', publicLatitude: 25.05, publicLongitude: 121.52 } } });
   await prisma.listingMedia.create({ data: { ownerUserId: userId, listingId: listingIds[0], imageUrl: 'https://example.invalid/a.webp', thumbnailUrl: 'https://example.invalid/a-thumb.webp', contentHash: 'a'.repeat(64), position: 0 } });
   await buildCatalog();
 }, 120_000);
@@ -103,7 +105,17 @@ it('offers only counties and cities as areas, from the read model as from the fu
   const now = new Date();
   expect(await catalogCounties(now)).toEqual([...counties].sort());
   expect((await readModel({}, now)).counties).toEqual([...counties].sort());
-  expect((await readModel({ county: '柏翠里' }, now)).total).toBe(1);
+});
+it('sends and finds an area stored the wrong way round under its real county, and any other word as written', async () => {
+  const now = new Date(), [swapped, odd] = [listingIds[9], listingIds[10]];
+  for (const read of [readModel, fullScan]) {
+    const found = async (raw: Record<string, string>) => (await read({ source: 'listing', limit: '60', ...raw }, now)).items;
+    expect((await found({ county: '新北市' })).filter(p => p.id === swapped)).toMatchObject([{ county: '新北市', district: '板橋區柏翠里' }]);
+    expect((await found({ county: '新北市', q: run })).some(p => p.id === swapped)).toBe((await found({ q: run })).some(p => p.id === swapped));
+    expect(await found({ county: '柏翠里' })).toEqual([]);
+    expect((await found({})).find(p => p.id === odd)).toMatchObject({ county: '河濱公園', district: '涼亭旁' });
+  }
+  expect(await prisma.listingLocation.findUnique({ where: { listingId: swapped }, select: { county: true, district: true } })).toEqual({ county: '柏翠里', district: '板橋區' });
 });
 
 const queries: Array<Record<string, string>> = [

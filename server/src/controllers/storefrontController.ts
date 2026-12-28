@@ -5,6 +5,7 @@ import prisma from '../lib/prisma';
 import { isListingId, NON_SALE_QA_PREFIX } from '../lib/listingRules';
 import { publicListingSelect } from './listingController';
 import { privateReviewListingIds } from '../lib/privateReviewDemo';
+import { withListingArea } from '../lib/listingArea';
 export async function getStorefront(req: AuthRequest, res: Response) {
  res.set('Cache-Control','private, no-store');
  const raw=req.params.id;
@@ -19,7 +20,7 @@ export async function getStorefront(req: AuthRequest, res: Response) {
    if(cursor&&!boundary)return {invalidCursor:true};
    const rows=await tx.listing.findMany({where:{...where,...(boundary?{OR:[{createdAt:{lt:boundary.createdAt}},{createdAt:boundary.createdAt,id:{lt:boundary.id}}]}:{})},orderBy:[{createdAt:'desc'},{id:'desc'}],take:25,select:publicListingSelect});
    const [follow,blocks]=await Promise.all([viewerId===null?Promise.resolve(null):tx.follow.findUnique({where:{followerId_followingId:{followerId:viewerId,followingId:id}},select:{followerId:true}}),viewerId===null?Promise.resolve([]):tx.userBlock.findMany({where:{OR:[{blockerUserId:viewerId,blockedUserId:id},{blockerUserId:id,blockedUserId:viewerId}]},select:{blockerUserId:true}})]);
-   return {seller:{id:seller.id,name:seller.name,avatarUrl:seller.isAvatarVisible?seller.avatarUrl:null,joinedAt:seller.createdAt,emailVerified:seller.isEmailVerified},isFollowing:!!follow,blockedByMe:blocks.some(b=>b.blockerUserId===viewerId),blockedByOther:blocks.some(b=>b.blockerUserId===id),items:rows.slice(0,24),nextCursor:rows.length>24?rows[23].id:null};
+   return {seller:{id:seller.id,name:seller.name,avatarUrl:seller.isAvatarVisible?seller.avatarUrl:null,joinedAt:seller.createdAt,emailVerified:seller.isEmailVerified},isFollowing:!!follow,blockedByMe:blocks.some(b=>b.blockerUserId===viewerId),blockedByOther:blocks.some(b=>b.blockerUserId===id),items:rows.slice(0,24).map(withListingArea),nextCursor:rows.length>24?rows[23].id:null};
   },{isolationLevel:Prisma.TransactionIsolationLevel.RepeatableRead});
   if(!result)return res.status(404).json({error:'賣場不存在'});
   if('invalidCursor' in result)return res.status(400).json({error:'請重新讀取賣場'});

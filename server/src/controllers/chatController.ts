@@ -9,6 +9,7 @@ import { isExplicitNonSaleFixture, isDiscoverable } from '../lib/listingRules';
 import { isPrivateReviewRoom, privateReviewListingIds } from '../lib/privateReviewDemo';
 import { lockListingAdmission } from '../lib/listingAdmission';
 import { ChatInputError, chatIdentity, chatObject, chatSequence, parseChatPage, parseTextMessage } from '../lib/chatRules';
+import { withListingArea } from '../lib/listingArea';
 
 class ChatAccessError extends Error { constructor(public status = 404) { super(); } }
 class ChatConflictError extends Error {}
@@ -69,7 +70,7 @@ async function projection(room: Room, userId: number) {
         ((!isExplicitNonSaleFixture(listing.title) && !privateReviewListingIds().includes(listing.id)) || isPrivateReviewRoom(room, listing)) && isDiscoverable(listing.status, listing.expiresAt, new Date());
     return { ...publicToMembers,
         listing: listing ? { id: listing.id, title: listing.title, status: listing.status, expiresAt: listing.expiresAt,
-            location: listing.location, price: listing.price?.toNumber() ?? null, currency: listing.currency,
+            location: withListingArea(listing).location, price: listing.price?.toNumber() ?? null, currency: listing.currency,
             thumbnailUrl: listingAvailable ? listing.media[0]?.thumbnailUrl ?? null : null } : null,
         lastMessageText: messages[0]?.text ?? null,
         lastReadSequence: me.lastReadSequence, unreadCount, blocked: block.length > 0,

@@ -1,0 +1,9 @@
+# The App's own "cannot open this" messages. Whole messages, because a seller may write 無法開啟 about a broken phone.
+appId: ${APP}
+---
+- assertNotVisible: '商品可能已(變更|失效).*'
+- assertNotVisible: '這件(商品|贈物)可能.*'
+- assertNotVisible: '.*(已更新|無法讀取)，請(重新整理|確認網路|稍後).*'
+- assertNotVisible: '無法開啟(商品聊天|來源商品|分享選單|政策頁).*'
+- assertNotVisible: '(線索已撤回|商品已停止刊登，|目前無法完成|登入已失效|服務請求過於頻繁).*'
+- assertNotVisible: '(照片暫時無法讀取|照片預覽載入失敗.*)'

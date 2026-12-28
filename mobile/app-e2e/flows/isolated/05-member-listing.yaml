@@ -1,0 +1,15 @@
+appId: ${APP}
+name: 打開會員刊登的商品
+---
+- scrollUntilVisible:
+    element: '查看商品：${MEMBER}'
+    direction: UP
+    speed: 20
+    optional: true
+- scrollUntilVisible:
+    element: '查看商品：${MEMBER}'
+    speed: 20
+- tapOn: '查看商品：${MEMBER}'
+- runFlow:
+    file: ../shared/detail.yaml
+    env: { TITLE: '${MEMBER}', PRICE: '320', SHOT: 05-member-listing }

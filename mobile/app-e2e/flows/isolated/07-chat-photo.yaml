@@ -1,0 +1,31 @@
+appId: ${APP}
+name: 聊天裡打開照片
+---
+- tapOn:
+    id: 'wishlist-tab-social'
+- extendedWaitUntil:
+    visible: '${MEMBER}，與.*聊天.*'
+    timeout: 20000
+- takeScreenshot: 07-inbox
+- tapOn: '${MEMBER}，與.*聊天.*'
+- extendedWaitUntil:
+    visible: '(聊天商品照片|放大商品照片|照片暫時無法讀取)'
+    timeout: 20000
+- takeScreenshot: 07-room
+- runFlow: ../shared/no-error.yaml
+- tapOn: '放大商品照片'
+- extendedWaitUntil:
+    visible: '關閉商品照片'
+    timeout: 10000
+- runScript:
+    file: ../shared/photo.js
+    env: { LEFT: 0.2, RIGHT: 0.8, TOP: 0.4, BOTTOM: 0.6 }
+- takeScreenshot: 07-photo
+- tapOn: '關閉商品照片'
+- extendedWaitUntil:
+    notVisible: '關閉商品照片'
+    timeout: 10000
+- tapOn: '返回'
+- extendedWaitUntil:
+    visible: '聊天與面交'
+    timeout: 10000

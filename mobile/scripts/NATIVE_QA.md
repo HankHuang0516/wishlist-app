@@ -1,5 +1,7 @@
 # 隔離原生 QA 基礎設施
 
+> 商店版 App 每天在 GitHub Actions 的模擬手機上自動走一遍（登入版與正式站訪客版）：見 [app-e2e/README.md](../app-e2e/README.md)。
+
 此工具是雙平台原生操作驗收的前置設施，**不是雙平台驗收證據，也不是 Google Play 內部測試版**。正式 App 的 bundle/package ID、既有簽章、HTTPS 與登入限制都不變。
 
 ## 保護邊界

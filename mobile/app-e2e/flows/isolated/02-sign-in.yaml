@@ -1,0 +1,35 @@
+appId: ${APP}
+name: 登入
+---
+- tapOn: '登入或建立帳號'
+- extendedWaitUntil:
+    visible: '使用條款與社群安全'
+    timeout: 10000
+- scrollUntilVisible:
+    element: '同意並繼續'
+    timeout: 40000
+- tapOn: '☐ 我已年滿 18 歲.*'
+- assertVisible: '☑ 我已年滿 18 歲.*'
+- tapOn: '同意並繼續'
+- extendedWaitUntil:
+    visible: '忘記密碼'
+    timeout: 10000
+- tapOn:
+    text: '手機號碼或 Email'
+    index: 1
+- inputText: ${ACCOUNT}
+- hideKeyboard
+- tapOn:
+    text: '密碼'
+    index: 1
+- inputText: ${PASSWORD}
+- hideKeyboard
+- takeScreenshot: 02-sign-in
+- tapOn:
+    text: '登入'
+    index: 1
+- extendedWaitUntil:
+    visible: '讓願望更靠近。'
+    timeout: 30000
+- takeScreenshot: 02-home
+- runFlow: ../shared/no-error.yaml

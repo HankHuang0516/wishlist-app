@@ -1,0 +1,10 @@
+# Back on the list, where it was left: the product is on screen without scrolling.
+appId: ${APP}
+---
+- tapOn: '返回探索'
+- extendedWaitUntil:
+    notVisible: '商品詳情'
+    timeout: 10000
+- assertVisible: '查看商品：${TITLE}'
+- takeScreenshot: ${SHOT}
+- runFlow: no-error.yaml

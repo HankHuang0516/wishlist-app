@@ -1,0 +1,14 @@
+appId: ${APP}
+name: 收藏到願望清單
+---
+- scrollUntilVisible:
+    element: '加入願望清單：.*'
+- tapOn: '加入願望清單：.*'
+- extendedWaitUntil:
+    visible: '已加入願望，移除：.*'
+    timeout: 15000
+- takeScreenshot: 06-saved
+- runFlow: ../shared/no-error.yaml
+- runFlow:
+    file: ../shared/back-to-list.yaml
+    env: { TITLE: '${MEMBER}', SHOT: 06-back }

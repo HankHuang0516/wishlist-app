@@ -97,6 +97,8 @@ const screenshots = readdirSync(last, { recursive: true }).filter(name => /(take
 const summary = { project: 'wishlist', test: 'app-android-' + mode, app: JSON.parse(readFileSync(path.join(here, 'app.json'), 'utf8')).version, passed: rows.length - failed.length, failed: failed.length,
   attempts: attempt, steps: failed.map(({ step, why }) => ({ step, why })), screenshots };
 writeFileSync(path.join(output, 'summary.json'), JSON.stringify(summary, null, 2) + '\n');
+// tools/regress/e2e-status.mjs reads these; anyone can, without a key.
+if (process.env.GITHUB_ACTIONS) for (const row of failed) if (!row.why?.startsWith('前面沒過')) console.log(`::error title=App E2E::${`${row.step} | ${row.why}`.replaceAll('%', '%25').replace(/[\r\n]+/g, ' ')}`);
 if (process.env.GITHUB_STEP_SUMMARY) writeFileSync(process.env.GITHUB_STEP_SUMMARY, [`### 商店版 App ${summary.app}（Android，${mode === 'public' ? '正式站、訪客' : '隔離伺服器、登入'}）：${failed.length ? '沒過' : '全過'}`, '',
   `通過 ${summary.passed}、失敗 ${summary.failed}，走了 ${attempt} 次`, '', ...rows.map(row => `- ${row.ok ? '✅' : '❌'} ${row.step}${row.why ? '：' + row.why.replace(/\s+/g, ' ') : ''}`), ''].join('\n'), { flag: 'a' });
 console.log('\n' + JSON.stringify(summary));

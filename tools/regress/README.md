@@ -34,6 +34,14 @@ node tools/regress/run.mjs daily
 - 截圖放在目前資料夾的 `regress-screenshots`，用 `REGRESS_SCREENSHOTS` 可以換位置。
 - 每次讀取間隔 3 秒，請不要同時跑兩份，會用掉同一個網路的讀取額度。
 
+## 看 App 每日走一遍的結果
+
+```sh
+node tools/regress/e2e-status.mjs
+```
+
+讀 GitHub 上公開的執行結果（`mobile/app-e2e` 那一套），不用金鑰，只讀，不到 10 秒。輸出一行 JSON：`ok`、`at`（台灣時間）、`steps`（哪一步、原因）、`run`（執行頁）、`screenshots`（截圖附件連結，下載要登入 GitHub）。有一步沒過、超過 26 小時沒跑完一次、排程被停用、或讀不到 GitHub，`ok` 都是 `false`，結束代碼是 1。
+
 ## 在自己的電腦跑 signed-in
 
 需要一個空的本機 Postgres 資料庫，名稱以 `wishlist_marketplace_test_` 開頭。`TEST_DATABASE_URL` 和 `DATABASE_URL` 都指到它，然後：

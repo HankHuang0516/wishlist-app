@@ -40,7 +40,7 @@ node tools/regress/run.mjs daily
 node tools/regress/e2e-status.mjs
 ```
 
-讀 GitHub 上公開的執行結果（`mobile/app-e2e` 那一套），不用金鑰，只讀，不到 10 秒。輸出一行 JSON：`ok`、`at`（台灣時間）、`steps`（哪一步、原因）、`run`（執行頁）、`screenshots`（截圖附件連結，下載要登入 GitHub）。有一步沒過、超過 26 小時沒跑完一次、排程被停用、或讀不到 GitHub，`ok` 都是 `false`，結束代碼是 1。
+讀 GitHub 上公開的執行結果（`mobile/app-e2e` 那一套），不用金鑰，只讀，不到 10 秒。輸出一行 JSON：`ok`、`at`（台灣時間）、`steps`（哪一步、原因）、`run`（執行頁）、`screenshots`（截圖附件連結，下載要登入 GitHub）。有一步沒過、超過 26 小時沒跑完一次、排程被停用、或讀不到 GitHub，`ok` 都是 `false`，結束代碼是 1。 GitHub 沒有排到 Mac 時，iPhone 那段寫在 `untested`，結束碼是 3：不是 Wishlist 壞掉，是那一段今天沒有測。
 
 ## 在自己的電腦跑 signed-in
 

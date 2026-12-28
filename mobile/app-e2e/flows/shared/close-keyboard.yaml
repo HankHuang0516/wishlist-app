@@ -1,0 +1,15 @@
+# An iPhone has no key that closes the keyboard; there, like a person, touch the name above the field.
+appId: ${APP}
+---
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - hideKeyboard
+- runFlow:
+    when:
+      platform: iOS
+    commands:
+      - tapOn:
+          text: ${FIELD}
+          index: 0

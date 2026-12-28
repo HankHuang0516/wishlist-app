@@ -1,0 +1,55 @@
+// What a walk needs from a virtual phone, once for Android and once for iPhone.
+import { execFileSync, spawnSync } from 'node:child_process';
+import { mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+
+// A runner's simulator can take minutes for what usually takes seconds.
+const run = (command, args) => execFileSync(command, args, { maxBuffer: 1 << 28, timeout: 600000 });
+const adb = (...args) => run('adb', args), simctl = (...args) => run('xcrun', ['simctl', ...args]);
+
+export const android = {
+  name: 'Android', id: 'com.hank_huang0516.snack425e646aa6a74ad8a964aadeb4741fc1',
+  /** Where the App finds the isolated server, and where that server has to listen for it. */
+  address: 'https://10.0.2.2', listen: '127.0.0.1',
+  install(file) {
+    // The walking tool's own helper Apps too: what is left of a failed walk can stop the next one.
+    for (const name of [this.id, 'dev.mobile.maestro', 'dev.mobile.maestro.test']) spawnSync('adb', ['uninstall', name]);
+    adb('install', '-r', file); adb('logcat', '-c');
+  },
+  addPhoto(file) { adb('push', file, '/sdcard/Pictures/' + path.basename(file)); adb('shell', 'content call --method scan_volume --uri content://media --arg external_primary'); },
+  useProxy(port) { adb('shell', 'settings', 'put', 'global', 'http_proxy', port ? '10.0.2.2:' + port : ':0'); },
+  screen() { const bytes = adb('exec-out', 'screencap'), width = bytes.readUInt32LE(0), height = bytes.readUInt32LE(4); return { bytes, width, height, start: bytes.length - width * height * 4, row: width * 4 }; },
+  keep(folder) { writeFileSync(path.join(folder, 'failed-screen.png'), adb('exec-out', 'screencap', '-p')); writeFileSync(path.join(folder, 'phone.log'), adb('logcat', '-d', '-t', '4000')); },
+};
+
+export const iphone = {
+  name: 'iPhone', id: 'com.hankhuang.weesh',
+  // A Mac lets only a server open to every address use port 443 without being root.
+  address: 'https://localhost', listen: '::',
+  install(file) {
+    const folder = mkdtempSync(path.join(tmpdir(), 'app-'));
+    // A sign-in outlives the App in the keychain, and emptying that also forgets which certificate the phone trusts.
+    simctl('keychain', 'booted', 'reset'); simctl('keychain', 'booted', 'add-root-cert', path.join(process.env.E2E_CERTIFICATE, 'ca.crt'));
+    spawnSync('xcrun', ['simctl', 'uninstall', 'booted', this.id]); run('ditto', ['-x', '-k', file, folder]);
+    simctl('install', 'booted', path.join(folder, readdirSync(folder).find(name => name.endsWith('.app'))));
+  },
+  addPhoto(file) { simctl('addmedia', 'booted', file); },
+  // The simulator has no setting of its own; it follows the Mac it runs on.
+  useProxy(port) {
+    const service = run('networksetup', ['-listnetworkserviceorder']).toString().match(/^\(1\) (.+)$/m)[1];
+    if (port) run('sudo', ['networksetup', '-setsecurewebproxy', service, '127.0.0.1', String(port)]);
+    else run('sudo', ['networksetup', '-setsecurewebproxystate', service, 'off']);
+  },
+  screen() {
+    const file = path.join(mkdtempSync(path.join(tmpdir(), 'screen-')), 'screen.bmp'); simctl('io', 'booted', 'screenshot', '--type=bmp', file);
+    const bytes = readFileSync(file), width = bytes.readInt32LE(18), height = bytes.readInt32LE(22), row = width * 4;
+    if (bytes.readUInt16LE(28) !== 32) throw new Error('看不懂這種截圖');
+    // This format usually keeps the bottom line first.
+    return height < 0 ? { bytes, width, height: -height, start: bytes.readUInt32LE(10), row } : { bytes, width, height, start: bytes.readUInt32LE(10) + (height - 1) * row, row: -row };
+  },
+  keep(folder) {
+    simctl('io', 'booted', 'screenshot', path.join(folder, 'failed-screen.png'));
+    writeFileSync(path.join(folder, 'phone.log'), simctl('spawn', 'booted', 'log', 'show', '--last', '3m', '--style', 'compact', '--predicate', 'process == "Wishlistai"').subarray(-2000000));
+  },
+};

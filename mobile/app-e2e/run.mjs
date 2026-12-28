@@ -1,31 +1,33 @@
 // Walks the App people have on their phones, on a real (virtual) phone, and judges what the screen says.
 //
-//   node mobile/app-e2e/run.mjs isolated <app.apk>   signed in, on this repository's server with made-up data
-//   node mobile/app-e2e/run.mjs public <app.apk>     a guest on the published site, reading only
+//   node mobile/app-e2e/run.mjs isolated <App>   signed in, on this repository's server with made-up data
+//   node mobile/app-e2e/run.mjs public <App>     a guest on the published site, reading only
 //
+// The App is an .apk for the Android emulator or a zipped .app for the iPhone simulator.
 // A failing walk is done once more from the start; only the second failure counts. See README.md.
-import { execFileSync, spawn, spawnSync } from 'node:child_process';
+import { spawn } from 'node:child_process';
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import path from 'node:path';
 import { startCounted } from './counted.mjs';
 import { startIsolated } from './isolated.mjs';
+import { android, iphone } from './phone.mjs';
 
 const [mode, app] = process.argv.slice(2), here = import.meta.dirname;
-if (!['isolated', 'public'].includes(mode) || !app) { console.error('用法：node mobile/app-e2e/run.mjs isolated|public <app.apk>'); process.exit(2); }
-const PACKAGE = 'com.hank_huang0516.snack425e646aa6a74ad8a964aadeb4741fc1', HELPER = 18891, PROXY = 18892;
+if (!['isolated', 'public'].includes(mode) || !app) { console.error('用法：node mobile/app-e2e/run.mjs isolated|public <app.apk 或 app.zip>'); process.exit(2); }
+const phone = app.endsWith('.apk') ? android : iphone, HELPER = 18891, PROXY = 18892;
 // The address inside the App of today, and the one the server has moved to.
 const PUBLIC = 'wishlist-app-production.up.railway.app', MOVED = 'wishlist.eclawbot.com';
 const output = path.resolve(process.env.E2E_OUTPUT ?? 'app-e2e-output'), flows = path.join(here, 'flows', mode);
+const NOT_REACHED = '前面沒過，沒有走到';
 mkdirSync(output, { recursive: true });
-const adb = (...args) => execFileSync('adb', args, { maxBuffer: 1 << 26, timeout: 120000 });
 const wait = ms => new Promise(done => setTimeout(done, ms));
 
 /** How many colours a part of the screen has: a loaded photo has many, an empty frame or a spinner only a few. */
 function colours({ left, top, right, bottom }) {
-  const raw = adb('exec-out', 'screencap'), width = raw.readUInt32LE(0), height = raw.readUInt32LE(4), start = raw.length - width * height * 4, seen = new Set();
+  const { bytes, width, height, start, row } = phone.screen(), seen = new Set();
   for (let y = Math.round(height * top); y < height * bottom; y += 4) for (let x = Math.round(width * left); x < width * right; x += 4) {
-    const at = start + (y * width + x) * 4; seen.add((raw[at] >> 4) << 8 | (raw[at + 1] >> 4) << 4 | raw[at + 2] >> 4);
+    const at = start + y * row + x * 4; seen.add((bytes[at] >> 4) << 8 | (bytes[at + 1] >> 4) << 4 | bytes[at + 2] >> 4);
   }
   return seen.size;
 }
@@ -63,37 +65,36 @@ function forget(folder, password) {
     if (text.includes(password)) writeFileSync(file, text.replaceAll(password, '***'));
   }
 }
+let photoAdded = false;
 async function walk(attempt) {
   const folder = path.join(output, 'attempt-' + attempt); mkdirSync(folder, { recursive: true });
   let isolated;
   const steps = readdirSync(flows).filter(name => /^\d/.test(name)).sort().map(name => readFileSync(path.join(flows, name), 'utf8').match(/^name: (.+)$/m)[1]);
-  const all = why => steps.map((step, index) => ({ step, ok: false, why: index ? '前面沒過，沒有走到' : why }));
+  const all = why => steps.map((step, index) => ({ step, ok: false, why: index ? NOT_REACHED : why }));
   try {
     let values;
     if (mode === 'isolated') {
-      isolated = await startIsolated({ server: path.resolve(process.env.E2E_SERVER), address: 'https://10.0.2.2', certificate: path.resolve(process.env.E2E_CERTIFICATE), attempt, logs: folder });
+      isolated = await startIsolated({ server: path.resolve(process.env.E2E_SERVER), address: phone.address, listen: phone.listen, certificate: path.resolve(process.env.E2E_CERTIFICATE), attempt, logs: folder });
       values = { ...choose(isolated.goods), ACCOUNT: isolated.accounts.buyer, PASSWORD: isolated.accounts.password };
-      adb('push', path.join(here, '../qa-fixtures/synthetic-used-orange-desk-lamp.png'), '/sdcard/Pictures/lamp.png');
-      adb('shell', 'content call --method scan_volume --uri content://media --arg external_primary');
+      if (!photoAdded) phone.addPhoto(path.join(here, '../qa-fixtures/synthetic-used-orange-desk-lamp.png'));
+      photoAdded = true;
     } else {
       values = choose([...await published('source'), ...await published('listing')]);
-      adb('shell', 'settings', 'put', 'global', 'http_proxy', '10.0.2.2:' + PROXY);
+      phone.useProxy(PROXY);
     }
-    // The walking tool's own helper Apps too: what is left of a failed walk can stop the next one.
-    for (const name of [PACKAGE, 'dev.mobile.maestro', 'dev.mobile.maestro.test']) spawnSync('adb', ['uninstall', name]);
-    adb('install', '-r', path.resolve(app)); adb('logcat', '-c');
+    phone.install(path.resolve(app));
     const report = path.join(folder, 'report.xml');
     const args = ['test', '--no-ansi', '--format', 'junit', '--output', report, '--debug-output', path.join(folder, 'maestro'), '--flatten-debug-output',
-      ...Object.entries({ APP: PACKAGE, HELPER: String(HELPER), ...values }).flatMap(([key, value]) => ['-e', `${key}=${value}`]), flows];
+      ...Object.entries({ APP: phone.id, HELPER: String(HELPER), ...values }).flatMap(([key, value]) => ['-e', `${key}=${value}`]), flows];
     const code = await new Promise(done => spawn('maestro', args, { cwd: folder, stdio: ['ignore', 'inherit', 'inherit'], timeout: 25 * 60000,
-      env: { ...process.env, MAESTRO_CLI_NO_ANALYTICS: '1', MAESTRO_CLI_ANALYSIS_NOTIFICATION_DISABLED: 'true', MAESTRO_DRIVER_STARTUP_TIMEOUT: '120000' } }).once('close', done));
-    if (code) { writeFileSync(path.join(folder, 'failed-screen.png'), adb('exec-out', 'screencap', '-p')); writeFileSync(path.join(folder, 'phone.log'), adb('logcat', '-d', '-t', '4000')); }
+      env: { ...process.env, MAESTRO_CLI_NO_ANALYTICS: '1', MAESTRO_CLI_ANALYSIS_NOTIFICATION_DISABLED: 'true', MAESTRO_DRIVER_STARTUP_TIMEOUT: '240000' } }).once('close', done));
+    if (code) phone.keep(folder);
     if (!existsSync(report)) return all('測試工具沒有跑起來');
     const cases = new Map([...readFileSync(report, 'utf8').matchAll(/<testcase\b[^>]*?\bname="([^"]*)"[^>]*?(?:\/>|>([\s\S]*?)<\/testcase>)/g)]
       .map(([, name, inside = '']) => [name, inside.match(/<failure[^>]*>([\s\S]*?)<\/failure>/)?.[1].trim() ?? (/<(failure|error)/.test(inside) ? '沒過' : '')]));
-    return steps.map(step => !values.MEMBER && /會員刊登/.test(step) && cases.get(step) === '' ? { step, ok: null, why: '沒有可測的：目前沒有附照片的會員刊登' } : ({ step, ok: cases.get(step) === '', why: cases.has(step) ? cases.get(step).slice(0, 300) || undefined : '前面沒過，沒有走到' }));
+    return steps.map(step => !values.MEMBER && /會員刊登/.test(step) && cases.get(step) === '' ? { step, ok: null, why: '沒有可測的：目前沒有附照片的會員刊登' } : ({ step, ok: cases.get(step) === '', why: cases.has(step) ? cases.get(step).slice(0, 300) || undefined : NOT_REACHED }));
   } catch (error) { console.error(error); return all(String(error.message).split('\n')[0]); }
-  finally { isolated?.stop(); if (isolated) forget(folder, isolated.accounts.password); }
+  finally { if (site) phone.useProxy(); isolated?.stop(); if (isolated) forget(folder, isolated.accounts.password); }
 }
 
 let rows, attempt = 1;
@@ -106,12 +107,12 @@ for (; ; attempt++) {
 helper.closeAllConnections(); helper.close(); site?.stop();
 const failed = rows.filter(row => row.ok === false), skipped = rows.filter(row => row.ok === null), passed = rows.length - failed.length - skipped.length, last = path.join(output, 'attempt-' + attempt);
 const screenshots = readdirSync(last, { recursive: true }).filter(name => /(takeScreenshot\/.*|failed-screen)\.png$/.test(name)).map(name => `attempt-${attempt}/${name}`).sort();
-const summary = { project: 'wishlist', test: 'app-android-' + mode, app: JSON.parse(readFileSync(path.join(here, 'app.json'), 'utf8')).version, passed, failed: failed.length, skipped: skipped.map(({ step, why }) => ({ step, why })),
+const summary = { project: 'wishlist', test: `app-${phone.name.toLowerCase()}-${mode}`, app: JSON.parse(readFileSync(path.join(here, 'app.json'), 'utf8')).version, passed, failed: failed.length, skipped: skipped.map(({ step, why }) => ({ step, why })),
   attempts: attempt, steps: failed.map(({ step, why }) => ({ step, why })), screenshots, ...(site ? { requests: site.total(), busiestMinute: site.busiestMinute() } : {}) };
 writeFileSync(path.join(output, 'summary.json'), JSON.stringify(summary, null, 2) + '\n');
-// tools/regress/e2e-status.mjs reads these; anyone can, without a key.
-if (process.env.GITHUB_ACTIONS) for (const row of failed) if (!row.why?.startsWith('前面沒過')) console.log(`::error title=App E2E::${`${row.step} | ${row.why}`.replaceAll('%', '%25').replace(/[\r\n]+/g, ' ')}`);
-if (process.env.GITHUB_STEP_SUMMARY) writeFileSync(process.env.GITHUB_STEP_SUMMARY, [`### 商店版 App ${summary.app}（Android，${mode === 'public' ? '正式站、訪客' : '隔離伺服器、登入'}）：${failed.length ? '沒過' : '全過'}`, '',
+if (process.env.GITHUB_STEP_SUMMARY) writeFileSync(process.env.GITHUB_STEP_SUMMARY, [`### 商店版 App ${summary.app}（${phone.name}，${mode === 'public' ? '正式站、訪客' : '隔離伺服器、登入'}）：${failed.length ? '沒過' : '全過'}`, '',
   `通過 ${passed}、失敗 ${failed.length}、沒測 ${skipped.length}，走了 ${attempt} 次${site ? `；對正式站共 ${summary.requests} 次請求，最多的一分鐘 ${summary.busiestMinute} 次` : ''}`, '', ...rows.map(row => `- ${row.ok ? '✅' : row.ok === null ? '➖' : '❌'} ${row.step}${row.why ? '：' + row.why.replace(/\s+/g, ' ') : ''}`), ''].join('\n'), { flag: 'a' });
+// tools/regress/e2e-status.mjs reads these; anyone can, without a key.
+if (process.env.GITHUB_ACTIONS) for (const row of failed) if (row.why !== NOT_REACHED) console.log(`::error title=App E2E::${`${row.step} | ${row.why}`.replaceAll('%', '%25').replace(/[\r\n]+/g, ' ')}`);
 console.log('\n' + JSON.stringify(summary));
 process.exit(failed.length ? 1 : 0);

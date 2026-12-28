@@ -8,27 +8,29 @@ import path from 'node:path';
 
 const MINUTE = 60000, LIMIT = 20;
 // Photos leave room for the answers the App waits for: it gives up on those after 15 seconds.
-const PHOTOS = 14;
+// Of the photos the large ones go first, since a page is judged by them and an iPhone gives up after 60 seconds.
+const PHOTOS = 18, SMALL = 12;
 
 export async function startCounted({ certificate, hosts, port, log }) {
-  const sent = [], answers = [], photos = [];
+  const sent = [], answers = [], photos = [], small = [];
   let timer;
   const recent = () => { const since = Date.now() - MINUTE; return sent.filter(time => time > since).length; };
   const next = () => {
     clearTimeout(timer);
     for (;;) {
-      const used = recent(), turn = used < LIMIT && answers.length ? answers : used < PHOTOS && photos.length ? photos : null;
+      const used = recent(), turn = used < LIMIT && answers.length ? answers : used < PHOTOS && photos.length ? photos : used < SMALL && small.length ? small : null;
       if (!turn) break;
       sent.push(Date.now()); turn.shift()();
     }
-    if (answers.length || photos.length) timer = setTimeout(next, 500);
+    if (answers.length || photos.length || small.length) timer = setTimeout(next, 500);
   };
   /** Resolves when one more request may be sent. */
   const take = (queue = answers, gone) => new Promise(done => { queue.push(done); gone?.(() => { const at = queue.indexOf(done); if (at >= 0) queue.splice(at, 1); }); next(); });
   const agent = new https.Agent({ keepAlive: true });
   const site = https.createServer({ key: readFileSync(path.join(certificate, 'server.key')), cert: readFileSync(path.join(certificate, 'server.crt')) }, async (incoming, answer) => {
     const asked = Date.now();
-    await take(/\/(image|thumbnail|content)$/.test(incoming.url.split('?')[0]) ? photos : answers, drop => answer.once('close', drop));
+    const page = incoming.url.split('?')[0];
+    await take(page.endsWith('/thumbnail') ? small : /\/(image|content)$/.test(page) ? photos : answers, drop => answer.once('close', drop));
     const waited = Date.now() - asked;
     const forward = https.request({ agent, host: incoming.headers.host.split(':')[0], method: incoming.method, path: incoming.url, headers: incoming.headers }, reply => {
       appendFileSync(log, `${new Date().toISOString()} ${reply.statusCode} ${incoming.method} ${incoming.headers.host}${incoming.url} waited ${waited} ms\n`);
@@ -52,7 +54,7 @@ export async function startCounted({ certificate, hosts, port, log }) {
   return {
     take,
     /** Little is left of the last page, so the next one can load at its usual speed. */
-    quiet: () => !answers.length && !photos.length && recent() <= 4,
+    quiet: () => !answers.length && !photos.length && !small.length && recent() <= 4,
     total: () => sent.length,
     busiestMinute: () => Math.max(0, ...sent.map(time => sent.filter(other => other >= time && other < time + MINUTE).length)),
     stop: () => { clearTimeout(timer); agent.destroy(); for (const socket of open) socket.destroy(); proxy.close(); },

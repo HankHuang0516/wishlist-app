@@ -14,29 +14,49 @@ name: 用相簿照片刊登一件
     text: '商品名稱'
     index: 1
 - inputText: 'E2E lamp'
-- hideKeyboard
+- runFlow:
+    file: ../shared/close-keyboard.yaml
+    env:
+      FIELD: '商品名稱'
+# An iPhone adds the grey hint of an empty field of several lines to its name.
 - tapOn:
-    text: '商品狀況與說明'
+    text: '商品狀況與說明( 請輸入)?'
     index: 1
 - inputText: 'Made by an automatic test, not for sale.'
-- hideKeyboard
+- runFlow:
+    file: ../shared/close-keyboard.yaml
+    env:
+      FIELD: '商品狀況與說明'
 - scrollUntilVisible:
     element: '二手'
 - tapOn:
     text: '售價 TWD（0為贈送）'
     index: 1
 - inputText: '450'
-- hideKeyboard
+# A slow phone sometimes drops keys that come faster than anyone types.
+- runFlow:
+    when:
+      notVisible: '450'
+    commands:
+      - eraseText
+      - inputText: '450'
+- runFlow:
+    file: ../shared/close-keyboard.yaml
+    env:
+      FIELD: '售價 TWD（0為贈送）'
+# To the middle: at the edge the buttons at the bottom would lie over it.
 - scrollUntilVisible:
     element: '從相簿選擇'
+    centerElement: true
 - takeScreenshot: 08-details
 - tapOn: '從相簿選擇'
 - extendedWaitUntil:
-    visible: '(Photo taken on|Photo|拍攝).*'
+    visible: '(Photo taken on|Photo, ).*'
     timeout: 20000
 - takeScreenshot: 08-album
+# The newest photo. An iPhone names the whole grid after all of them, and that name goes on.
 - tapOn:
-    text: '(Photo taken on|拍攝).*'
+    text: 'Photo taken on.*|Photo, [A-Za-z]+ \d+, \d+:\d+.{0,4}'
     index: 0
 - tapOn: '(Add|新增|Done|完成).*'
 - scrollUntilVisible:
@@ -44,9 +64,11 @@ name: 用相簿照片刊登一件
     timeout: 40000
 - takeScreenshot: 08-photo
 - tapOn: '下一步：交易與地點'
+# To the middle: right after the step changes it can still lie under the heading.
 - scrollUntilVisible:
     element: '縣市：未選擇'
     direction: UP
+    centerElement: true
 - tapOn: '縣市：未選擇'
 - tapOn: '臺北市'
 - tapOn: '行政區：未選擇'

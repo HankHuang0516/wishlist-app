@@ -113,3 +113,72 @@ jobs:
         path: app-e2e-output
         retention-days: 14
         if-no-files-found: ignore
+
+  # Slower and less steady than Android, so it never holds up a pull request. One job for both walks: GitHub often has no Mac to give.
+  iphone:
+    name: iPhone walk
+    # After Android, passed or not: together they would ask the published site for more than 20 answers a minute.
+    needs: walk
+    if: ${{ !cancelled() && github.event_name != 'pull_request' }}
+    runs-on: macos-latest
+    timeout-minutes: 150
+    env:
+      TEST_DATABASE_URL: postgresql://postgres:unused@localhost:5432/wishlist_marketplace_test_app_e2e
+      PUPPETEER_SKIP_DOWNLOAD: '1'
+      E2E_SERVER: ${{ github.workspace }}/${{ inputs.server_ref && 'tried/' || '' }}server
+      E2E_CERTIFICATE: ${{ github.workspace }}/certificate
+    steps:
+    - uses: actions/checkout@v4
+    - id: app
+      run: echo "commit=$(jq -r .commit mobile/app-e2e/app.json)" >> "$GITHUB_OUTPUT"
+    - uses: actions/setup-node@v4
+      with: { node-version: '24' }
+    - uses: actions/setup-java@v4
+      with: { distribution: temurin, java-version: '17' }
+    - id: kept
+      uses: actions/cache/restore@v4
+      with:
+        path: apk
+        key: app-e2e-ios-${{ steps.app.outputs.commit }}-${{ hashFiles('mobile/app-e2e/build-ios.sh') }}
+    - if: steps.kept.outputs.cache-hit != 'true'
+      uses: actions/checkout@v4
+      with: { ref: '${{ steps.app.outputs.commit }}', path: app }
+    - name: Build
+      if: steps.kept.outputs.cache-hit != 'true'
+      run: |
+        mobile/app-e2e/build-ios.sh "$PWD/app" https://localhost/api "$PWD/apk/isolated.zip"
+        mobile/app-e2e/build-ios.sh "$PWD/app" https://wishlist-app-production.up.railway.app/api "$PWD/apk/public.zip"
+    # At once, so that a failed walk does not cost the next run another build.
+    - if: steps.kept.outputs.cache-hit != 'true'
+      uses: actions/cache/save@v4
+      with: { path: apk, key: '${{ steps.kept.outputs.cache-primary-key }}' }
+    - if: inputs.server_ref
+      uses: actions/checkout@v4
+      with: { ref: '${{ inputs.server_ref }}', path: tried }
+    - name: Server
+      run: |
+        mobile/app-e2e/start-database.sh
+        cd "$E2E_SERVER" && npm ci --no-audit --no-fund && npm run build
+    - run: mobile/app-e2e/certificate.sh "$E2E_CERTIFICATE" DNS:localhost DNS:wishlist-app-production.up.railway.app DNS:wishlist.eclawbot.com
+    - uses: actions/cache@v4
+      id: tool
+      with: { path: ~/maestro, key: 'maestro-${{ env.MAESTRO }}' }
+    - if: steps.tool.outputs.cache-hit != 'true'
+      run: |
+        curl -fsSL --retry 3 -o maestro.zip "https://github.com/mobile-dev-inc/Maestro/releases/download/cli-$MAESTRO/maestro.zip"
+        echo "$MAESTRO_SHA256  maestro.zip" | shasum -a 256 --check --strict
+        unzip -q maestro.zip -d ~ && rm maestro.zip
+    - run: echo "$HOME/maestro/bin" >> "$GITHUB_PATH"
+    - name: Phone
+      id: phone
+      run: mobile/app-e2e/start-simulator.sh
+    - name: Walk, signed in
+      env: { E2E_OUTPUT: '${{ github.workspace }}/walk/isolated' }
+      run: node mobile/app-e2e/run.mjs isolated apk/isolated.zip
+    - name: Walk, published site
+      if: ${{ !cancelled() && steps.phone.outcome == 'success' }}
+      env: { E2E_OUTPUT: '${{ github.workspace }}/walk/public' }
+      run: node mobile/app-e2e/run.mjs public apk/public.zip
+    - uses: actions/upload-artifact@v4
+      if: always()
+      with: { name: walk-iphone, path: walk, retention-days: 14, if-no-files-found: ignore }

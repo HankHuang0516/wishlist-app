@@ -9,14 +9,9 @@ name: 打開會員刊登的商品
       - runScript:
           file: ../shared/pause.js
           env: { SECONDS: 30 }
-      - tapOn: '篩選商品'
-      - scrollUntilVisible:
-          element: '站內刊登'
-      - tapOn: '站內刊登'
-      - tapOn: '套用篩選'
-      - extendedWaitUntil:
-          visible: '站內刊登.*'
-          timeout: 20000
+      - runFlow:
+          file: ../shared/only-from.yaml
+          env: { KIND: 站內刊登 }
       - scrollUntilVisible:
           element: '查看商品：${MEMBER}'
           speed: 20

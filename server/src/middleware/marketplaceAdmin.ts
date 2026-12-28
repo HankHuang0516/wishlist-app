@@ -1,14 +1,13 @@
 import type { RequestHandler } from 'express';
-import { adminHeaderAdmission } from '../lib/adminAdmission';
+import { adminKeyAdmission } from '../lib/adminAdmission';
 
-// New moderation routes must explicitly mount this guard. Existing legacy
-// admin endpoints are unchanged; this alone does not retrofit their policy.
+// Every admin route mounts this guard: the key travels in the x-admin-key header only.
 export function marketplaceAdmin(getCredential: () => unknown): RequestHandler {
     return (req, res, next) => {
         let configured: unknown;
         try { configured = getCredential(); }
         catch { return res.status(503).json({ error: '管理審核暫時無法使用', errorCode: 'MODERATION_ADMIN_UNAVAILABLE' }); }
-        const admission = adminHeaderAdmission(configured, req.headers['x-admin-key']);
+        const { admission } = adminKeyAdmission(configured, req.headers['x-admin-key']);
         if (admission === 'DISABLED') return res.status(503).json({ error: '管理審核暫時無法使用', errorCode: 'MODERATION_ADMIN_UNAVAILABLE' });
         // A credential in the URL can enter browser history/proxy logs. Never
         // consume it, even when a correct header is also provided.

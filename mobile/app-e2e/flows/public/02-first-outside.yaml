@@ -1,0 +1,24 @@
+appId: ${APP}
+name: 打開第一件外部商品
+---
+- runScript:
+    file: ../shared/pause.js
+    env: { SECONDS: 30 }
+- tapOn: '篩選商品'
+- scrollUntilVisible:
+    element: '公開來源'
+- tapOn: '公開來源'
+- tapOn: '套用篩選'
+- extendedWaitUntil:
+    visible: '查看商品：.*'
+    timeout: 45000
+- scrollUntilVisible:
+    element: '查看商品：${FIRST}'
+    speed: 20
+- tapOn: '查看商品：${FIRST}'
+- runFlow:
+    file: ../shared/detail.yaml
+    env: { TITLE: '${FIRST}', PRICE: '${FIRST_PRICE}', SHOT: 02-first-outside }
+- runFlow:
+    file: ../shared/back-to-list.yaml
+    env: { TITLE: '${FIRST}', SHOT: 02-back }

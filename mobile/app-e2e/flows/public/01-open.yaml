@@ -1,0 +1,16 @@
+appId: ${APP}
+name: 打開 App 看到探索
+---
+- launchApp:
+    clearState: true
+- extendedWaitUntil:
+    visible: '新的願望，附近的好物'
+    timeout: 60000
+- scrollUntilVisible:
+    element: '我了解，繼續使用'
+- tapOn: '我了解，繼續使用'
+- extendedWaitUntil:
+    visible: '查看商品：.*'
+    timeout: 45000
+- takeScreenshot: 01-explore
+- runFlow: ../shared/no-error.yaml

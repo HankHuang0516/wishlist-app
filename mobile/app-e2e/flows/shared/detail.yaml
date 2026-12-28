@@ -1,0 +1,24 @@
+# A product page has opened: its title, price and a photo that really loaded.
+appId: ${APP}
+---
+- extendedWaitUntil:
+    visible: '(商品詳情|商品可能已.*|這件商品可能.*)'
+    timeout: 30000
+- waitForAnimationToEnd:
+    timeout: 3000
+- takeScreenshot: ${SHOT}
+- runFlow: no-error.yaml
+- assertVisible: '商品詳情'
+- assertNotVisible: '圖片暫時無法載入'
+- runScript:
+    file: photo.js
+    env: { LEFT: 0.2, RIGHT: 0.8, TOP: 0.13, BOTTOM: 0.4 }
+- takeScreenshot: ${SHOT}
+# A guest sees every photo first and the words below them. The whole text, because a photo is named after the product too.
+- scrollUntilVisible:
+    element: '${TITLE}'
+    timeout: 60000
+- scrollUntilVisible:
+    element: '\D{0,6}${PRICE}'
+- takeScreenshot: ${SHOT}-words
+- runFlow: no-error.yaml

@@ -1,0 +1,14 @@
+flows: ['[0-9]*.yaml']
+executionOrder:
+  continueOnFailure: false
+  flowsOrder:
+    - 打開 App
+    - 登入
+    - 登入後打開第一件外部商品
+    - 登入後打開第三件外部商品，返回回到原位
+    - 打開會員刊登的商品
+    - 收藏到願望清單
+    - 聊天裡打開照片
+    - 用相簿照片刊登一件
+    - 我的刊登看得到剛刊登的商品
+    - 登出

@@ -1,0 +1,17 @@
+appId: ${APP}
+name: 我的刊登看得到剛刊登的商品
+---
+- extendedWaitUntil:
+    visible: 'E2E lamp'
+    timeout: 20000
+- assertVisible: 'NT. 450'
+- assertVisible: 'E2E lamp商品縮圖'
+- waitForAnimationToEnd:
+    timeout: 5000
+- takeScreenshot: 09-my-listings
+- runFlow: ../shared/no-error.yaml
+- tapOn: '關閉我的商品'
+# 2.0.27 says so underneath the page above; it is seen only now.
+- tapOn:
+    text: '稍後'
+    optional: true

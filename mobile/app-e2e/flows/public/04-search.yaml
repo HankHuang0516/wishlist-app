@@ -1,0 +1,33 @@
+appId: ${APP}
+name: 搜尋後打開一件
+---
+- runScript:
+    file: ../shared/pause.js
+    env: { SECONDS: 30 }
+- scrollUntilVisible:
+    element: '搜尋商品名稱與說明'
+    direction: UP
+    timeout: 30000
+- tapOn: '搜尋商品名稱與說明'
+- inputText: 'iPhone'
+- pressKey: Enter
+- extendedWaitUntil:
+    visible: '搜尋「iPhone」.*'
+    timeout: 15000
+- extendedWaitUntil:
+    visible: '查看商品：.*'
+    timeout: 45000
+- takeScreenshot: 04-results
+- copyTextFrom:
+    text: '查看商品：.*'
+    index: 0
+- evalScript: ${output.found = maestro.copiedText.replace('查看商品：', '').replace(/[^0-9A-Za-z\u3400-\u9fff ]/g, '.')}
+- tapOn:
+    text: '查看商品：.*'
+    index: 0
+- runFlow:
+    file: ../shared/detail.yaml
+    env: { TITLE: '${output.found}', PRICE: '(\d[\d,.]*|免費贈送|價格待詢問)', SHOT: 04-result }
+- runFlow:
+    file: ../shared/back-to-list.yaml
+    env: { TITLE: '${output.found}', SHOT: 04-back }

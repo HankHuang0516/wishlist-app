@@ -1,0 +1,68 @@
+appId: ${APP}
+name: 用相簿照片刊登一件
+---
+- tapOn:
+    id: 'wishlist-tab-account'
+- tapOn: '刊登好物'
+- scrollUntilVisible:
+    element: '進階模式.*'
+- tapOn: '進階模式.*'
+- extendedWaitUntil:
+    visible: '1 商品資料'
+    timeout: 10000
+- tapOn:
+    text: '商品名稱'
+    index: 1
+- inputText: 'E2E lamp'
+- hideKeyboard
+- tapOn:
+    text: '商品狀況與說明'
+    index: 1
+- inputText: 'Made by an automatic test, not for sale.'
+- hideKeyboard
+- scrollUntilVisible:
+    element: '二手'
+- tapOn:
+    text: '售價 TWD（0為贈送）'
+    index: 1
+- inputText: '450'
+- hideKeyboard
+- scrollUntilVisible:
+    element: '從相簿選擇'
+- takeScreenshot: 08-details
+- tapOn: '從相簿選擇'
+- extendedWaitUntil:
+    visible: '(Photo taken on|Photo|拍攝).*'
+    timeout: 20000
+- takeScreenshot: 08-album
+- tapOn:
+    text: '(Photo taken on|拍攝).*'
+    index: 0
+- tapOn: '(Add|新增|Done|完成).*'
+- scrollUntilVisible:
+    element: '已上傳'
+    timeout: 40000
+- takeScreenshot: 08-photo
+- tapOn: '下一步：交易與地點'
+- scrollUntilVisible:
+    element: '縣市：未選擇'
+    direction: UP
+- tapOn: '縣市：未選擇'
+- tapOn: '臺北市'
+- tapOn: '行政區：未選擇'
+- tapOn: '中正區'
+- extendedWaitUntil:
+    visible: '商品位置大頭針，在地圖中央'
+    timeout: 20000
+- assertVisible: '行政區：中正區'
+- takeScreenshot: 08-place
+- tapOn: '下一步：確認刊登'
+- assertVisible: '.*已選約略位置'
+- takeScreenshot: 08-confirm
+- tapOn: '發布商品'
+# It opens the seller's own goods by itself once the server has taken it.
+- extendedWaitUntil:
+    visible: '我的商品'
+    timeout: 30000
+- takeScreenshot: 08-published
+- runFlow: ../shared/no-error.yaml

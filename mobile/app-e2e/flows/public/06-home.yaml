@@ -1,0 +1,16 @@
+appId: ${APP}
+name: 回到一開始的商品列表
+---
+- runScript:
+    file: ../shared/pause.js
+    env: { SECONDS: 30 }
+- scrollUntilVisible:
+    element: '商品列表'
+    direction: UP
+- tapOn: '商品列表'
+- tapOn: '清除條件'
+- extendedWaitUntil:
+    visible: '查看商品：.*'
+    timeout: 45000
+- takeScreenshot: 06-home
+- runFlow: ../shared/no-error.yaml

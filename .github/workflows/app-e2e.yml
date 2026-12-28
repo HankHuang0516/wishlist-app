@@ -1,0 +1,115 @@
+name: App on a phone
+
+# The App people already have, walked on a virtual phone: mobile/app-e2e/README.md.
+on:
+  schedule:
+    - cron: '20 21 * * *' # 05:20 in Taiwan
+  workflow_dispatch:
+    inputs:
+      server_ref:
+        description: 'Commit of the server to try (empty: this branch)'
+        default: ''
+  pull_request:
+    branches: [ "main" ]
+    paths: [ "server/**", "mobile/**", ".github/workflows/app-e2e.yml" ]
+
+permissions:
+  contents: read
+concurrency:
+  group: app-e2e-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name != 'schedule' }}
+
+env:
+  MAESTRO: 2.14.0
+  MAESTRO_SHA256: 8ec4d45b57d8fe1cabac5063fba93fe8badd1b0768a01918be2c192b28b96500
+
+jobs:
+  build:
+    name: Android App (${{ matrix.variant }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        variant: ${{ fromJSON(github.event_name == 'pull_request' && '["isolated"]' || '["isolated", "public"]') }}
+    steps:
+    - uses: actions/checkout@v4
+    - id: app
+      run: echo "commit=$(jq -r .commit mobile/app-e2e/app.json)" >> "$GITHUB_OUTPUT"
+    - id: kept
+      uses: actions/cache@v4
+      with:
+        path: apk
+        key: app-e2e-${{ matrix.variant }}-${{ steps.app.outputs.commit }}-${{ hashFiles('mobile/app-e2e/build-android.sh') }}
+    - if: steps.kept.outputs.cache-hit != 'true'
+      uses: actions/checkout@v4
+      with: { ref: '${{ steps.app.outputs.commit }}', path: app }
+    - if: steps.kept.outputs.cache-hit != 'true'
+      uses: actions/setup-node@v4
+      with: { node-version: '24' }
+    - if: steps.kept.outputs.cache-hit != 'true'
+      uses: actions/setup-java@v4
+      with: { distribution: temurin, java-version: '17' }
+    - if: steps.kept.outputs.cache-hit != 'true'
+      run: mobile/app-e2e/build-android.sh "$PWD/app" "${{ matrix.variant == 'public' && 'https://wishlist-app-production.up.railway.app/api' || 'https://10.0.2.2/api' }}" "$PWD/apk/app.apk"
+    - uses: actions/upload-artifact@v4
+      with: { name: 'apk-${{ matrix.variant }}', path: apk/app.apk, retention-days: 3 }
+
+  walk:
+    name: Android walk (${{ matrix.variant }})
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        variant: ${{ fromJSON(github.event_name == 'pull_request' && '["isolated"]' || '["isolated", "public"]') }}
+    services:
+      postgres:
+        image: postgres:15
+        env: { POSTGRES_USER: postgres, POSTGRES_PASSWORD: ci-only-ephemeral }
+        ports: ['5432:5432']
+        options: --health-cmd "pg_isready -U postgres" --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      TEST_DATABASE_URL: postgresql://postgres:ci-only-ephemeral@localhost:5432/wishlist_marketplace_test_app_e2e
+      PUPPETEER_SKIP_DOWNLOAD: '1'
+      E2E_SERVER: ${{ github.workspace }}/${{ inputs.server_ref && 'tried/' || '' }}server
+      E2E_CERTIFICATE: ${{ github.workspace }}/certificate
+      E2E_OUTPUT: ${{ github.workspace }}/app-e2e-output
+    steps:
+    - uses: actions/checkout@v4
+    - if: matrix.variant == 'isolated' && inputs.server_ref
+      uses: actions/checkout@v4
+      with: { ref: '${{ inputs.server_ref }}', path: tried }
+    - uses: actions/setup-node@v4
+      with: { node-version: '24', cache: npm, cache-dependency-path: server/package-lock.json }
+    - uses: actions/setup-java@v4
+      with: { distribution: temurin, java-version: '17' }
+    - name: Server
+      if: matrix.variant == 'isolated'
+      run: |
+        cd "$E2E_SERVER" && npm ci --no-audit --no-fund && npm run build
+        "$GITHUB_WORKSPACE/mobile/app-e2e/certificate.sh" "$E2E_CERTIFICATE"
+        sudo sysctl -qw net.ipv4.ip_unprivileged_port_start=443
+    - uses: actions/cache@v4
+      id: tool
+      with: { path: ~/maestro, key: 'maestro-${{ env.MAESTRO }}' }
+    - if: steps.tool.outputs.cache-hit != 'true'
+      run: |
+        curl -fsSL --retry 3 -o maestro.zip "https://github.com/mobile-dev-inc/Maestro/releases/download/cli-$MAESTRO/maestro.zip"
+        echo "$MAESTRO_SHA256  maestro.zip" | sha256sum --check --strict
+        unzip -q maestro.zip -d ~ && rm maestro.zip
+    - run: printf '%s\n' "$HOME/maestro/bin" "$ANDROID_HOME/platform-tools" >> "$GITHUB_PATH"
+    - uses: actions/download-artifact@v4
+      with: { name: 'apk-${{ matrix.variant }}', path: apk }
+    - name: Phone
+      run: mobile/app-e2e/start-emulator.sh ${{ matrix.variant == 'isolated' && '"$E2E_CERTIFICATE/ca.crt"' || '' }}
+    - name: Walk
+      run: node mobile/app-e2e/run.mjs ${{ matrix.variant }} apk/app.apk
+    - uses: actions/upload-artifact@v4
+      if: always()
+      with:
+        name: walk-${{ matrix.variant }}
+        path: app-e2e-output
+        retention-days: 14
+        if-no-files-found: ignore

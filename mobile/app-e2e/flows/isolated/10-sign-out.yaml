@@ -1,0 +1,12 @@
+appId: ${APP}
+name: 登出
+---
+- scrollUntilVisible:
+    element: '帳號安全'
+- tapOn: '帳號安全'
+- tapOn: '登出此裝置'
+- extendedWaitUntil:
+    visible: '登入或建立帳號'
+    timeout: 20000
+- takeScreenshot: 10-signed-out
+- runFlow: ../shared/no-error.yaml

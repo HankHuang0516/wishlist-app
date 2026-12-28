@@ -1,0 +1,19 @@
+appId: ${APP}
+name: 地圖
+---
+- runScript:
+    file: ../shared/pause.js
+    env: { SECONDS: 30 }
+- tapOn: '切換地圖瀏覽'
+- extendedWaitUntil:
+    visible: '本批 \d+ 件商品'
+    timeout: 45000
+- extendedWaitUntil:
+    visible: '展開附近 \d+ 件商品'
+    timeout: 45000
+- runScript:
+    file: ../shared/pause.js
+    env: { SECONDS: 10 }
+- takeScreenshot: 05-map
+- assertNotVisible: '地圖底圖暫時無法.*'
+- runFlow: ../shared/no-error.yaml

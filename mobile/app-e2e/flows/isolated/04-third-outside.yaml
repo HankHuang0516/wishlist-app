@@ -1,0 +1,13 @@
+appId: ${APP}
+name: 登入後打開第三件外部商品，返回回到原位
+---
+- scrollUntilVisible:
+    element: '查看商品：${THIRD}'
+    speed: 20
+- tapOn: '查看商品：${THIRD}'
+- runFlow:
+    file: ../shared/detail.yaml
+    env: { TITLE: '${THIRD}', PRICE: '${THIRD_PRICE}', SHOT: 04-third-outside }
+- runFlow:
+    file: ../shared/back-to-list.yaml
+    env: { TITLE: '${THIRD}', SHOT: 04-back }

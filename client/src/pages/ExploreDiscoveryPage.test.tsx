@@ -6,7 +6,8 @@ import {AuthContext} from '../context/AuthContext';
 import ExploreDiscoveryPage from './ExploreDiscoveryPage';
 vi.mock('../components/DiscoveryMap',()=>({default:({page,onSearchBounds,loadStack,onStale,onOpen,stepped,onExpanded,info,onInfo}:any)=>{
  // Stands in for the real map's opened stack: it says when it opens or collapses, and collapses when `stepped` turns false.
- const [open,setOpen]=useState(false);useEffect(()=>onExpanded(open),[open]);useEffect(()=>()=>onExpanded(false),[]);useEffect(()=>{if(!stepped)setOpen(false);},[stepped]);
+ // Like the real map, only an open stack collapses: on a busy computer the first effects can run after the first click, and must not undo it.
+ const [open,setOpen]=useState(false);useEffect(()=>onExpanded(open),[open]);useEffect(()=>()=>onExpanded(false),[]);useEffect(()=>{if(!stepped&&open)setOpen(false);},[stepped]);
  return <div data-testid="shared-discovery-map"><output data-testid="map-stack">{open?'攤開':'收合'}{info?'＋說明':''}</output><button onClick={()=>setOpen(true)}>合成攤開</button><button onClick={()=>setOpen(false)}>合成收合</button><button onClick={()=>onInfo(true)}>合成說明</button><button onClick={()=>onInfo(false)}>合成關閉說明</button><button onClick={()=>onOpen(page.items[0])}>合成詳情</button><button onClick={onStale}>合成位置到期</button>{page.items.map((p:any)=><span key={p.key}>{p.title}</span>)}<button onClick={()=>onSearchBounds([120,22,121,24])}>查詢合成範圍</button><button onClick={()=>void loadStack([[120.236,23],[121.5,25.05]],'s1',new AbortController().signal).catch(()=>{})}>讀取合成堆</button></div>;}}));
 import {ApiFailure} from '../lib/marketplaceApi';
 import {isLegacyExplore,readDiscovery} from '../lib/discovery';

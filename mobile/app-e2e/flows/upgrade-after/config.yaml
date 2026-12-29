@@ -1,6 +1,6 @@
 flows: ['[0-9]*.yaml']
 executionOrder:
-  continueOnFailure: false
+  continueOnFailure: true
   flowsOrder:
     - 更新後：不用重新登入
     - 更新後：沒送成的訊息還在，送得出去

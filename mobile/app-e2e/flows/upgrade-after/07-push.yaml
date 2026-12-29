@@ -2,10 +2,16 @@ appId: ${APP}
 name: 更新後：收到推播，點開就是那個聊天
 ---
 # The phone is handed the notice by the computer beside it; the way from Expo, Google and Apple to a phone is not in this.
-# An iPhone puts the button's icon into its name.
+- launchApp
+- extendedWaitUntil:
+    visible: '讓願望更靠近。'
+    timeout: 60000
+- tapOn:
+    id: 'wishlist-tab-account'
+# An iPhone puts the button's icons into its name, before and after.
 - scrollUntilVisible:
-    element: '.*通知設定'
-- tapOn: '.*通知設定'
+    element: '.*通知設定.*'
+- tapOn: '.*通知設定.*'
 - scrollUntilVisible:
     element: '此裝置的系統通知'
 - scrollUntilVisible:
@@ -44,9 +50,3 @@ name: 更新後：收到推播，點開就是那個聊天
     visible: '.*written before the update.*'
     timeout: 30000
 - takeScreenshot: a07-opened
-- launchApp
-- extendedWaitUntil:
-    visible: '讓願望更靠近。'
-    timeout: 60000
-- tapOn:
-    id: 'wishlist-tab-account'

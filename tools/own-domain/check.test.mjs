@@ -16,6 +16,11 @@ test('the label may stay as a name, not as an address', () => {
   assert.equal(look(app('used', '"https://old-app.up.railway.app/api"'), { label }).found.length, 1);
   assert.equal(look(app('another', '"https://new-app.up.railway.app"'), { label }).found.length, 1);
 });
+test('the label with letters of another text stuck to it is still the label', () => {
+  assert.equal(look(app('stuck', 'someTextIOSold-app.up.railway.app-locale'), { label }).found.length, 0);
+  assert.equal(look(app('stuck-used', 'someTextIOSold-app.up.railway.app/api'), { label }).found.length, 1);
+  assert.equal(look(app('longer', 'https://very-old-app.up.railway.app'), { label }).found.length, 1);
+});
 test('two bytes a letter is read too', () => assert.equal(look(app('wide', Buffer.from('https://old-app.up.railway.app', 'utf16le'))).found.length, 1));
 test('an App without the address it needs does not pass', () => assert.deepEqual(look(app('none', 'nothing'), { need: [ours] }).missing, [ours]));
 test('a packed Godot script is opened', () => {

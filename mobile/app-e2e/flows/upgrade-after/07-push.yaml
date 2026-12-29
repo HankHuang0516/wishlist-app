@@ -2,9 +2,10 @@ appId: ${APP}
 name: 更新後：收到推播，點開就是那個聊天
 ---
 # The phone is handed the notice by the computer beside it; the way from Expo, Google and Apple to a phone is not in this.
+# An iPhone puts the button's icon into its name.
 - scrollUntilVisible:
-    element: '通知設定'
-- tapOn: '通知設定'
+    element: '.*通知設定'
+- tapOn: '.*通知設定'
 - scrollUntilVisible:
     element: '此裝置的系統通知'
 - scrollUntilVisible:
@@ -27,6 +28,17 @@ name: 更新後：收到推播，點開就是那個聊天
     visible: '.*E2E new message.*'
     timeout: 20000
 - takeScreenshot: a07-notice
+# An iPhone takes the notice off the screen after a few seconds.
+- runFlow:
+    when:
+      notVisible: '.*E2E new message.*'
+    commands:
+      - runScript:
+          file: ../shared/ask.js
+          env: { ASK: '/push' }
+      - extendedWaitUntil:
+          visible: '.*E2E new message.*'
+          timeout: 20000
 - tapOn: '.*E2E new message.*'
 - extendedWaitUntil:
     visible: '.*written before the update.*'

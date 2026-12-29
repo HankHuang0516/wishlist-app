@@ -30,3 +30,21 @@ test('daily capacity is bounded, configurable, and sufficient for the intended b
 });
 
 test('an INSUFFICIENT verdict with a filled-in dimensions object is still unscored, not a failed batch',()=>{const t=cpTargets([make()]),raw=output(t).map(r=>({...r,verdict:'INSUFFICIENT',dimensions:{specification:0,condition:0,evidence:0}}));const r=validateCpOutput(raw,t,'m')['source:1'];expect(r.score).toBeNull();expect(r.dimensions).toBeNull();expect(r.confidence).toBe('LOW');const bad=output(t).map(r=>({...r,verdict:'INSUFFICIENT',dimensions:'none'}));expect(()=>validateCpOutput(bad,t,'m')).toThrow();});
+
+// 2026-12-29: the model put the retail reference's key where the product's belongs in 11 of 11 answers, and every
+// batch was thrown away: the products stayed without a High CP score and the pipeline saw 503.
+test('an answer named after the target\'s own retail reference still scores that product',()=>{
+ const t=cpTargets([make(1),make(2)]),raw=output(t).map((r,i)=>({...r,key:t[i].comparables[0].key}));
+ expect(new Set(raw.map(r=>r.key)).size).toBe(2);
+ const r=validateCpOutput(raw.reverse(),t,'m');
+ expect(Object.keys(r).sort()).toEqual(['source:1','source:2']);
+ for(const x of t)expect(r[x.product.key].basis[0].key).toBe(x.comparables[0].key);
+});
+test.each([['UNKNOWN_KEY',{key:'source:another'}],['VERDICT',{verdict:'MAYBE'}],['BASIS_KEYS',{basisKeys:['retail:another']}],['COPY',{reasons:[]}],['DIMENSIONS',{dimensions:{specification:26,condition:20,evidence:15}}]])('names the broken rule %s',(rule,patch)=>{
+ const t=cpTargets([make()]);let error:any;try{validateCpOutput(output(t).map(r=>({...r,...patch})),t,'m');}catch(e){error=e;}
+ expect(error).toMatchObject({code:'CP_INVALID_EVALUATION',status:503,rule});
+});
+test('two answers for one product are refused, also when one uses the reference key',()=>{
+ const t=cpTargets([make(1),make(2)]),raw=output(t);raw[1]={...raw[0],key:t[0].comparables[0].key};
+ expect(()=>validateCpOutput(raw,t,'m')).toThrow();
+});

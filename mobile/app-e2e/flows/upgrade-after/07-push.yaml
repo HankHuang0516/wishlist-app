@@ -1,44 +1,40 @@
 appId: ${APP}
-name: 更新後：iPhone 收到推播，點開就是那個聊天
+name: 更新後：收到推播，點開就是那個聊天
 ---
-# Android needs Google to deliver one; a simulator is handed it by its own Mac.
-- runFlow:
-    when:
-      platform: iOS
-    commands:
-      - scrollUntilVisible:
-          element: '通知設定'
-      - tapOn: '通知設定'
-      - scrollUntilVisible:
-          element: '此裝置的系統通知'
-      - scrollUntilVisible:
-          element: '開啟／重新連線裝置通知'
-          centerElement: true
-      - takeScreenshot: a07-before
-      - tapOn: '開啟／重新連線裝置通知'
-      - tapOn:
-          text: 'Allow'
-          optional: true
-      - extendedWaitUntil:
-          visible: '系統權限：已允許'
-          timeout: 30000
-      - takeScreenshot: a07-allowed
-      - pressKey: home
-      - runScript:
-          file: ../shared/ask.js
-          env: { ASK: '/push' }
-      - extendedWaitUntil:
-          visible: '.*E2E new message.*'
-          timeout: 20000
-      - takeScreenshot: a07-notice
-      - tapOn: '.*E2E new message.*'
-      - extendedWaitUntil:
-          visible: '.*written before the update.*'
-          timeout: 30000
-      - takeScreenshot: a07-opened
-      - launchApp
-      - extendedWaitUntil:
-          visible: '讓願望更靠近。'
-          timeout: 60000
-      - tapOn:
-          id: 'wishlist-tab-account'
+# The phone is handed the notice by the computer beside it; the way from Expo, Google and Apple to a phone is not in this.
+- scrollUntilVisible:
+    element: '通知設定'
+- tapOn: '通知設定'
+- scrollUntilVisible:
+    element: '此裝置的系統通知'
+- scrollUntilVisible:
+    element: '開啟／重新連線裝置通知'
+    centerElement: true
+- takeScreenshot: a07-before
+- tapOn: '開啟／重新連線裝置通知'
+- tapOn:
+    text: '(?i)allow'
+    optional: true
+- extendedWaitUntil:
+    visible: '系統權限：已允許'
+    timeout: 30000
+- takeScreenshot: a07-allowed
+- pressKey: home
+- runScript:
+    file: ../shared/ask.js
+    env: { ASK: '/push' }
+- extendedWaitUntil:
+    visible: '.*E2E new message.*'
+    timeout: 20000
+- takeScreenshot: a07-notice
+- tapOn: '.*E2E new message.*'
+- extendedWaitUntil:
+    visible: '.*written before the update.*'
+    timeout: 30000
+- takeScreenshot: a07-opened
+- launchApp
+- extendedWaitUntil:
+    visible: '讓願望更靠近。'
+    timeout: 60000
+- tapOn:
+    id: 'wishlist-tab-account'

@@ -33,7 +33,7 @@ export function look(target, { need = [], label = [] } = {}) {
   };
   const walk = (folder, shown) => { for (const entry of readdirSync(folder, { withFileTypes: true })) {
     if (entry.isDirectory()) { if (!SKIP.has(entry.name)) walk(path.join(folder, entry.name), `${shown}/${entry.name}`); }
-    else if (entry.isFile()) file(path.join(folder, entry.name), `${shown}/${entry.name}`);
+    else if (entry.isFile() && !/\.test\.[a-z]+$/.test(entry.name)) file(path.join(folder, entry.name), `${shown}/${entry.name}`);
   } };
   try { if (statSync(target).isDirectory()) walk(target, target); else file(target, target); }
   finally { for (const folder of folders) rmSync(folder, { recursive: true, force: true }); }

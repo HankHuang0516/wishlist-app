@@ -1,6 +1,6 @@
 flows: ['[0-9]*.yaml']
 executionOrder:
-  continueOnFailure: false
+  continueOnFailure: true
   flowsOrder:
     - 更新後：不用重新登入
     - 更新後：沒送成的訊息還在，送得出去
@@ -8,4 +8,6 @@ executionOrder:
     - 更新後：未公開的草稿還在
     - 更新後：刊登一件
     - 更新後：刊登成功的訊息在最上面
+    - 更新後：收到推播，點開就是那個聊天
     - 更新後：登出
+    - 更新後：訪客看外部商品，照片載不到會說明，按了就好

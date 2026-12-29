@@ -1,0 +1,25 @@
+appId: ${APP}
+name: 更新後：訪客看外部商品，照片載不到會說明，按了就好
+---
+- runScript:
+    file: ../shared/ask.js
+    env: { ASK: '/dark?on=1' }
+- scrollUntilVisible:
+    element: '查看商品：${FIRST}'
+    speed: 20
+- tapOn: '查看商品：${FIRST}'
+- extendedWaitUntil:
+    visible: '重新載入照片'
+    timeout: 60000
+- assertVisible: '圖片暫時無法載入'
+- takeScreenshot: a09-no-photo
+- runScript:
+    file: ../shared/ask.js
+    env: { ASK: '/dark?on=0' }
+- tapOn:
+    text: '重新載入照片'
+    index: 0
+- runScript:
+    file: ../shared/photo.js
+    env: { LEFT: 0.2, RIGHT: 0.8, TOP: 0.13, BOTTOM: 0.4 }
+- takeScreenshot: a09-photo

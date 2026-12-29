@@ -14,6 +14,9 @@ import path from 'node:path';
 const HOST = /[a-z0-9-]+(?:\.[a-z0-9-]+)*\.up\.railway\.app(?::\d+|\/[a-z0-9_-]+)?/gi;
 const PACKAGE = /\.(aab|apk|ipa|zip|apks|pck)$/i, SKIP = new Set(['node_modules', '.git', '__tests__', 'app-e2e']);
 
+// An iPhone App keeps its texts end to end, so the name can have the last letters of another text stuck to its front.
+const named = (host, name) => host.toLowerCase() === name || (host.toLowerCase().endsWith(name) && /[a-z]/i.test(host.at(-name.length - 1)));
+
 export function look(target, { need = [], label = [] } = {}) {
   const found = [], seen = new Set(), folders = []; let files = 0;
   const file = (name, shown) => {
@@ -27,7 +30,7 @@ export function look(target, { need = [], label = [] } = {}) {
     if (name.endsWith('.gdc') && bytes.subarray(0, 4).toString() === 'GDSC' && bytes.readUInt32LE(8)) bytes = zstdDecompressSync(bytes.subarray(12));
     // iOS keeps some text two bytes a letter.
     for (const text of [bytes.toString('latin1'), bytes.includes('\0r\0a\0i\0l\0w\0a\0y') || bytes.includes('r\0a\0i\0l\0w\0a\0y\0') ? bytes.toString('latin1').replaceAll('\0', '') : '']) {
-      for (const [host] of text.matchAll(HOST)) if (!label.includes(host.toLowerCase())) found.push(`${shown}: ${host}`);
+      for (const [host] of text.matchAll(HOST)) if (!label.some(name => named(host, name))) found.push(`${shown}: ${host}`);
       for (const address of need) if (text.includes(address)) seen.add(address);
     }
   };

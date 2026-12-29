@@ -8,6 +8,7 @@
 // A failing walk is done once more from the start; only the second failure counts. See README.md.
 import { spawn } from 'node:child_process';
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { randomUUID } from 'node:crypto';
 import { createServer } from 'node:http';
 import { connect } from 'node:net';
 import path from 'node:path';
@@ -38,6 +39,8 @@ const helper = createServer(async (request, answer) => {
   const url = new URL(request.url, 'http://helper'), part = Object.fromEntries([...url.searchParams].map(([key, value]) => [key, Number(value)]));
   try {
     if (url.pathname === '/hold') running?.hold(!!part.on);
+    if (url.pathname === '/dark') running?.darken(!!part.on);
+    if (url.pathname === '/push') phone.push({ eventId: randomUUID(), kind: 'chat', ...running.chat });
     if (url.pathname === '/pause') await wait(Math.min(5, part.seconds) * 1000);
     answer.end(JSON.stringify({ colours: url.pathname === '/photo' ? colours(part) : 0, quiet: site?.quiet() ?? true }));
   } catch { answer.statusCode = 500; answer.end('{}'); }

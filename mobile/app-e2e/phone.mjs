@@ -20,6 +20,12 @@ export const android = {
   /** Over what is there, as a store does it: whatever the App kept stays. */
   update(file) { adb('install', '-r', file); },
   addPhoto(file) { adb('push', file, '/sdcard/Pictures/' + path.basename(file)); adb('shell', 'content call --method scan_volume --uri content://media --arg external_primary'); },
+  /** What Google's part of the phone hands the App for a notice of ours. The way from Expo and Google to the phone is not in this. */
+  push(data) {
+    const extras = { title: 'Wishlist', message: 'E2E new message', channelId: 'transactions', body: JSON.stringify(data), 'google.message_id': 'e2e-' + data.eventId };
+    adb('shell', `am broadcast -n ${this.id}/com.google.firebase.iid.FirebaseInstanceIdReceiver -a com.google.android.c2dm.intent.RECEIVE ${Object.entries(extras).map(([key, value]) => `--es ${key} '${value}'`).join(' ')}`);
+    spawnSync('sleep', ['4']); adb('shell', 'cmd', 'statusbar', 'expand-notifications');
+  },
   useProxy(port) { adb('shell', 'settings', 'put', 'global', 'http_proxy', port ? '10.0.2.2:' + port : ':0'); },
   screen() { const bytes = adb('exec-out', 'screencap'), width = bytes.readUInt32LE(0), height = bytes.readUInt32LE(4); return { bytes, width, height, start: bytes.length - width * height * 4, row: width * 4 }; },
   keep(folder) { writeFileSync(path.join(folder, 'failed-screen.png'), adb('exec-out', 'screencap', '-p')); writeFileSync(path.join(folder, 'phone.log'), adb('logcat', '-d', '-t', '4000')); },
@@ -41,6 +47,12 @@ export const iphone = {
     simctl('install', 'booted', path.join(folder, readdirSync(folder).find(name => name.endsWith('.app'))));
   },
   addPhoto(file) { simctl('addmedia', 'booted', file); },
+  /** What Expo hands the phone for a notice of ours. The way from Apple to the phone is not in this. */
+  push(data) {
+    const file = path.join(mkdtempSync(path.join(tmpdir(), 'push-')), 'push.json');
+    writeFileSync(file, JSON.stringify({ aps: { alert: { title: 'Wishlist', body: 'E2E new message' }, sound: 'default' }, body: data }));
+    simctl('push', 'booted', this.id, file);
+  },
   // The simulator has no setting of its own; it follows the Mac it runs on.
   useProxy(port) {
     const service = run('networksetup', ['-listnetworkserviceorder']).toString().match(/^\(1\) (.+)$/m)[1];

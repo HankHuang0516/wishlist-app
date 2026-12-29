@@ -1,0 +1,10 @@
+appId: ${APP}
+name: 更新後：登出
+---
+- launchApp
+- extendedWaitUntil:
+    visible: '讓願望更靠近。'
+    timeout: 60000
+- tapOn:
+    id: 'wishlist-tab-account'
+- runFlow: ../isolated/10-sign-out.yaml

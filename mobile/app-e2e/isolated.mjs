@@ -26,12 +26,14 @@ export async function startIsolated({ server, address, listen, certificate, atte
     env: { ...env, PORT: String(PORT), API_URL: address + '/api', CLIENT_URL: address, JWT_SECRET: randomBytes(32).toString('hex'), SOURCE_LEADS_PUBLIC_ENABLED: '1',
       LISTING_MEDIA_STORAGE_PROVIDER: 'local', LISTING_MEDIA_STORAGE_ROOT: path.join(folder, 'photos') } });
   // Two forwarding hops, as in production, so that the App has its own request limits.
-  let holding = false;
+  let holding = false, dark = false;
   const front = https.createServer({ key: readFileSync(path.join(certificate, 'server.key')), cert: readFileSync(path.join(certificate, 'server.crt')) }, (incoming, answer) => {
     const old = former && incoming.headers.host === new URL(former).host;
     if (former) appendFileSync(path.join(logs, `addresses-${attempt}.log`), `${incoming.headers.host} ${incoming.method} ${incoming.url.split('?')[0]}\n`);
     // A message that leaves the phone and is never answered.
     if (holding && incoming.method === 'POST' && incoming.url.endsWith('/messages')) return answer.destroy();
+    // The large photo of an outside item does not arrive.
+    if (dark && /\/source-leads\/.*\/(content|image)$/.test(incoming.url.split('?')[0])) { appendFileSync(path.join(logs, `requests-${attempt}.log`), `${new Date().toISOString()} --- ${incoming.method} ${incoming.url}\n`); return answer.destroy(); }
     if (old) delete incoming.headers['accept-encoding'];
     const forward = request({ host: '127.0.0.1', port: PORT, method: incoming.method, path: incoming.url, headers: { ...incoming.headers, 'x-forwarded-for': '10.9.0.1, 10.9.0.2' } }, reply => {
       appendFileSync(path.join(logs, `requests-${attempt}.log`), `${new Date().toISOString()} ${reply.statusCode} ${incoming.method} ${incoming.url}\n`);
@@ -49,7 +51,7 @@ export async function startIsolated({ server, address, listen, certificate, atte
       if (turn > 60 || child.exitCode !== null) throw new Error('隔離的伺服器沒有啟動');
       await wait(500);
     }
-    return { accounts, goods: await addGoods(accounts), stop, hold: on => { holding = on; } };
+    return { accounts, ...await addGoods(accounts), stop, hold: on => { holding = on; }, darken: on => { dark = on; } };
   } catch (error) { stop(); throw error; }
 }
 
@@ -83,7 +85,7 @@ async function addGoods(accounts) {
   // The public list is prepared in the background after a change.
   for (let turn = 0; ; turn++) {
     const items = await call('/discovery?source=all&sort=newest&limit=24').then(page => page.items, error => { if (error.status === 503) return []; throw error; });
-    if (items.length >= 7) return items;
+    if (items.length >= 7) return { goods: items, chat: { roomId: room.id, userId: (await call('/users/me', { token: buyer })).id } };
     if (turn > 60) throw new Error(`探索清單只有 ${items.length} 件`);
     await wait(1000);
   }

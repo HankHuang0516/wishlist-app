@@ -41,6 +41,12 @@ export const iphone = {
     simctl('install', 'booted', path.join(folder, readdirSync(folder).find(name => name.endsWith('.app'))));
   },
   addPhoto(file) { simctl('addmedia', 'booted', file); },
+  /** What Expo hands the phone for a notice of ours. The way from Apple to the phone is not in this. */
+  push(data) {
+    const file = path.join(mkdtempSync(path.join(tmpdir(), 'push-')), 'push.json');
+    writeFileSync(file, JSON.stringify({ aps: { alert: { title: 'Wishlist', body: 'E2E new message' }, sound: 'default' }, body: data }));
+    simctl('push', 'booted', this.id, file);
+  },
   // The simulator has no setting of its own; it follows the Mac it runs on.
   useProxy(port) {
     const service = run('networksetup', ['-listnetworkserviceorder']).toString().match(/^\(1\) (.+)$/m)[1];

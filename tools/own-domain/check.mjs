@@ -8,6 +8,7 @@
 import { execFileSync } from 'node:child_process';
 import { mkdtempSync, readdirSync, readFileSync, rmSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
+import { zstdDecompressSync } from 'node:zlib';
 import path from 'node:path';
 
 const HOST = /[a-z0-9-]+(?:\.[a-z0-9-]+)*\.up\.railway\.app(?::\d+|\/[a-z0-9_-]+)?/gi;
@@ -21,7 +22,9 @@ export function look(target, { need = [], label = [] } = {}) {
       execFileSync('unzip', ['-q', '-o', name, '-d', folder]); return walk(folder, shown + '!');
     }
     files++;
-    const bytes = readFileSync(name);
+    let bytes = readFileSync(name);
+    // A Godot script is packed on its own inside the App.
+    if (name.endsWith('.gdc') && bytes.subarray(0, 4).toString() === 'GDSC' && bytes.readUInt32LE(8)) bytes = zstdDecompressSync(bytes.subarray(12));
     // iOS keeps some text two bytes a letter.
     for (const text of [bytes.toString('latin1'), bytes.includes('\0r\0a\0i\0l\0w\0a\0y') || bytes.includes('r\0a\0i\0l\0w\0a\0y\0') ? bytes.toString('latin1').replaceAll('\0', '') : '']) {
       for (const [host] of text.matchAll(HOST)) if (!label.includes(host.toLowerCase())) found.push(`${shown}: ${host}`);

@@ -4,6 +4,7 @@ import { mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
+import { zstdCompressSync } from 'node:zlib';
 import { look } from './check.mjs';
 
 const folder = mkdtempSync(path.join(tmpdir(), 'own-domain-test-')), ours = 'https://our.example', label = ['old-app.up.railway.app'];
@@ -17,3 +18,8 @@ test('the label may stay as a name, not as an address', () => {
 });
 test('two bytes a letter is read too', () => assert.equal(look(app('wide', Buffer.from('https://old-app.up.railway.app', 'utf16le'))).found.length, 1));
 test('an App without the address it needs does not pass', () => assert.deepEqual(look(app('none', 'nothing'), { need: [ours] }).missing, [ours]));
+test('a packed Godot script is opened', () => {
+  const head = Buffer.alloc(12), script = Buffer.from('const LIVE = "https://old-app.up.railway.app"'); head.write('GDSC'); head.writeUInt32LE(script.length, 8);
+  writeFileSync(path.join(folder, 'main.gdc'), Buffer.concat([head, zstdCompressSync(script)]));
+  assert.equal(look(path.join(folder, 'main.gdc')).found.length, 1);
+});

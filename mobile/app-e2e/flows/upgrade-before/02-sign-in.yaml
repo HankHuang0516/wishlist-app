@@ -1,0 +1,4 @@
+appId: ${APP}
+name: 商店版：登入
+---
+- runFlow: ../isolated/02-sign-in.yaml

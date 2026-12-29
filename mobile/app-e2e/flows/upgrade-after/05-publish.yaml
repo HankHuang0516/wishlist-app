@@ -1,0 +1,4 @@
+appId: ${APP}
+name: 更新後：刊登一件
+---
+- runFlow: ../isolated/08-publish.yaml

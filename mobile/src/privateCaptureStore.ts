@@ -1,13 +1,13 @@
 import * as Crypto from 'expo-crypto';
 import { Directory, File, Paths } from 'expo-file-system';
-import { validateApiUrl } from './api';
+import { serviceLabel } from './serviceAddress';
 import { uuid } from './listingForm';
 
 export type PrivateCapture = { clientUploadId: string; uri: string };
 
 async function accountDirectory(apiUrl: string, userId: number) {
   if (!Number.isSafeInteger(userId) || userId < 1 || userId > 2147483647) throw new Error('Invalid private capture scope');
-  const scope = await Crypto.digestStringAsync(Crypto.CryptoDigestAlgorithm.SHA256, validateApiUrl(apiUrl, __DEV__));
+  const scope = await Crypto.digestStringAsync(Crypto.CryptoDigestAlgorithm.SHA256, serviceLabel(apiUrl, __DEV__));
   return new Directory(Paths.document, 'wishlist-private-captures-v1', scope, String(userId));
 }
 

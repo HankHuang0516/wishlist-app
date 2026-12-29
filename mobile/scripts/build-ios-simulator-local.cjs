@@ -6,14 +6,14 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { createHash } = require('node:crypto');
 const mobile = path.resolve(__dirname, '..');
-const { getApiUrl } = require('../../server/dist/config/constants.js');
+const { apiUrl } = require('../service.json');
 const buildPaths = require('./local-ios-paths.cjs').localIosPaths(mobile, 'simulator', process.argv[2]);
 const resultPath = buildPaths.result;
 const disk = fs.statfsSync(mobile);
 if (disk.bavail * disk.bsize < 15 * 1024 ** 3) throw new Error('Local iOS build requires 15 GiB free space');
 if (!fs.existsSync(path.join(mobile, 'ios/Wishlistai.xcworkspace'))) throw new Error('Prepare the existing native workspace first');
 if (fs.existsSync(resultPath) || fs.existsSync(buildPaths.derived)) throw new Error('Preserve the existing result and app; choose a new explicitly reviewed build run instead of overwriting it');
-const env = { ...process.env, EXPO_PUBLIC_API_URL: getApiUrl(), NODE_ENV: 'production', NODE_BINARY: process.execPath, PATH: `${path.dirname(process.execPath)}:${process.env.PATH}` };
+const env = { ...process.env, EXPO_PUBLIC_API_URL: apiUrl, NODE_ENV: 'production', NODE_BINARY: process.execPath, PATH: `${path.dirname(process.execPath)}:${process.env.PATH}` };
 const processBuild = spawn('/usr/bin/xcodebuild', ['-quiet', '-workspace', 'ios/Wishlistai.xcworkspace', '-scheme', 'Wishlistai', '-configuration', 'Release', '-sdk', 'iphonesimulator', '-destination', 'generic/platform=iOS Simulator', '-derivedDataPath', buildPaths.derived, '-resultBundlePath', resultPath, '-jobs', '4', 'CODE_SIGN_STYLE=Manual', 'CODE_SIGN_IDENTITY=-', 'DEVELOPMENT_TEAM=KLBQRT47CT', 'CODE_SIGNING_ALLOWED=YES', 'CODE_SIGNING_REQUIRED=YES', 'build'], { cwd: mobile, env, stdio: ['ignore', 'pipe', 'pipe'] });
 let warnings = 0, errors = 0, shownWarnings = 0;
 function consume(stream) {

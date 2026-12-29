@@ -29,8 +29,8 @@ const fingerprints = (profile.DeveloperCertificates ?? []).map(cert => {
   try { return new X509Certificate(Buffer.isBuffer(cert) ? cert : Buffer.from(cert, 'base64')).fingerprint.replace(/:/g, ''); } catch { return ''; }
 });
 if (profile.UUID !== uuid || profile.TeamIdentifier?.[0] !== team || profile.Entitlements?.['application-identifier'] !== `${team}.com.hankhuang.weesh` || profile.Entitlements?.['get-task-allow'] !== false || new Date(profile.ExpirationDate).getTime() <= Date.now() || fingerprints.length !== 1 || fingerprints[0] !== identity) fail('Existing profile does not match the reviewed original app and identity');
-const { getApiUrl } = require('../../server/dist/config/constants.js');
-const env = { ...process.env, EXPO_PUBLIC_API_URL: getApiUrl(), NODE_ENV: 'production', NODE_BINARY: process.execPath, PATH: `${path.dirname(process.execPath)}:${process.env.PATH}` };
+const { apiUrl } = require('../service.json');
+const env = { ...process.env, EXPO_PUBLIC_API_URL: apiUrl, NODE_ENV: 'production', NODE_BINARY: process.execPath, PATH: `${path.dirname(process.execPath)}:${process.env.PATH}` };
 const build = spawn('/usr/bin/xcodebuild', ['-quiet', '-workspace', 'ios/Wishlistai.xcworkspace', '-scheme', 'Wishlistai', '-configuration', 'Release', '-destination', 'generic/platform=iOS', '-derivedDataPath', buildPaths.derived, '-archivePath', archivePath, '-resultBundlePath', resultPath, '-jobs', '4', 'CODE_SIGN_STYLE=Manual', `CODE_SIGN_IDENTITY=${identity}`, `DEVELOPMENT_TEAM=${team}`, `PROVISIONING_PROFILE_SPECIFIER=${uuid}`, `OTHER_CODE_SIGN_FLAGS=--keychain ${keychain}`, 'archive'], { cwd: mobile, env, stdio: ['ignore', 'pipe', 'pipe'] });
 let warnings = 0, errors = 0;
 for (const stream of [build.stdout, build.stderr]) {

@@ -1,0 +1,10 @@
+appId: ${APP}
+name: 商店版：收藏一件會員商品
+---
+- tapOn:
+    id: 'wishlist-tab-explore'
+- extendedWaitUntil:
+    visible: '查看商品：.*'
+    timeout: 30000
+- runFlow: ../isolated/05-member-listing.yaml
+- runFlow: ../isolated/06-save.yaml

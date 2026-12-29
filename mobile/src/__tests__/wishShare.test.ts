@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { wishShareMessage, wishShareUrl } from '../wishShare';
 
-const site = 'https://wishlist-app-production.up.railway.app', path = '/shared-wishes/AbCdEfGhIjKlMnOpQrSt_-';
+const site = 'https://wishlist.eclawbot.com', path = '/shared-wishes/AbCdEfGhIjKlMnOpQrSt_-';
 describe('wish sharing privacy boundary', () => {
   it('shares the chosen name and budget, then the address of the shared page, while withholding private fields', () => {
     const owned = { name: '橘色桌燈', maxPrice: 1500, priceCurrency: 'TWD', notes: 'PRIVATE_NOTE', imageUrl: 'https://private.example/secret', link: 'https://shop.example/private-link', id: 123456789 };

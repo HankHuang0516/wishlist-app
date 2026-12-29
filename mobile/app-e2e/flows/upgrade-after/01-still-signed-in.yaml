@@ -1,0 +1,12 @@
+appId: ${APP}
+name: 更新後：不用重新登入
+---
+- launchApp
+- extendedWaitUntil:
+    visible: '讓願望更靠近。'
+    timeout: 90000
+- assertNotVisible: '登入或建立帳號'
+- assertNotVisible: '服務連線設定已變更.*'
+- assertNotVisible: '我了解，繼續使用'
+- takeScreenshot: a01-home
+- runFlow: ../shared/no-error.yaml

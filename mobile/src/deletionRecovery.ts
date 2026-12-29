@@ -1,5 +1,5 @@
 import type { PrivateStore } from './pendingStore';
-import { validateApiUrl } from './api';
+import { serviceLabel } from './serviceAddress';
 import { parseDeletionAck, parseDeletionJournal, type DeletionAck, type DeletionJournal } from './accountDeletion';
 import { SESSION_KEY } from './session';
 
@@ -100,7 +100,7 @@ export async function clearErasedSession(store: PrivateStore, journal: DeletionJ
   const saved = session as Record<string, unknown>;
   if (saved.version !== 2 || typeof saved.apiBase !== 'string' || typeof saved.token !== 'string') throw new Error(DELETION_STORAGE_ISSUE);
   // Never erase a later account or another service's session on old ACKs.
-  if (validateApiUrl(saved.apiBase, local) !== journal.apiBase || saved.token !== journal.originalToken) return;
+  if (serviceLabel(saved.apiBase, local) !== journal.apiBase || saved.token !== journal.originalToken) return;
   try { await store.remove(SESSION_KEY); }
   catch { if (await store.get(SESSION_KEY) !== null) throw new Error(DELETION_STORAGE_ISSUE); }
 }

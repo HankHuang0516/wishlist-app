@@ -1,4 +1,5 @@
-import { ApiError, validateApiUrl } from './api';
+import { ApiError } from './api';
+import { serviceLabel } from './serviceAddress';
 
 // v1 had no origin binding. It is intentionally not sent to a new service or
 // silently migrated: this unreleased prototype must sign in again once.
@@ -20,7 +21,7 @@ export function parseSessionUser(v: unknown): SessionUser {
 }
 export function encodeSession(apiUrl: string, token: unknown, local = false) {
   if (typeof token !== 'string' || token.length > 2048 || !/^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/.test(token)) throw new Error('Invalid session token');
-  const encoded = JSON.stringify({ version: 2, apiBase: validateApiUrl(apiUrl, local), token });
+  const encoded = JSON.stringify({ version: 2, apiBase: serviceLabel(apiUrl, local), token });
   if (encoded.length > 1900) throw new Error('Session exceeds secure storage budget');
   return encoded;
 }
@@ -32,7 +33,7 @@ export async function restoreSession(apiUrl: string, storage: Storage, getMe: (t
   try {
     const session = record(JSON.parse(saved));
     if (session.version !== 2 || typeof session.apiBase !== 'string') return { kind: 'invalid-session' };
-    const actual = validateApiUrl(apiUrl, local), stored = validateApiUrl(session.apiBase, local);
+    const actual = serviceLabel(apiUrl, local), stored = serviceLabel(session.apiBase, local);
     if (actual !== stored) return { kind: 'different-service' };
     // Validate before issuing any authenticated request; never log the record.
     encodeSession(actual, session.token, local); token = session.token as string;

@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { sourceDescription } from '../shared/sourceDescription';
-import { Image, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { createApi } from './api';
 import { guestReadApi } from './guestAccess';
@@ -64,7 +64,7 @@ export function GuestExploreScreen({ apiUrl, active, onSignIn }: { apiUrl: strin
         </ScrollView></View> : detail && !('kind' in detail)
         ? <ListingDetailContent api={api} apiUrl={apiUrl} listing={detail} userId={0} error={issue} reasons={[]} onBack={closeDetail} onStorefront={() => void openStorefront(detail.owner.id)} onReport={signIn} onContact={async () => signIn()} />
         : detail && 'kind' in detail && <View style={s.page}><View style={s.header}><Pressable accessibilityRole="button" accessibilityLabel="返回探索" style={s.back} onPress={closeDetail}><Ionicons name="chevron-back" size={24} color={c.tint} /></Pressable><Text style={s.title}>商品詳情</Text></View>
-          <ScrollView contentContainerStyle={s.content}>{detail.photos.length ? detail.photos.map(photo => <Image key={photo.id} source={{ uri: photo.url }} accessibilityLabel={detail.title + '商品照片'} style={s.photo} resizeMode="contain" />) : <ListingPhoto label={detail.title} uri={detail.thumbnailUrl ?? undefined} detail style={s.photo} />}
+          <ScrollView contentContainerStyle={s.content}>{detail.photos.length ? detail.photos.map(photo => <ListingPhoto key={photo.id} uri={photo.url} label={detail.title + '商品照片'} detail style={s.photo} />) : <ListingPhoto label={detail.title} uri={detail.thumbnailUrl ?? undefined} detail style={s.photo} />}
             <Text style={s.heading}>{detail.title}</Text><ScamLabel url={detail.scamCaseUrl} detail /><Text style={s.price}>{discoveryPrice(detail)}</Text><Text style={s.note}>{detail.county} {detail.district} · {detail.sourceLabel}</Text>
             <ProductRetailPriceInfo api={api} apiUrl={apiUrl} kind={detail.kind} id={detail.id} title={detail.title} price={detail.price??undefined} /><NativeProductActions product={{ kind: detail.kind, id: detail.id, title: detail.title }} price={discoveryPrice(detail)} apiUrl={apiUrl} /><ProductInterest kind={detail.kind} id={detail.id} />
             <Text style={s.heading}>商品說明</Text><Text style={s.body}>{detail.kind === 'source' ? sourceDescription(detail.description) : detail.description}</Text><Text style={s.note}>公開來源資料，庫存與品況仍需向賣家確認。</Text>

@@ -1,6 +1,6 @@
 import * as Crypto from 'expo-crypto';
 import * as SecureStore from 'expo-secure-store';
-import { validateApiUrl } from './api';
+import { serviceLabel } from './serviceAddress';
 import { createPendingStore } from './pendingStore';
 import { createPrivatePendingIndex } from './privatePendingIndex';
 const privatePendingIndex = createPrivatePendingIndex({
@@ -11,7 +11,7 @@ const privatePendingIndex = createPrivatePendingIndex({
 export const privatePendingStore = createPendingStore(privatePendingIndex.privateStore, Crypto.randomUUID);
 async function pendingScope(apiUrl: string, userId: number) {
   if (!Number.isSafeInteger(userId) || userId < 1 || userId > 2147483647) throw new Error('Invalid private request scope');
-  const scope = await Crypto.digestStringAsync(Crypto.CryptoDigestAlgorithm.SHA256, validateApiUrl(apiUrl, __DEV__));
+  const scope = await Crypto.digestStringAsync(Crypto.CryptoDigestAlgorithm.SHA256, serviceLabel(apiUrl, __DEV__));
   return `wishlist.pending.v1.${scope}.${userId}`;
 }
 // Only call after an authoritative ERASED acknowledgement. This fences every

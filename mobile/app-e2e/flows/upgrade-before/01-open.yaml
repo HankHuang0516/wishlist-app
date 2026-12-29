@@ -1,0 +1,4 @@
+appId: ${APP}
+name: 商店版：打開 App
+---
+- runFlow: ../isolated/01-open.yaml

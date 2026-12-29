@@ -222,5 +222,9 @@ jobs:
     - run: npm ci
     - run: npm run typecheck
     - run: npm test
+    - name: Only our own domain
+      run: |
+        node --test ../tools/own-domain/check.test.mjs
+        node ../tools/own-domain/check.mjs --label wishlist-app-production.up.railway.app src App.tsx app.config.js service.json eas.json
     - run: node --test scripts/check-ios-xctestrun-config.cjs
     - run: npx expo install --check

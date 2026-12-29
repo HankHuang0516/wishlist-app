@@ -17,6 +17,8 @@ export const android = {
     for (const name of [this.id, 'dev.mobile.maestro', 'dev.mobile.maestro.test']) spawnSync('adb', ['uninstall', name]);
     adb('install', '-r', file); adb('logcat', '-c');
   },
+  /** Over what is there, as a store does it: whatever the App kept stays. */
+  update(file) { adb('install', '-r', file); },
   addPhoto(file) { adb('push', file, '/sdcard/Pictures/' + path.basename(file)); adb('shell', 'content call --method scan_volume --uri content://media --arg external_primary'); },
   useProxy(port) { adb('shell', 'settings', 'put', 'global', 'http_proxy', port ? '10.0.2.2:' + port : ':0'); },
   screen() { const bytes = adb('exec-out', 'screencap'), width = bytes.readUInt32LE(0), height = bytes.readUInt32LE(4); return { bytes, width, height, start: bytes.length - width * height * 4, row: width * 4 }; },
@@ -32,6 +34,10 @@ export const iphone = {
     // A sign-in outlives the App in the keychain, and emptying that also forgets which certificate the phone trusts.
     simctl('keychain', 'booted', 'reset'); simctl('keychain', 'booted', 'add-root-cert', path.join(process.env.E2E_CERTIFICATE, 'ca.crt'));
     spawnSync('xcrun', ['simctl', 'uninstall', 'booted', this.id]); run('ditto', ['-x', '-k', file, folder]);
+    simctl('install', 'booted', path.join(folder, readdirSync(folder).find(name => name.endsWith('.app'))));
+  },
+  update(file) {
+    const folder = mkdtempSync(path.join(tmpdir(), 'app-')); run('ditto', ['-x', '-k', file, folder]);
     simctl('install', 'booted', path.join(folder, readdirSync(folder).find(name => name.endsWith('.app'))));
   },
   addPhoto(file) { simctl('addmedia', 'booted', file); },

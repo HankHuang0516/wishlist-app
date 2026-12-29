@@ -4,7 +4,8 @@ import * as Notifications from 'expo-notifications';
 import * as SecureStore from 'expo-secure-store';
 import * as Crypto from 'expo-crypto';
 import Constants from 'expo-constants';
-import {ApiError,createApi,validateApiUrl} from './api';
+import {ApiError,createApi} from './api';
+import {serviceLabel} from './serviceAddress';
 import {uuid} from './listingForm';
 import {parseChatRoom} from './chatData';
 import type {SourceChatContext} from './SourceLeadExplorer';
@@ -32,7 +33,7 @@ async function pushTokenWithin<T>(request:Promise<T>):Promise<T>{
  finally{if(timer!==undefined)clearTimeout(timer);}
 }
 const samePushToken=(a:Notifications.DevicePushToken|null,b:Notifications.DevicePushToken|null)=>!!a&&!!b&&a.type===b.type&&a.data===b.data;
-async function prefix(apiUrl:string){return 'wishlist.push.v1.'+await Crypto.digestStringAsync(Crypto.CryptoDigestAlgorithm.SHA256,validateApiUrl(apiUrl,__DEV__));}
+async function prefix(apiUrl:string){return 'wishlist.push.v1.'+await Crypto.digestStringAsync(Crypto.CryptoDigestAlgorithm.SHA256,serviceLabel(apiUrl,__DEV__));}
 async function knownInstallation(scope:string):Promise<Installation|null>{const saved=await SecureStore.getItemAsync(scope+'.installation');if(!saved)return null;const r=JSON.parse(saved);if(!uuid(r.id)||!Number.isSafeInteger(r.version)||r.version<0||r.version>=2147483647)throw Error('Push installation cannot be restored');return r;}
 async function installation(scope:string):Promise<Installation>{const saved=await knownInstallation(scope);if(saved)return saved;const value={id:Crypto.randomUUID(),version:0};await SecureStore.setItemAsync(scope+'.installation',JSON.stringify(value),{keychainAccessible:SecureStore.WHEN_UNLOCKED_THIS_DEVICE_ONLY});return value;}
 // gift: product is null when it cannot be opened directly; 探索 then shows 贈物專區 of that kind.

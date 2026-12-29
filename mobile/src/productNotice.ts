@@ -1,10 +1,10 @@
-import { validateApiUrl } from './api';
+import { serviceLabel } from './serviceAddress';
 
 export const PRODUCT_NOTICE_KEY = 'wishlist.product-notice.v1';
 const revision = 'weesh-to-wishlist-2026-09';
 
 export function encodeProductNotice(apiUrl: string, local = false): string {
-  return JSON.stringify({ version: 1, revision, apiBase: validateApiUrl(apiUrl, local) });
+  return JSON.stringify({ version: 1, revision, apiBase: serviceLabel(apiUrl, local) });
 }
 
 export function hasProductNoticeAck(saved: string | null, apiUrl: string, local = false): boolean {
@@ -14,7 +14,7 @@ export function hasProductNoticeAck(saved: string | null, apiUrl: string, local 
     if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
     const ack = value as Record<string, unknown>;
     return Object.keys(ack).length === 3 && ack.version === 1 && ack.revision === revision &&
-      ack.apiBase === validateApiUrl(apiUrl, local);
+      ack.apiBase === serviceLabel(apiUrl, local);
   } catch { return false; }
 }
 

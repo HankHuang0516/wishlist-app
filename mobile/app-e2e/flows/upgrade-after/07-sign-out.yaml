@@ -1,0 +1,4 @@
+appId: ${APP}
+name: 更新後：登出
+---
+- runFlow: ../isolated/10-sign-out.yaml

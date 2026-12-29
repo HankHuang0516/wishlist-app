@@ -36,7 +36,19 @@
 
 改 `app.json`。App 做好後會留在快取，同一版不會重做。
 
-## 走過時發現、App 下一版要修的
+## 出新版時：從商店版更新
 
-- [ ] 2.0.27（Android）手動刊登發布後，「已確認商品刊登」對話框被「我的商品」蓋住，關掉「我的商品」才看得到。修好後把 `flows/isolated/09-my-listings.yaml` 最後 Android 那一步拿掉（iPhone 正常，對話框在最上面）。
-- [ ] 2.0.27 訪客打開外部商品，照片載入失敗（例如網路太慢逾時）時只留一塊空白，沒有「圖片暫時無法載入」，也不會重試（`GuestExploreScreen.tsx` 直接用 `Image`，沒有用 `ListingPhoto`）。
+`.github/workflows/app-update.yml`：改到版本號（`app.config.js`）、網址（`service.json`）或這個資料夾的 PR 會跑，Android 和 iPhone 都跑，也可以手動按。`run.mjs upgrade <商店版> <新版>` 先裝商店版，登入、收藏、留一則沒送成的訊息，再像商店那樣直接蓋上新版，確認不用重新登入、訊息還在而且送得出去、收藏和未公開的草稿都在，接著刊登一件、登出。
+
+兩版連的網址可以不一樣：模擬手機的請求經過 `run.mjs`，新舊網址都送到同一台隔離伺服器；舊網址拿到的回應會寫舊網址，跟正式站留著的轉接一樣。推播沒有測，模擬手機收不到真的推播。
+
+## 網址
+
+App 連哪裡只寫在 `mobile/service.json`，而且只能是自己的網域，以後換主機改 DNS 就好，不用再上架。`tools/own-domain/check.mjs` 會擋下還有 `up.railway.app` 的 App 檔；`src/serviceAddress.ts` 裡那一個是舊資料的標籤，不會拿來連線。
+
+## 走過時發現、已在 2.0.28 修好
+
+`app.json` 換成 2.0.28 時，把 `flows/isolated/09-my-listings.yaml` 改成兩個平台都先按「稍後」。
+
+- [x] Android 手動刊登發布後，「已確認商品刊登」被「我的商品」蓋住。
+- [x] 訪客打開外部商品，照片載入失敗時只留一塊空白。現在會自動再試兩次，還是不行就說明並可以按「重新載入照片」。

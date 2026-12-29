@@ -1,0 +1,15 @@
+appId: ${APP}
+name: 更新後：收藏還在，照片看得到
+---
+- tapOn:
+    id: 'wishlist-tab-explore'
+- extendedWaitUntil:
+    visible: '查看商品：.*'
+    timeout: 30000
+- runFlow: ../isolated/05-member-listing.yaml
+- scrollUntilVisible:
+    element: '已加入願望，移除：.*'
+- takeScreenshot: a03-saved
+- runFlow:
+    file: ../shared/back-to-list.yaml
+    env: { TITLE: '${MEMBER}', SHOT: a03-back }

@@ -1,0 +1,17 @@
+appId: ${APP}
+name: 更新後：未公開的草稿還在
+---
+- tapOn:
+    id: 'wishlist-tab-account'
+- scrollUntilVisible:
+    element: '我的商品 · 閱覽與管理'
+- tapOn: '我的商品 · 閱覽與管理'
+- extendedWaitUntil:
+    visible: '草稿 .1.'
+    timeout: 20000
+- tapOn: '草稿 .1.'
+- extendedWaitUntil:
+    visible: '合成未公開草稿'
+    timeout: 20000
+- takeScreenshot: a04-draft
+- tapOn: '關閉我的商品'

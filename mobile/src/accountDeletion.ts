@@ -1,4 +1,5 @@
-import { ApiError, createApi, validateApiUrl } from './api';
+import { ApiError, createApi } from './api';
+import { serviceAddress, serviceLabel } from './serviceAddress';
 import { encodeSession, parseSessionUser } from './session';
 import { uuid } from './listingForm';
 import { securityPayload, SecurityApi } from './accountSecurity';
@@ -30,13 +31,13 @@ export function parseDeletionImpact(value: unknown): DeletionImpact {
 export function encodeDeletionJournal(apiUrl: string, userId: number, originalToken: string, clientActionId: string, local = false) {
   if (!Number.isSafeInteger(userId) || userId < 1 || userId > 2147483647 || !uuid(clientActionId)) throw new Error('刪除操作識別無效。');
   encodeSession(apiUrl, originalToken, local);
-  return JSON.stringify({ version: 1, apiBase: validateApiUrl(apiUrl, local), userId, clientActionId, originalToken });
+  return JSON.stringify({ version: 1, apiBase: serviceLabel(apiUrl, local), userId, clientActionId, originalToken });
 }
 export function parseDeletionJournal(encoded: string, apiUrl: string, local = false): DeletionJournal {
   if (encoded.length > 4000) throw new Error('刪除操作資料無效。');
   const journal = record(JSON.parse(encoded));
   if (Object.keys(journal).sort().join(',') !== 'apiBase,clientActionId,originalToken,userId,version' || journal.version !== 1 || typeof journal.apiBase !== 'string' || typeof journal.originalToken !== 'string' || typeof journal.clientActionId !== 'string' || typeof journal.userId !== 'number') throw new Error('刪除操作資料無效。');
-  if (validateApiUrl(journal.apiBase, local) !== validateApiUrl(apiUrl, local)) throw new Error('刪除操作屬於不同服務，不會傳送舊登入資料。');
+  if (serviceLabel(journal.apiBase, local) !== serviceLabel(apiUrl, local)) throw new Error('刪除操作屬於不同服務，不會傳送舊登入資料。');
   const canonical = encodeDeletionJournal(apiUrl, journal.userId, journal.originalToken, journal.clientActionId, local);
   return JSON.parse(canonical) as DeletionJournal;
 }
@@ -57,7 +58,7 @@ function unconfirmed(failure: unknown): DeletionResult {
  */
 export function deletionApi(journal: DeletionJournal, local = false): SecurityApi {
   encodeDeletionJournal(journal.apiBase, journal.userId, journal.originalToken, journal.clientActionId, local);
-  return createApi(journal.apiBase, () => journal.originalToken, local);
+  return createApi(serviceAddress(journal.apiBase), () => journal.originalToken, local);
 }
 export async function prepareDeletion(encodedJournal: string, apiUrl: string, save: (value: string) => Promise<void>, local = false, makeApi: (journal: DeletionJournal) => SecurityApi = journal => deletionApi(journal, local)) {
   const journal = parseDeletionJournal(encodedJournal, apiUrl, local);

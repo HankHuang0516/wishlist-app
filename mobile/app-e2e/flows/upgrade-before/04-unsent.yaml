@@ -1,0 +1,23 @@
+appId: ${APP}
+name: 商店版：留一則沒送成的訊息
+---
+- tapOn:
+    id: 'wishlist-tab-social'
+- extendedWaitUntil:
+    visible: '${MEMBER}，與.*聊天.*'
+    timeout: 20000
+- tapOn: '${MEMBER}，與.*聊天.*'
+- extendedWaitUntil:
+    visible: '放大商品照片'
+    timeout: 20000
+- runScript:
+    file: ../shared/hold.js
+    env: { ON: 1 }
+- tapOn:
+    id: '商品聊天訊息'
+- inputText: 'written before the update'
+- tapOn: '傳送'
+- extendedWaitUntil:
+    visible: '訊息傳送結果待確認.*'
+    timeout: 60000
+- takeScreenshot: b04-unsent

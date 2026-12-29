@@ -1,4 +1,5 @@
 import { ApiError, validateApiUrl } from './api';
+import { serviceAddress } from './serviceAddress';
 import { validateNewPassword, confirmSecurityAck } from './accountSecurity';
 import { encodeSession, parseSessionUser, SessionUser } from './session';
 export type AuthMode = 'login' | 'register' | 'forgot' | 'resend' | 'verify' | 'reset';
@@ -31,7 +32,7 @@ export function recoveryLink(raw: string, apiUrl: string, local = false): Recove
       if (url.hostname === 'verify-email') mode = 'verify';
       else if (url.hostname === 'reset-password') mode = 'reset'; else return null;
     } else {
-      if (url.origin !== base.origin) return null;
+      if (serviceAddress(url.origin) !== base.origin) return null;
       const prefix = base.pathname.replace(/\/$/, '');
       if (url.pathname === prefix + '/verify-email') mode = 'verify';
       else if (url.pathname === prefix + '/reset-password') mode = 'reset'; else return null;

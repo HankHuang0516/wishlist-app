@@ -12,7 +12,7 @@ const serial = process.env.SIM_MANAGER_SERIAL;
 if (!process.env.SIM_MANAGER_TOKEN || !/^emulator-\d{4,5}$/.test(serial ?? '')) throw new Error('Managed Android emulator required');
 const pkg = 'com.hank_huang0516.snack425e646aa6a74ad8a964aadeb4741fc1';
 const { version: versionName, android: { versionCode } } = require('../app.config.js').expo;
-const base = 'https://wishlist-app-production.up.railway.app/api';
+const base = 'https://wishlist.eclawbot.com/api';
 const cameraCount = process.argv.length === 3 && process.argv[2] === '--camera' ? 1 :
   process.argv.length === 3 && process.argv[2] === '--camera-two' ? 2 : 0;
 const cameraMode = cameraCount > 0;

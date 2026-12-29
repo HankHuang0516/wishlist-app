@@ -12,7 +12,8 @@ const here = import.meta.dirname, PORT = 18890;
 const wait = ms => new Promise(done => setTimeout(done, ms));
 
 /** address: what the App was built with. listen: where this phone can reach it. attempt: every attempt has its own database. */
-export async function startIsolated({ server, address, listen, certificate, attempt, logs }) {
+/** former: the address of before the move; it gets answers that name that address, as from the relay that is left there. */
+export async function startIsolated({ server, address, listen, certificate, attempt, logs, former }) {
   const base = new URL(process.env.TEST_DATABASE_URL); base.pathname += '_' + attempt;
   createRequire(import.meta.url)('../../scripts/assert-test-database.cjs').assertTestDatabase(base.href);
   const folder = mkdtempSync(path.join(tmpdir(), 'app-e2e-'));
@@ -25,10 +26,19 @@ export async function startIsolated({ server, address, listen, certificate, atte
     env: { ...env, PORT: String(PORT), API_URL: address + '/api', CLIENT_URL: address, JWT_SECRET: randomBytes(32).toString('hex'), SOURCE_LEADS_PUBLIC_ENABLED: '1',
       LISTING_MEDIA_STORAGE_PROVIDER: 'local', LISTING_MEDIA_STORAGE_ROOT: path.join(folder, 'photos') } });
   // Two forwarding hops, as in production, so that the App has its own request limits.
+  let holding = false;
   const front = https.createServer({ key: readFileSync(path.join(certificate, 'server.key')), cert: readFileSync(path.join(certificate, 'server.crt')) }, (incoming, answer) => {
+    const old = former && incoming.headers.host === new URL(former).host;
+    if (former) appendFileSync(path.join(logs, `addresses-${attempt}.log`), `${incoming.headers.host} ${incoming.method} ${incoming.url.split('?')[0]}\n`);
+    // A message that leaves the phone and is never answered.
+    if (holding && incoming.method === 'POST' && incoming.url.endsWith('/messages')) return answer.destroy();
+    if (old) delete incoming.headers['accept-encoding'];
     const forward = request({ host: '127.0.0.1', port: PORT, method: incoming.method, path: incoming.url, headers: { ...incoming.headers, 'x-forwarded-for': '10.9.0.1, 10.9.0.2' } }, reply => {
       appendFileSync(path.join(logs, `requests-${attempt}.log`), `${new Date().toISOString()} ${reply.statusCode} ${incoming.method} ${incoming.url}\n`);
-      answer.writeHead(reply.statusCode, reply.headers); reply.pipe(answer);
+      if (old && /json/.test(reply.headers['content-type'] ?? '')) {
+        const parts = []; delete reply.headers['content-length']; answer.writeHead(reply.statusCode, reply.headers);
+        reply.on('data', part => parts.push(part)).on('end', () => answer.end(Buffer.concat(parts).toString().replaceAll(address, former)));
+      } else { answer.writeHead(reply.statusCode, reply.headers); reply.pipe(answer); }
     });
     forward.on('error', () => answer.destroy()); incoming.pipe(forward);
   });
@@ -39,7 +49,7 @@ export async function startIsolated({ server, address, listen, certificate, atte
       if (turn > 60 || child.exitCode !== null) throw new Error('隔離的伺服器沒有啟動');
       await wait(500);
     }
-    return { accounts, goods: await addGoods(accounts), stop };
+    return { accounts, goods: await addGoods(accounts), stop, hold: on => { holding = on; } };
   } catch (error) { stop(); throw error; }
 }
 
@@ -61,6 +71,10 @@ async function addGoods(accounts) {
       condition: 'USED', price, deliveryMethods: ['MEETUP'], location: { county: '臺北市', district: '中正區', latitude: 25.03, longitude: 121.52 }, mediaIds: [photo.id], publish: true, consentToMap: true, mapCheckIn: true } });
   };
   const mug = await listing('合成會員馬克杯', 320);
+  // Something of the buyer's own that nobody else sees.
+  const kept = await call('/listing-media', { token: buyer, method: 'POST', body: form({ clientUploadId: randomUUID(), capturePurpose: 'MANUAL_PHOTO' }, 'image') });
+  await call('/listings', { token: buyer, method: 'POST', body: { clientListingId: randomUUID(), title: '合成未公開草稿', description: '自動測試用的合成商品，不是真實販售。', category: 'home', brand: '無品牌',
+    condition: 'USED', price: 90, deliveryMethods: ['MEETUP'], location: { county: '臺北市', district: '中正區', latitude: 25.03, longitude: 121.52 }, mediaIds: [kept.id], publish: false, consentToMap: false, mapCheckIn: false } });
   await call('/native-wishes/lists', { token: buyer, method: 'POST', body: { clientRequestId: randomUUID(), title: '合成願望清單', description: null, isPublic: false } });
   const room = await call('/chat/conversations', { token: buyer, method: 'POST', body: { listingId: mug.id } });
   await call(`/chat/conversations/${room.id}/messages`, { token: buyer, method: 'POST', body: { clientMessageId: randomUUID(), text: '請問還在嗎' } });

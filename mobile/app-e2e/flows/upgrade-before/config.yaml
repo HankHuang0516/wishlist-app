@@ -1,0 +1,8 @@
+flows: ['[0-9]*.yaml']
+executionOrder:
+  continueOnFailure: false
+  flowsOrder:
+    - 商店版：打開 App
+    - 商店版：登入
+    - 商店版：收藏一件會員商品
+    - 商店版：留一則沒送成的訊息

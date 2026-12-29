@@ -1,0 +1,28 @@
+appId: ${APP}
+name: 更新後：沒送成的訊息還在，送得出去
+---
+- runScript:
+    file: ../shared/hold.js
+    env: { ON: 0 }
+- tapOn:
+    id: 'wishlist-tab-social'
+- extendedWaitUntil:
+    visible: '${MEMBER}，與.*聊天.*'
+    timeout: 20000
+- tapOn: '${MEMBER}，與.*聊天.*'
+- extendedWaitUntil:
+    visible: '訊息傳送結果待確認.*'
+    timeout: 20000
+- assertVisible: 'written before the update'
+- takeScreenshot: a02-kept
+- tapOn: '更多復原選項.*'
+- tapOn: '重試相同訊息'
+- extendedWaitUntil:
+    notVisible: '訊息傳送結果待確認.*'
+    timeout: 30000
+- assertVisible: '.*written before the update.*'
+- takeScreenshot: a02-sent
+- tapOn: '返回'
+- extendedWaitUntil:
+    visible: '聊天與面交'
+    timeout: 10000

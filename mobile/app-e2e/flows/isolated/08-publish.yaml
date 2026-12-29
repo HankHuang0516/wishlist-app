@@ -84,9 +84,9 @@ name: 用相簿照片刊登一件
 - assertVisible: '.*已選約略位置'
 - takeScreenshot: 08-confirm
 - tapOn: '發布商品'
-# It opens the seller's own goods by itself once the server has taken it.
+# It opens the seller's own goods by itself once the server has taken it; from 2.0.28 a message lies over them.
 - extendedWaitUntil:
-    visible: '我的商品'
+    visible: '(我的商品|已確認商品刊登)'
     timeout: 30000
 - takeScreenshot: 08-published
 - runFlow: ../shared/no-error.yaml

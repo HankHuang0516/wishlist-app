@@ -1,17 +1,18 @@
-const apiUrl = process.env.EXPO_PUBLIC_API_URL || '';
+// The one place that says where the App finds its service: service.json. Tests give another address.
+const apiUrl = process.env.EXPO_PUBLIC_API_URL || require('./service.json').apiUrl;
 
 module.exports = {
   expo: {
     name: 'Wishlist.ai',
     icon: './assets/app-icon.png',
     slug: 'weeshgifts',
-    version: '2.0.27',
+    version: '2.0.28',
     orientation: 'portrait',
     scheme: 'weesh',
     userInterfaceStyle: 'automatic',
     ios: {
       bundleIdentifier: 'com.hankhuang.weesh',
-      buildNumber: '32',
+      buildNumber: '33',
       supportsTablet: true,
       infoPlist: {
         ITSAppUsesNonExemptEncryption: false,
@@ -26,7 +27,7 @@ module.exports = {
     android: {
       ...(process.env.GOOGLE_SERVICES_JSON ? {googleServicesFile:process.env.GOOGLE_SERVICES_JSON} : {}),
       package: 'com.hank_huang0516.snack425e646aa6a74ad8a964aadeb4741fc1',
-      versionCode: 48,
+      versionCode: 49,
       permissions: ['com.android.vending.BILLING'],
       allowBackup: false,
       blockedPermissions: [

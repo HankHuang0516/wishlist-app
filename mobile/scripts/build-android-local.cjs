@@ -6,7 +6,7 @@ const path = require('node:path');
 const fs = require('node:fs');
 const { alignAndroidGradle } = require('./sync-android-version.cjs');
 const mobile = path.resolve(__dirname, '..');
-const { getApiUrl } = require('../../server/dist/config/constants.js');
+const { apiUrl } = require('../service.json');
 const java = '/Applications/Android Studio.app/Contents/jbr/Contents/Home';
 const sdk = '/Users/hank/Library/Android/sdk';
 const keystore = '/Users/hank/.local/share/AiHankApps/credentials/weesh/upload.jks';
@@ -25,7 +25,7 @@ const alignedGradle = alignAndroidGradle(gradle, {
   versionName: expo.version,
 });
 if (alignedGradle !== gradle) fs.writeFileSync(gradleFile, alignedGradle);
-const env = { ...process.env, JAVA_HOME: java, ANDROID_HOME: sdk, ANDROID_SDK_ROOT: sdk, EXPO_PUBLIC_API_URL: getApiUrl(), NODE_ENV: target === 'assembleDebug' ? 'development' : 'production',
+const env = { ...process.env, JAVA_HOME: java, ANDROID_HOME: sdk, ANDROID_SDK_ROOT: sdk, EXPO_PUBLIC_API_URL: apiUrl, NODE_ENV: target === 'assembleDebug' ? 'development' : 'production',
   PATH: `${path.dirname(process.execPath)}:${path.join(java, 'bin')}:${process.env.PATH}` };
 if (target !== 'assembleDebug') {
   const password = execFileSync('/usr/bin/security', ['find-generic-password', '-s', 'com.aihankapps.weesh.upload-store-password', '-a', 'AiHankApps', '-w'],

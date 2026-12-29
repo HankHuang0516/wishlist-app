@@ -24,3 +24,12 @@ test('history returns expired/withdrawn rows with writer notes, price, source', 
   expect(r.body.items[0]).toMatchObject({ status: 'VERIFIED', originalPrice: 12900, notes: 'muse-2 查價' });
   expect(db.retailPriceObservation.findMany.mock.calls[0][0].where).toEqual({ productKey: PK });
 });
+// A limiter of its own, so that the tests above do not use up its minute.
+const own = express(); own.use('/retail', createRetailPriceAdmin(() => KEY));
+const round = createLoopbackRequest(own);
+test('a pricing round of 40 products, two calls each, fits in a minute; without the key nothing does', async () => {
+  const seen: number[] = [];
+  for (let i = 0; i < 80; i++) seen.push((await round.get('/retail/msrp-table').set('X-Admin-Key', KEY)).status);
+  expect(seen.filter(status => status !== 200)).toEqual([]);
+  expect((await round.get('/retail/msrp-table')).status).toBe(401);
+});

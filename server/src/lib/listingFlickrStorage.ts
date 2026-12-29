@@ -107,6 +107,7 @@ export class ListingFlickrStorage {
     async upload(mediaId: string, image: Buffer) {
         if (!/^[0-9a-f-]{36}$/.test(mediaId)) throw new FlickrMediaUnavailable();
         let photoId: string | undefined;
+        const started = Date.now();
         try {
             // The APP encoder already strips EXIF; this JPEG is the Flickr master.
             const { width = 0, height = 0 } = await sharp(image).metadata();
@@ -134,6 +135,9 @@ export class ListingFlickrStorage {
             return { photoId, imageSource: source(sizes, photoId, IMAGE_LABELS, 1600),
                 thumbnailSource: source(sizes, photoId, THUMBNAIL_LABELS, 320) };
         } catch (error) {
+            // A timeout or a dropped connection used to answer 503 and leave nothing behind to explain it.
+            if (!(error instanceof FlickrMediaUnavailable)) console.warn('Flickr upload did not finish:', error instanceof Error ? error.name : 'unknown',
+                `after ${Date.now() - started} ms,`, photoId ? 'reading the photo back' : 'sending the photo');
             // A failed metadata lookup must not quietly leave a successful upload public.
             if (photoId) {
                 try { await this.remove(photoId); }

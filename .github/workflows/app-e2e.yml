@@ -3,7 +3,8 @@ name: App on a phone
 # The App people already have, walked on a virtual phone: mobile/app-e2e/README.md.
 on:
   schedule:
-    - cron: '20 21 * * *' # 05:20 in Taiwan
+    # 00:23 in Taiwan. GitHub has started it 6.5 hours late; this early the result is still there in the morning.
+    - cron: '23 16 * * *'
   workflow_dispatch:
     inputs:
       server_ref:
@@ -182,3 +183,27 @@ jobs:
     - uses: actions/upload-artifact@v4
       if: always()
       with: { name: walk-iphone, path: walk, retention-days: 14, if-no-files-found: ignore }
+
+  # Leaves the result where it can be read without asking the API, for tools/regress/e2e-status.mjs. The only job that may
+  # write, and only one file on a branch of its own: names of steps, reasons and links.
+  result:
+    name: Result
+    needs: [walk, iphone]
+    if: ${{ always() && github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && !inputs.server_ref }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions: { contents: write, actions: read, checks: read }
+    steps:
+    - uses: actions/checkout@v4
+    - uses: actions/setup-node@v4
+      with: { node-version: '24' }
+    - name: Read
+      env: { GITHUB_TOKEN: '${{ github.token }}' }
+      # 2: could not be read, so what is there stays.
+      run: node tools/regress/e2e-status.mjs --run ${{ github.run_id }} > daily.json || [ $? -ne 2 ]
+    - name: Keep
+      env: { GIT_AUTHOR_NAME: 'github-actions[bot]', GIT_AUTHOR_EMAIL: '41898282+github-actions[bot]@users.noreply.github.com', GIT_COMMITTER_NAME: 'github-actions[bot]', GIT_COMMITTER_EMAIL: '41898282+github-actions[bot]@users.noreply.github.com' }
+      run: |
+        cat daily.json
+        tree="$(printf '100644 blob %s\tdaily.json\n' "$(git hash-object -w daily.json)" | git mktree)"
+        git push --force origin "$(git commit-tree "$tree" -m "App walk ${{ github.run_id }}"):refs/heads/app-e2e-result"

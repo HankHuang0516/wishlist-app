@@ -50,18 +50,20 @@ name: 用相簿照片刊登一件
     centerElement: true
 - takeScreenshot: 08-details
 - tapOn: '從相簿選擇'
+# The iPhone's own album says Loading... first, on a slow Mac for half a minute and more.
 - extendedWaitUntil:
     visible: '(Photo taken on|Photo, ).*'
-    timeout: 20000
+    timeout: 180000
 - takeScreenshot: 08-album
 # The newest photo. An iPhone names the whole grid after all of them, and that name goes on.
 - tapOn:
     text: 'Photo taken on.*|Photo, [A-Za-z]+ \d+, \d+:\d+.{0,4}'
     index: 0
 - tapOn: '(Add|新增|Done|完成).*'
+# The same Mac has taken 52 seconds to hand the photo over and send it; others take 1 to 7.
 - scrollUntilVisible:
     element: '已上傳'
-    timeout: 40000
+    timeout: 180000
 - takeScreenshot: 08-photo
 - tapOn: '下一步：交易與地點'
 # To the middle: right after the step changes it can still lie under the heading.

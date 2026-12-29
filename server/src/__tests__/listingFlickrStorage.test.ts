@@ -37,6 +37,14 @@ describe('native Flickr media adapter', () => {
             thumbnailSource: sizes.sizes.size[1].source });
         expect(fetcher).toHaveBeenCalledTimes(2);
     });
+    it('says in the log when Flickr never answered an upload, and still refuses the photo', async () => {
+        const warn = jest.spyOn(console, 'warn').mockImplementation(() => undefined);
+        try {
+            const timeout = Object.assign(new Error('The operation was aborted due to timeout'), { name: 'TimeoutError' });
+            await expect(new ListingFlickrStorage(jest.fn().mockRejectedValue(timeout) as typeof fetch).upload(randomUUID(), await jpeg())).rejects.toBe(timeout);
+            expect(warn.mock.calls.map(call => call.join(' '))).toEqual([expect.stringMatching(/^Flickr upload did not finish: TimeoutError after \d+ ms, sending the photo$/)]);
+        } finally { warn.mockRestore(); }
+    });
     it('rejects mismatched or attacker-controlled CDN sources', () => {
         expect(() => validatedFlickrSource('https://live.staticflickr.com.evil.test/1/123_abc_n.jpg', '123')).toThrow(FlickrMediaUnavailable);
         expect(() => validatedFlickrSource('https://live.staticflickr.com/1/999_abc_n.jpg', '123')).toThrow(FlickrMediaUnavailable);

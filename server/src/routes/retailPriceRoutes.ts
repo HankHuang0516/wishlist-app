@@ -7,11 +7,15 @@ import { loadDiscoveryPart, eachDiscovery, DiscoveryError, type DiscoveryProduct
 import { retailBinding, retailIdentity, retailObservation, retailObservationMatches } from '../lib/retailPrices';
 import { retailMsrpTable } from '../lib/retailMsrpTable';
 import { evaluateCp, attachCp, cpTargets, cpCapacity, CP_BATCH_SIZE } from '../lib/discoveryCp';
+// Only callers with the admin key get this far. A pricing round reads each product and writes its answer back, one after
+// another: 30 a minute was enough while each call crossed the old relay, and stopped a round once calls took milliseconds
+// (2026-12-29). The day's paid evaluations have a cap of their own (cpCapacity).
+export const RETAIL_REQUESTS_PER_MINUTE = 120;
 export function createRetailPriceAdmin(getCredential: () => unknown = () => process.env.ADMIN_API_KEY) {
     const r = Router();
     r.use(marketplaceAdmin(getCredential));
     r.use((_q, s, n) => { s.set('Cache-Control', 'private, no-store'); n(); });
-    r.use(rateLimit({ windowMs: 60000, limit: 30, standardHeaders: true, legacyHeaders: false }));
+    r.use(rateLimit({ windowMs: 60000, limit: RETAIL_REQUESTS_PER_MINUTE, standardHeaders: true, legacyHeaders: false }));
     const fail = (s: any, e: unknown) => s.status(e instanceof DiscoveryError ? e.status : 503).json({ errorCode: e instanceof DiscoveryError ? e.code : 'RETAIL_PRICE_UNAVAILABLE' });
     // Read-only summary of the manufacturer price table, for the pipeline and the monitor.
     r.get('/msrp-table', (_q, s) => s.json({ version: retailMsrpTable.version, verifiedAt: retailMsrpTable.verifiedAt, identities: retailMsrpTable.size, rows: retailMsrpTable.rows, families: retailMsrpTable.identities().reduce<Record<string, number>>((acc, id) => { const f = id.split(':').slice(0, 2).join(':'); acc[f] = (acc[f] ?? 0) + 1; return acc; }, {}) }));

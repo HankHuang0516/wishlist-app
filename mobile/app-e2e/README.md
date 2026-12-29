@@ -17,7 +17,7 @@
 
 ## 什麼時候跑
 
-`.github/workflows/app-e2e.yml`：每天一次、在 Actions 頁手動按、以及改到 `server/` 或 `mobile/` 的 PR（只跑 Android 的 `isolated`）。iPhone 只在每天和手動時跑，不擋 PR：GitHub 的 Mac 比較慢（走完約 40 分鐘，第一次要先做 App 會更久），有時排不到。它等 Android 走完才開始，兩支手機不會同時打正式站。手動跑可以填 `server_ref`，拿別的 commit 的伺服器來試：填 `f85af0f97920cbf9fbac3a5b7890c2afa11e0a3c`（#616 之前）會停在「登入後打開第一件外部商品」，畫面就是 2026-12-28 用戶看到的那一句。
+`.github/workflows/app-e2e.yml`：每天一次（排在 00:23，GitHub 可能晚好幾個小時才開始）、在 Actions 頁手動按、以及改到 `server/` 或 `mobile/` 的 PR（只跑 Android 的 `isolated`）。iPhone 只在每天和手動時跑，不擋 PR：GitHub 的 Mac 比較慢（走完約 40 分鐘，第一次要先做 App 會更久），有時排不到。它等 Android 走完才開始，兩支手機不會同時打正式站。手動跑可以填 `server_ref`，拿別的 commit 的伺服器來試：填 `f85af0f97920cbf9fbac3a5b7890c2afa11e0a3c`（#616 之前）會停在「登入後打開第一件外部商品」，畫面就是 2026-12-28 用戶看到的那一句。在 main 上走完後，最後一段 `Result` 把結果寫到 `app-e2e-result` 分支，用 `tools/regress/e2e-status.mjs` 讀。
 
 結果在該次執行的頁面；`summary.json` 是固定格式（`project`、`test`、`passed`、`failed`、`steps`、`screenshots`），每一步的截圖在 `walk-…` 附件裡。沒過時另有當下畫面 `failed-screen.png`、手機紀錄和伺服器收到的請求。
 

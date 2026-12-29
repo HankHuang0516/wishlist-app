@@ -40,7 +40,18 @@ node tools/regress/run.mjs daily
 node tools/regress/e2e-status.mjs
 ```
 
-讀 GitHub 上公開的執行結果（`mobile/app-e2e` 那一套），不用金鑰，只讀，不到 10 秒。輸出一行 JSON：`ok`、`at`（台灣時間）、`steps`（哪一步、原因）、`run`（執行頁）、`screenshots`（截圖附件連結，下載要登入 GitHub）。有一步沒過、超過 26 小時沒跑完一次、排程被停用、或讀不到 GitHub，`ok` 都是 `false`，結束代碼是 1。 GitHub 沒有排到 Mac 時，iPhone 那段寫在 `untested`，結束碼是 3：不是 Wishlist 壞掉，是那一段今天沒有測。
+讀**今天**（台灣時間）那次 App 走一遍的結果（`mobile/app-e2e` 那一套），不用金鑰，只讀。在這個專案的資料夾裡跑，輸出一行 JSON：
+
+| 結束代碼 | `ok` | 意思 | 看哪裡 |
+| --- | --- | --- | --- |
+| 0 | `true` | 都走過，全過 | |
+| 1 | `false` | 有一步沒過、到中午 12:00 還沒有今天的結果，或排程被停用 | `steps`：哪一步、原因 |
+| 3 | `false` | 沒有發現壞掉，但有一段沒測到（通常是 GitHub 沒有排到 Mac） | `untested` |
+| 4 | `null` | **今天的結果還沒出來**，不算過也不算沒過，12:00 前再讀一次 | `pending`：還在跑或還沒開始；`last`：前一次的結果 |
+
+其他欄位：`at`（台灣時間）、`run`（執行頁）、`screenshots`（截圖附件連結，下載要登入 GitHub）。
+
+每次走完，工作流程最後一段會把結果寫到 `app-e2e-result` 分支的 `daily.json`，這個指令先讀那個檔（讀不到就改用 git 抓那個分支），不佔 GitHub API 的次數。檔案裡沒有今天的結果，才問 API 是還在跑還是沒開始；沒登入的人每個網路位址每小時只能問 60 次，被拒絕時原因會寫剩幾次、幾點重置。
 
 ## 在自己的電腦跑 signed-in
 

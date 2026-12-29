@@ -1,6 +1,6 @@
 // How did the last daily walk of the store App go? Reads only what GitHub shows everyone: no key, nothing is changed.
 //
-//   node tools/regress/e2e-status.mjs             the last daily run; none within 26 hours counts as failed
+//   node tools/regress/e2e-status.mjs             the last daily run (or one started by hand on main); none within 26 hours counts as failed
 //   node tools/regress/e2e-status.mjs --run <id>  one particular run, whatever its age
 //
 // Prints one line of JSON, and ends with 1 when somebody should look, 3 when nothing was found broken but a part was not walked.
@@ -21,7 +21,7 @@ const taipei = time => new Date(Date.parse(time) + 8 * 3600000).toISOString().sl
 
 async function status(id) {
   const workflow = await read('actions/workflows/' + WORKFLOW);
-  const run = id ? await read('actions/runs/' + id) : (await read(`actions/workflows/${WORKFLOW}/runs?event=schedule&status=completed&per_page=1`)).workflow_runs[0];
+  const run = id ? await read('actions/runs/' + id) : (await read(`actions/workflows/${WORKFLOW}/runs?branch=main&status=completed&per_page=20`)).workflow_runs.find(done => ['schedule', 'workflow_dispatch'].includes(done.event));
   const steps = [], untested = [];
   if (!id && workflow.state !== 'active') steps.push({ step: '每日排程', why: '排程被停用了（' + workflow.state + '）' });
   // The day it was added there is nothing to read yet.

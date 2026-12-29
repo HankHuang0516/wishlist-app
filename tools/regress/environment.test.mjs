@@ -8,6 +8,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { after, before, test } from 'node:test';
 import { browserProxy, outsideEnv } from './outside.mjs';
+import { relay } from './relay.mjs';
 
 const folder = mkdtempSync(path.join(tmpdir(), 'regress-proxy-')), file = name => path.join(folder, name), asked = [];
 const listen = server => new Promise(done => server.listen(0, '127.0.0.1', () => done(server.address().port)));
@@ -44,6 +45,21 @@ test('the browser takes the same way', () => {
   assert.deepEqual(browserProxy({ https_proxy: 'http://me:p%40ss@10.0.0.1:3128', NO_PROXY: 'localhost, .internal' }),
     { args: ['--proxy-server=http://10.0.0.1:3128', '--proxy-bypass-list=localhost;.internal'], login: { username: 'me', password: 'p@ss' } });
   assert.deepEqual(browserProxy({}), { args: [] });
+});
+test('a proxy that wants its password at once lets the browser through, and nobody without it', async t => {
+  const sent = [], strict = createServer().on('connect', (request, socket) => {
+    socket.on('error', () => {}); sent.push(request.headers['proxy-authorization']);
+    if (sent.at(-1) !== 'Basic ' + Buffer.from('me:p@ss').toString('base64')) return socket.end('HTTP/1.1 403 Forbidden\r\n\r\n');
+    socket.write('HTTP/1.1 200 OK\r\n\r\n'); site.emit('connection', socket);
+  });
+  const port = await listen(strict), way = await relay({ HTTPS_PROXY: `http://me:p%40ss@127.0.0.1:${port}` });
+  t.after(() => { way.close(); strict.closeAllConnections(); strict.close(); });
+  const through = address => read({ PATH: machine.PATH, HOME: folder, NODE_EXTRA_CA_CERTS: file('crt'), NODE_USE_ENV_PROXY: '1', HTTPS_PROXY: address });
+  assert.equal((await through('http://127.0.0.1:' + port)).last, 'fetch failed');
+  assert.equal((await through(way.address)).last, '200');
+  const wrong = await relay({ HTTPS_PROXY: `http://me:other@127.0.0.1:${port}` }); t.after(() => wrong.close());
+  assert.equal((await through(wrong.address)).last, 'fetch failed');
+  assert.equal(await relay({ HTTPS_PROXY: 'http://10.0.0.1:3128' }), undefined);
 });
 for (const [name, port] of [['a proxy that is down', () => 1], ['a proxy that refuses', () => refusing.address().port]]) test(name + ' is not a broken Wishlist, and not a pass', async () => {
   if (!refusing.listening) await listen(refusing);

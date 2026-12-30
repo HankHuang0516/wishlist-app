@@ -54,43 +54,54 @@ export function productJsonLd(p: SeoProduct): string {
     return `<script type="application/ld+json">${JSON.stringify(data).replace(/</g, '\\u003c')}</script>`;
 }
 
+// Persisted in <head> (React replaces #root, not this): reserves a
+// viewport of height for the app's <main> while it shows its short loading
+// state, so the footer stays below the fold instead of jumping up into
+// view and back down when the product arrives (CLS, board card 1384).
+export const rootMinHeightStyle = '  <style>#root main{min-height:calc(100dvh - 57px)}</style>';
+
 export const canonicalTag = (url: string) => `  <link rel="canonical" href="${escapeHtml(url)}" />`;
 
-// Inline styles mirroring the real product page (PublicListingPage /
-// PublicProductPage: white rounded card, stone text, blue price), so the
-// pre-JS paint on a slow network already looks like the page it becomes.
+// Inline styles mirroring the real app shell + product page (header bar,
+// white rounded card with 12px side margins, stone text, blue price), so
+// the pre-JS paint on a slow network already sits where React will put the
+// page: same header height, same card box, photo in a capped frame, and a
+// viewport-tall card so the footer never starts on-screen and jumps away.
+// Measured CLS (board card 1384 evidence) must stay at or below the empty-
+// #root production baseline; keep these boxes aligned with the real page.
 const FONT = `font-family:system-ui,-apple-system,'Segoe UI','Noto Sans TC',sans-serif`;
-const CARD = `box-sizing:border-box;max-width:768px;margin:0 auto;padding:20px;background:#fff;color:#1c1917;${FONT};overflow-wrap:anywhere`;
+const HEADER = `box-sizing:border-box;height:57px;padding:16px;background:#fff;border-bottom:1px solid #e7e5e4;color:#1c1917;${FONT};font-size:18px;font-weight:700;line-height:24px`;
+const CARD = `box-sizing:border-box;width:calc(100% - 24px);max-width:768px;min-height:calc(100dvh - 81px);margin:12px auto;padding:20px;background:#fff;border:1px solid #e7e5e4;border-radius:24px;color:#1c1917;${FONT};overflow-wrap:anywhere`;
 const H1 = `margin:0 0 12px;font-size:clamp(24px,6vw,30px);line-height:1.3;font-weight:700;color:#1c1917`;
 const PRICE = `margin:0 0 16px;font-size:24px;line-height:1.35;font-weight:600;color:#1d4ed8`;
-const IMG = `display:block;box-sizing:border-box;width:100%;max-width:100%;height:auto;max-height:480px;object-fit:contain;margin:0 0 16px;border-radius:16px;background:#f5f5f4`;
+const IMG = `display:block;box-sizing:border-box;width:100%;max-width:100%;height:auto;aspect-ratio:1/1;max-height:480px;object-fit:contain;margin:0 0 16px;border-radius:16px;background:#f5f5f4`;
 const TEXT = `margin:0 0 12px;font-size:16px;line-height:1.6;color:#44403c`;
 const LINKS = `margin:16px 0 0;font-size:16px;line-height:1.6`;
 const LINK = `color:#1e40af`;
 const SCAM = `margin:0 0 12px;padding:12px;border-radius:12px;background:#fef2f2;color:#b91c1c;font-size:16px;line-height:1.6;font-weight:700`;
+const shell = (inner: string) => `<div style="${HEADER}">Wishlist.ai</div><main style="${CARD}">${inner}</main>`;
 
 /** Visible-to-crawlers product body placed inside #root; React replaces it on load. */
 export function productBodyHtml(p: SeoProduct & { priceLabel: string; sourceLabel?: string }): string {
     const parts = [
-        `<main style="${CARD}">`,
         p.scam ? `<p style="${SCAM}">疑似詐騙黑名單商品，請勿交易</p>` : '',
         `<h1 style="${H1}">${p.scam ? '疑似詐騙｜' : ''}${escapeHtml(p.name)}</h1>`,
-        `<p style="${PRICE}">${escapeHtml(p.priceLabel)}</p>`,
         p.image ? `<img style="${IMG}" src="${escapeHtml(p.image)}" alt="${escapeHtml(p.name)}" />` : '',
+        `<p style="${PRICE}">${escapeHtml(p.priceLabel)}</p>`,
         `<p style="${TEXT}">${escapeHtml(p.description)}</p>`,
         p.sourceLabel ? `<p style="${TEXT}">${escapeHtml(p.sourceLabel)}</p>` : '',
-        `<p style="${LINKS}"><a style="${LINK}" href="/explore">探索更多二手商品</a> · <a style="${LINK}" href="/">Wishlist.ai 首頁</a></p></main>`,
+        `<p style="${LINKS}"><a style="${LINK}" href="/explore">探索更多二手商品</a> · <a style="${LINK}" href="/">Wishlist.ai 首頁</a></p>`,
     ];
-    return parts.filter(Boolean).join('');
+    return shell(parts.filter(Boolean).join(''));
 }
 
 /** Crawlable explore list body inside #root, styled like the product body. */
 export function exploreBodyHtml(items: Array<{ href: string; title: string; scam?: boolean }>): string {
     const links = items.map(i =>
         `<li style="margin:0 0 8px"><a style="${LINK}" href="${escapeHtml(i.href)}">${i.scam ? '疑似詐騙｜' : ''}${escapeHtml(i.title)}</a></li>`).join('');
-    return `<main style="${CARD}"><h1 style="${H1}">探索二手商品</h1>`
+    return shell(`<h1 style="${H1}">探索二手商品</h1>`
         + `<ul style="margin:0;padding:0 0 0 20px;font-size:16px;line-height:1.6">${links}</ul>`
-        + `<p style="${LINKS}"><a style="${LINK}" href="/">Wishlist.ai 首頁</a></p></main>`;
+        + `<p style="${LINKS}"><a style="${LINK}" href="/">Wishlist.ai 首頁</a></p>`);
 }
 
 /**

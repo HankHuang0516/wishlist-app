@@ -1,5 +1,5 @@
 import { Prisma } from '@prisma/client';
-import { canonicalTag, injectRootBody, productBodyHtml, productJsonLd } from './seoPage';
+import { canonicalTag, injectRootBody, productBodyHtml, productJsonLd, rootMinHeightStyle } from './seoPage';
 
 export const listingShareSelect = {
     id: true, title: true, description: true, condition: true, price: true, version: true,
@@ -59,6 +59,7 @@ export function renderListingShareHtml(template: string, listing: ListingShareDa
     const tags = [
         `  <title>${escapeHtml(title)}</title>`,
         canonicalTag(canonical),
+        rootMinHeightStyle,
         `  ${productJsonLd(seo)}`,
         meta('name', 'title', title),
         meta('name', 'description', description),

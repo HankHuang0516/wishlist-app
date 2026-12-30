@@ -46,7 +46,7 @@ it('pre-JS body is styled like the product page: capped photo, no horizontal ove
     expect(body).toContain('max-width:768px');
     expect(body).toContain('box-sizing:border-box');
     expect(body).toContain('overflow-wrap:anywhere');
-    expect(body).toMatch(/<img style="[^"]*width:100%;max-width:100%;height:auto;max-height:480px;object-fit:contain/);
+    expect(body).toMatch(/<img style="[^"]*width:100%;max-width:100%;height:auto;aspect-ratio:1/1;max-height:480px;object-fit:contain/);
     expect(body).toContain('font-size:24px'); // price, as on the real page
     const explore = exploreBodyHtml([{ href: '/products/source/x', title: '椅子' }]);
     expect(explore).toContain('max-width:768px');

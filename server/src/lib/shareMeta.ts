@@ -3,7 +3,7 @@ import { scamCaseUrlFor } from './scamBlacklist';
 import { sourceDescription } from './sourceDescription';
 import { shownSummary } from './noAreaCopy';
 import type { SharedWish } from './wishShare';
-import { canonicalTag, injectRootBody, productBodyHtml, productJsonLd } from './seoPage';
+import { canonicalTag, injectRootBody, productBodyHtml, productJsonLd, rootMinHeightStyle } from './seoPage';
 
 // A shared address shows its own name, price and picture in the preview LINE and other apps draw before anyone opens
 // it. Those apps read only the first HTML, so the page's general description (between the two markers in index.html)
@@ -26,6 +26,7 @@ export function renderShareMetaHtml(template: string, share: ShareMeta): string 
     const tags = [
         `  <title>${escapeHtml(share.title)}</title>`,
         canonicalTag(share.canonical ?? share.url),
+        ...(share.bodyHtml ? [rootMinHeightStyle] : []),
         ...(share.noindex ? [meta('name', 'robots', 'noindex, nofollow')] : []),
         ...(share.jsonLd ? [`  ${share.jsonLd}`] : []),
         meta('name', 'title', share.title),

@@ -1,4 +1,5 @@
 import { Prisma } from '@prisma/client';
+import { canonicalTag, injectRootBody, productBodyHtml, productJsonLd, rootMinHeightStyle } from './seoPage';
 
 export const listingShareSelect = {
     id: true, title: true, description: true, condition: true, price: true, version: true,
@@ -47,8 +48,19 @@ export function renderListingShareHtml(template: string, listing: ListingShareDa
         meta('property', 'og:image', `${origin}/api/listing-media/${photo.id}/thumbnail`),
         meta('property', 'og:image:alt', `${listing.title}${photo.capturePurpose === 'AI_MARKETING' ? '商品行銷示意圖' : '商品照片'}`),
     ] : [];
+    const canonical = `${origin}/listings/${listing.id}`;
+    const seo = {
+        name: listing.title, description: details || title, url: canonical,
+        ...(photo ? { image: `${origin}/api/listing-media/${photo.id}/thumbnail` } : {}),
+        price: listing.price === null ? null : Number(listing.price), priceCurrency: 'TWD',
+        availability: listing.status === 'ACTIVE' ? 'InStock' as const : 'OutOfStock' as const,
+        condition: listing.condition === 'NEW' ? 'NewCondition' as const : 'UsedCondition' as const,
+    };
     const tags = [
         `  <title>${escapeHtml(title)}</title>`,
+        canonicalTag(canonical),
+        rootMinHeightStyle,
+        `  ${productJsonLd(seo)}`,
         meta('name', 'title', title),
         meta('name', 'description', description),
         meta('property', 'og:type', 'product'),
@@ -69,5 +81,5 @@ export function renderListingShareHtml(template: string, listing: ListingShareDa
         // (ListingPhoto), so the browser hands this download to it rather than fetching the photo twice.
         ...(listing.media[0] ? [`  <link rel="preload" as="image" href="/api/listing-media/${escapeHtml(listing.media[0].id)}/image" referrerpolicy="no-referrer" />`] : []),
     ].join('\n');
-    return `${template.slice(0, start)}${START}\n${tags}\n  ${template.slice(end)}`;
+    return injectRootBody(`${template.slice(0, start)}${START}\n${tags}\n  ${template.slice(end)}`, productBodyHtml({ ...seo, priceLabel: price }));
 }

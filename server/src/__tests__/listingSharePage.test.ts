@@ -32,7 +32,10 @@ it('serves each live product’s own name, price and real thumbnail in the initi
     expect(response.text).toContain(`<meta property="og:url" content="https://wishlist.eclawbot.com/listings/${listingId}?v=3" />`);
     expect(response.text).not.toContain('<meta property="og:image" content="https://wishlist.eclawbot.com/og-image.png" />');
     expect(response.text.match(/<meta property="og:image"/g)).toHaveLength(1);
-    expect(response.text).toContain('<div id="root"></div>');
+    // SEO: canonical without the version query, JSON-LD Product, crawlable body.
+    expect(response.text).toContain(`<link rel="canonical" href="https://wishlist.eclawbot.com/listings/${listingId}" />`);
+    expect(response.text).toContain('"@type":"Product"');
+    expect(response.text).toMatch(/<h1 style="[^"]*">來自北極的禮物<\/h1>/);
 });
 
 it('uses the current public version for both preview caches despite stale or untrusted query parameters', async () => {

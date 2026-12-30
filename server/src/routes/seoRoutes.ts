@@ -2,7 +2,8 @@ import { Router } from 'express';
 import fs from 'fs/promises';
 import { getClientUrl } from '../config/constants';
 import { catalogFirstPage, catalogPart, catalogReady, catalogSeoCount, catalogSeoPage } from '../lib/publicCatalog';
-import { exploreBodyHtml, llmsTxt, robotsTxt, SITEMAP_SHARD_SIZE, sitemapIndexXml, urlsetXml } from '../lib/seoPage';
+import { exploreBodyHtml, llmsTxt, robotsTxt, SITEMAP_SHARD_SIZE, sitemapIndexXml, urlsetXml, type ExploreSeoItem } from '../lib/seoPage';
+import { productPriceLabel } from '../lib/shareMeta';
 import { renderShareMetaHtml } from '../lib/shareMeta';
 import { exploreHints, renderFirstScreenHints } from '../lib/firstScreenHints';
 
@@ -79,7 +80,7 @@ export function createSeoRoutes(clientIndexPath: string): Router {
         if (Object.keys(req.query).length) return next();
         try {
             const now = new Date(), o = origin();
-            let items: Array<{ href: string; title: string; scam?: boolean }> = [];
+            let items: ExploreSeoItem[] = [];
             if (await catalogReady(now)) {
                 const rows = await catalogFirstPage(now, 24);
                 const products = await catalogPart({ keys: rows.map(r => r.key) }, now, false, true).catch(() => []);
@@ -87,7 +88,11 @@ export function createSeoRoutes(clientIndexPath: string): Router {
                 items = rows.map(r => {
                     const [kind, id] = r.key.split(':');
                     const p = byKey.get(r.key);
-                    return { href: productPath(kind, id), title: p?.title ?? '二手商品', scam: Boolean(p?.scamCaseUrl) };
+                    return {
+                        href: productPath(kind, id), title: p?.title ?? '二手商品', scam: Boolean(p?.scamCaseUrl),
+                        image: p?.thumbnailUrl ?? r.thumbnailUrl,
+                        ...(p ? { priceLabel: productPriceLabel(p), meta: [p.county, p.sourceLabel].filter(Boolean).join(' · ') } : {}),
+                    };
                 });
             }
             let html = renderShareMetaHtml(await fs.readFile(clientIndexPath, 'utf8'), {

@@ -95,13 +95,35 @@ export function productBodyHtml(p: SeoProduct & { priceLabel: string; sourceLabe
     return shell(parts.filter(Boolean).join(''));
 }
 
-/** Crawlable explore list body inside #root, styled like the product body. */
-export function exploreBodyHtml(items: Array<{ href: string; title: string; scam?: boolean }>): string {
-    const links = items.map(i =>
-        `<li style="margin:0 0 8px"><a style="${LINK}" href="${escapeHtml(i.href)}">${i.scam ? '疑似詐騙｜' : ''}${escapeHtml(i.title)}</a></li>`).join('');
-    return shell(`<h1 style="${H1}">探索二手商品</h1>`
-        + `<ul style="margin:0;padding:0 0 0 20px;font-size:16px;line-height:1.6">${links}</ul>`
-        + `<p style="${LINKS}"><a style="${LINK}" href="/">Wishlist.ai 首頁</a></p>`);
+export type ExploreSeoItem = { href: string; title: string; scam?: boolean; image?: string | null; priceLabel?: string; meta?: string };
+
+/**
+ * Crawlable explore body inside #root, as cards close to the real explore
+ * page (exploreDiscovery.css: max-width 1216px, photo aspect 1/1.02 radius
+ * 12px, 13-16px two-line title, 15px price, muted meta) so a buyer on a
+ * slow network sees the explore grid, not a page of blue text links, before
+ * React replaces it. Every card is one <a href> so crawlers still follow
+ * each product link; auto-fill columns give 2 across on phones and 4+ on
+ * desktop without a media query (inline styles only).
+ */
+export function exploreBodyHtml(items: ExploreSeoItem[]): string {
+    const cards = items.map(i => {
+        const title = `${i.scam ? '疑似詐騙｜' : ''}${escapeHtml(i.title)}`;
+        const photo = i.image
+            ? `<img style="display:block;width:100%;height:100%;object-fit:cover" src="${escapeHtml(i.image)}" alt="${title}" loading="lazy" />`
+            : `<span style="display:flex;height:100%;align-items:center;justify-content:center;color:#b4b4b9;font-size:11px">無照片</span>`;
+        return `<a style="display:block;min-width:0;color:#1d1d1f;text-decoration:none;${FONT}" href="${escapeHtml(i.href)}">`
+            + `<span style="display:block;aspect-ratio:1/1.02;background:#f4f4f5;border-radius:12px;overflow:hidden">${photo}</span>`
+            + `<span style="display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;overflow-wrap:anywhere;margin:12px 2px 0;font-size:14px;line-height:1.55">${title}</span>`
+            + (i.priceLabel ? `<span style="display:block;margin:6px 2px 3px;font-size:15px;font-weight:650;color:#1d1d1f">${escapeHtml(i.priceLabel)}</span>` : '')
+            + (i.meta ? `<span style="display:block;margin:0 2px;font-size:12px;line-height:1.6;color:#636366">${escapeHtml(i.meta)}</span>` : '')
+            + `</a>`;
+    }).join('');
+    const main = `box-sizing:border-box;width:100%;max-width:1216px;min-height:calc(100dvh - 57px);margin:0 auto;padding:8px 12px 36px;color:#1d1d1f;${FONT};overflow-wrap:anywhere`;
+    return `<div style="${HEADER}">Wishlist.ai</div><main style="${main}">`
+        + `<h1 style="margin:8px 0 24px;font-size:clamp(28px,5vw,36px);line-height:1.25;font-weight:650;letter-spacing:-1px;color:#1d1d1f">探索二手商品</h1>`
+        + `<div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:28px 16px">${cards}</div>`
+        + `<p style="${LINKS}"><a style="${LINK}" href="/">Wishlist.ai 首頁</a></p></main>`;
 }
 
 /**

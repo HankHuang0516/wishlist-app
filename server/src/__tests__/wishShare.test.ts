@@ -120,7 +120,12 @@ describe('the first HTML of a shared page names what is shared', () => {
         const listing = await http.get('/products/listing/' + productId);
         expect(listing.status).toBe(302); expect(listing.headers.location).toBe('/listings/' + productId);
         product.mockResolvedValue(null);
-        expect((await http.get('/products/source/' + productId)).text).toBe('ORDINARY_PAGE');
+        // Catalogue ready and the product is not public: 404 + noindex, not a
+        // 200 indexable shell (board card 1384); the shell still loads.
+        const gone = await http.get('/products/source/' + productId);
+        expect(gone.status).toBe(404);
+        expect(gone.text).toContain('<meta name="robots" content="noindex, nofollow" />');
+        expect(gone.text).toContain('商品不存在或已下架');
         ready.mockResolvedValue(false); product.mockClear();
         expect((await http.get('/products/source/' + productId)).text).toBe('ORDINARY_PAGE');
         expect(product).not.toHaveBeenCalled();

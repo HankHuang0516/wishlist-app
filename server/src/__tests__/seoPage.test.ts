@@ -48,9 +48,17 @@ it('pre-JS body is styled like the product page: capped photo, no horizontal ove
     expect(body).toContain('overflow-wrap:anywhere');
     expect(body).toMatch(/<img style="[^"]*width:100%;max-width:100%;height:auto;aspect-ratio:1\/1;max-height:480px;object-fit:contain/);
     expect(body).toContain('font-size:24px'); // price, as on the real page
-    const explore = exploreBodyHtml([{ href: '/products/source/x', title: '椅子' }]);
-    expect(explore).toContain('max-width:768px');
+    const explore = exploreBodyHtml([{ href: '/products/source/x', title: '椅子', image: 'https://wishlist.eclawbot.com/t.jpg', priceLabel: 'NT$ 600', meta: '臺中市' }]);
+    // Cards like the real explore grid, not a blue text-link list: wide
+    // container, photo frame, inherit-colour card link crawlers can follow.
+    expect(explore).toContain('max-width:1216px');
+    expect(explore).toContain('display:grid');
+    expect(explore).toContain('aspect-ratio:1/1.02');
+    expect(explore).toContain('object-fit:cover');
     expect(explore).toContain('href="/products/source/x"');
+    expect(explore).toContain('color:#1d1d1f;text-decoration:none');
+    expect(explore).not.toContain('<ul');
+    expect(explore).toContain('NT$ 600');
 });
 
 it('suspected-scam product: h1 labelled, noindex, no Product JSON-LD', () => {

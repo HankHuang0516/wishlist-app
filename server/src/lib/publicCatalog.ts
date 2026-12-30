@@ -494,6 +494,22 @@ export async function catalogProducts(now = new Date(), map = false, synced = fa
   return products;
 }
 
+// ---- sitemap (SEO) -----------------------------------------------------------
+// Every public product's stable page, in a fixed order, for sitemap shards.
+// Same scope() as discovery, so sitemap count reconciles with the public
+// total; a product that leaves scope (sold/expired/removed) drops out of the
+// next sitemap read with no separate update step.
+export type CatalogSeoEntry = { kind: string; refId: string; updatedAt: Date };
+export async function catalogSeoCount(now = new Date(), synced = false): Promise<number> {
+  await insist(now, synced);
+  const [row] = await prisma.$queryRaw<Array<{ count: number }>>`SELECT count(*)::int AS "count" FROM "PublicCatalogEntry" e WHERE ${scope(now)}`;
+  return row?.count ?? 0;
+}
+export async function catalogSeoPage(offset: number, limit: number, now = new Date(), synced = false): Promise<CatalogSeoEntry[]> {
+  await insist(now, synced);
+  return prisma.$queryRaw<CatalogSeoEntry[]>`SELECT e."kind", e."refId", e."updatedAt" FROM "PublicCatalogEntry" e WHERE ${scope(now)} ORDER BY e."kindRank", e."refId" LIMIT ${limit} OFFSET ${offset}`;
+}
+
 export async function catalogProduct(key: string, now = new Date(), synced = false): Promise<DiscoveryProduct | null> {
   await insist(now, synced);
   const [row] = await prisma.$queryRaw<Array<{ product: unknown }>>`SELECT e."product" FROM "PublicCatalogEntry" e WHERE e."key" = ${key} AND ${scope(now)}`;

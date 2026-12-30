@@ -36,6 +36,7 @@ import listingRoutes from './routes/listingRoutes';
 import { createListingSharePageRoutes } from './routes/listingSharePageRoutes';
 import { createFirstScreenPageRoutes } from './routes/firstScreenPageRoutes';
 import { createSharePageRoutes } from './routes/sharePageRoutes';
+import { createSeoRoutes } from './routes/seoRoutes';
 import { createSharedWishRoutes } from './routes/sharedWishRoutes';
 import listingMediaRoutes from './routes/listingMediaRoutes';
 import placeRoutes from './routes/placeRoutes';
@@ -209,6 +210,9 @@ app.get('/api/swagger.json', (req: Request, res: Response) => {
   }
 });
 
+// SEO/AI-crawler surface (robots, sitemap, llms.txt, explore links) before static files,
+// so the dynamic robots.txt with its Sitemap line wins over the bundled copy.
+app.use(createSeoRoutes(path.join(clientBuildPath, 'index.html')));
 // Serve static files from the client build directory
 app.use(clientFiles(clientBuildPath));
 // Product-specific metadata must be in the initial HTML for LINE and other link crawlers.

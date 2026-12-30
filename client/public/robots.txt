@@ -1,12 +1,10 @@
 # Wishlist.ai robots.txt
-# Allow AI agents and search engines to discover the API
+# Public product pages are open to search engines and AI crawlers.
 
 User-agent: *
 Allow: /
-
-# Allow discovery of AI plugin manifest
-Allow: /.well-known/ai-plugin.json
-
-# Allow access to API documentation
 Allow: /api/swagger.json
 Allow: /api/ai-guide
+Allow: /.well-known/ai-plugin.json
+
+Sitemap: https://wishlist.eclawbot.com/sitemap.xml

@@ -126,12 +126,28 @@ describe('the first HTML of a shared page names what is shared', () => {
         expect(gone.status).toBe(404);
         expect(gone.text).toContain('<meta name="robots" content="noindex, nofollow" />');
         expect(gone.text).toContain('商品不存在或已下架');
+        // An id this site never made is gone regardless of the catalogue:
+        // the all-zero UUID (version digit 0) and any non-UUID answer
+        // 404 + noindex, never the 200 indexable shell.
+        for (const bad of ['00000000-0000-0000-0000-000000000000', 'not-a-product']) {
+            const missing = await http.get('/products/source/' + bad);
+            expect(missing.status).toBe(404);
+            expect(missing.text).toContain('<meta name="robots" content="noindex, nofollow" />');
+        }
+        // Catalogue not ready (or failing) is unknown, not gone: 503 +
+        // noindex + Retry-After, so a real product is not dropped and the
+        // shell never answers 200 indexable.
         ready.mockResolvedValue(false); product.mockClear();
-        expect((await http.get('/products/source/' + productId)).text).toBe('ORDINARY_PAGE');
+        const busy = await http.get('/products/source/' + productId);
+        expect(busy.status).toBe(503);
+        expect(busy.headers['retry-after']).toBe('60');
+        expect(busy.text).toContain('<meta name="robots" content="noindex, nofollow" />');
         expect(product).not.toHaveBeenCalled();
         ready.mockRejectedValue(new Error('PRIVATE_DATABASE_DETAIL'));
-        expect((await http.get('/products/source/' + productId)).text).toBe('ORDINARY_PAGE');
-        expect((await http.get('/products/source/not-a-product')).text).toBe('ORDINARY_PAGE');
+        const failed = await http.get('/products/source/' + productId);
+        expect(failed.status).toBe(503);
+        expect(failed.text).toContain('<meta name="robots" content="noindex, nofollow" />');
+        expect(failed.text).not.toContain('PRIVATE_DATABASE_DETAIL');
         expect((await http.get('/products/other/' + productId)).text).toBe('ORDINARY_PAGE');
     });
 });

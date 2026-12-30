@@ -50,7 +50,7 @@ const locs = xml => [...xml.matchAll(/<loc>([^<]+)<\/loc>/g)].map(m => m[1].repl
   for (const url of checked) {
     const page = await get(new URL(url).pathname);
     const ok = page.status === 200 && /<link rel="canonical"/.test(page.text)
-      && page.text.includes('"@type":"Product"') && /<h1>[^<]+<\/h1>/.test(page.text)
+      && page.text.includes('"@type":"Product"') && /<h1[^>]*>[^<]+<\/h1>/.test(page.text)
       && /property="og:title"/.test(page.text);
     if (!ok) bad.push('page:' + url);
   }

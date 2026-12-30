@@ -11,7 +11,7 @@ import { canonicalTag, injectRootBody, productBodyHtml, productJsonLd } from './
 const START = '<!-- LISTING_SHARE_META_START -->';
 const END = '<!-- LISTING_SHARE_META_END -->';
 
-export type ShareMeta = { url: string; title: string; description: string; type: 'product' | 'website'; image?: { url: string; alt: string }; canonical?: string; jsonLd?: string; bodyHtml?: string };
+export type ShareMeta = { url: string; title: string; description: string; type: 'product' | 'website'; image?: { url: string; alt: string }; canonical?: string; jsonLd?: string; bodyHtml?: string; noindex?: boolean };
 
 const escapeHtml = (value: string) => value.replace(/[&<>"']/g, character => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[character]!);
 const meta = (attribute: 'name' | 'property', key: string, value: string) => `  <meta ${attribute}="${key}" content="${escapeHtml(value)}" />`;
@@ -26,6 +26,7 @@ export function renderShareMetaHtml(template: string, share: ShareMeta): string 
     const tags = [
         `  <title>${escapeHtml(share.title)}</title>`,
         canonicalTag(share.canonical ?? share.url),
+        ...(share.noindex ? [meta('name', 'robots', 'noindex, nofollow')] : []),
         ...(share.jsonLd ? [`  ${share.jsonLd}`] : []),
         meta('name', 'title', share.title),
         meta('name', 'description', share.description),
@@ -59,7 +60,7 @@ export function productShareMeta(product: DiscoveryProduct, siteUrl: string): Sh
     try { if (product.thumbnailUrl) image = { url: new URL(product.thumbnailUrl, origin).toString(), alt: `${product.title}商品照片` }; } catch { /* No picture in the preview. */ }
     const url = `${origin}/products/${product.kind}/${product.id}`;
     const seo = {
-        name: product.title, description: details || product.title, url,
+        name: product.title, description: details || product.title, url, scam: Boolean(scam),
         ...(image ? { image: image.url } : {}),
         price: product.price, priceCurrency: product.currency ?? 'TWD',
         // Source/partner stock is not confirmed here; do not claim InStock.
@@ -67,8 +68,13 @@ export function productShareMeta(product: DiscoveryProduct, siteUrl: string): Sh
         ...(product.condition === 'NEW' ? { condition: 'NewCondition' as const } : product.condition === 'USED' ? { condition: 'UsedCondition' as const } : {}),
         brand: product.brand ?? null,
     };
+    // Suspected-scam products stay reachable with their warning label, but
+    // search engines and AI crawlers must not index or recommend them as an
+    // ordinary product: noindex, no Product JSON-LD, og:type website, and
+    // the sitemap excludes them (publicCatalog catalogSeo*).
     return {
-        type: 'product', url, canonical: url, jsonLd: productJsonLd(seo),
+        type: scam ? 'website' : 'product', url, canonical: url,
+        ...(scam ? { noindex: true } : { jsonLd: productJsonLd(seo) }),
         bodyHtml: productBodyHtml({ ...seo, priceLabel: price, sourceLabel: product.sourceLabel ? `來源：${product.sourceLabel}` : undefined }),
         title: `${scam ? '疑似詐騙｜' : ''}${product.title}｜${price}｜Wishlist.ai`,
         description: scam ? `疑似詐騙黑名單商品，請勿交易 · ${price}${details ? ` · ${details}` : ''}` : `公開來源商品 · ${price} · 庫存待確認${details ? ` · ${details}` : ''}`,

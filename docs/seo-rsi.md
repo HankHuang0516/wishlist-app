@@ -29,3 +29,13 @@ node scripts/seo-rsi-check.cjs https://wishlist.eclawbot.com
 修前回放（2026-12-30 正式站）：bad=5、exit 1（無 Sitemap 行、llms.txt
 與 sitemap.xml 皆 SPA 空殼、sitemap 商品數 0 vs total 88369、explore
 無 canonical/商品連結）。
+
+## 載入前畫面與疑似詐騙
+
+爬蟲內容放在 `#root`，買家在 JS 載好前也會看到，所以它帶接近正式商品頁
+的 inline 樣式（白卡、max-width 768px、標題 24–30px、價格藍字 24px、
+照片限寬且最高 480px、不橫向捲動），React 載入後整頁替換不大幅跳動。
+
+疑似詐騙黑名單商品：頁面保留並標「疑似詐騙」（title、h1 前綴、警告），
+但加 `noindex, nofollow`、不輸出 Product JSON-LD、og:type 改 website，
+且不進 sitemap（黑名單判定是讀取時重算，sitemap 產出時逐筆排除）。

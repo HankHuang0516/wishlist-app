@@ -16,6 +16,7 @@ import { candidateProduct, countyOptions, discoveryHash, DiscoveryError, filterC
 import { retailReferences } from './retailPrices';
 import { retailMsrpTable } from './retailMsrpTable';
 import { refreshScamBlacklist, scamCaseUrlFor } from './scamBlacklist';
+import { excludeScamFromSitemap } from './seoPage';
 
 // Public catalogue read model.
 //
@@ -498,16 +499,30 @@ export async function catalogProducts(now = new Date(), map = false, synced = fa
 // Every public product's stable page, in a fixed order, for sitemap shards.
 // Same scope() as discovery, so sitemap count reconciles with the public
 // total; a product that leaves scope (sold/expired/removed) drops out of the
-// next sitemap read with no separate update step.
+// next sitemap read with no separate update step. Suspected-scam products
+// are the one exclusion: they stay reachable with their warning label but
+// must not be handed to search engines/AI crawlers in the sitemap. The
+// blacklist verdict is read-time, so rows carry their source URL and the
+// filter runs in JS (excludeScamFromSitemap); the filtered list is cached
+// for a minute so the index count and every shard read the same list.
 export type CatalogSeoEntry = { kind: string; refId: string; updatedAt: Date };
-export async function catalogSeoCount(now = new Date(), synced = false): Promise<number> {
+let seoEntriesCache: { at: number; entries: CatalogSeoEntry[] } | null = null;
+async function catalogSeoEntries(now: Date, synced: boolean): Promise<CatalogSeoEntry[]> {
   await insist(now, synced);
-  const [row] = await prisma.$queryRaw<Array<{ count: number }>>`SELECT count(*)::int AS "count" FROM "PublicCatalogEntry" e WHERE ${scope(now)}`;
-  return row?.count ?? 0;
+  if (seoEntriesCache && now.getTime() - seoEntriesCache.at < 60_000) return seoEntriesCache.entries;
+  await refreshScamBlacklist();
+  const rows = await prisma.$queryRaw<Array<CatalogSeoEntry & { canonicalUrl: string | null }>>`
+    SELECT e."kind", e."refId", e."updatedAt", e."product"->>'canonicalUrl' AS "canonicalUrl"
+    FROM "PublicCatalogEntry" e WHERE ${scope(now)} ORDER BY e."kindRank", e."refId"`;
+  const entries = excludeScamFromSitemap(rows).map(({ kind, refId, updatedAt }) => ({ kind, refId, updatedAt }));
+  seoEntriesCache = { at: now.getTime(), entries };
+  return entries;
+}
+export async function catalogSeoCount(now = new Date(), synced = false): Promise<number> {
+  return (await catalogSeoEntries(now, synced)).length;
 }
 export async function catalogSeoPage(offset: number, limit: number, now = new Date(), synced = false): Promise<CatalogSeoEntry[]> {
-  await insist(now, synced);
-  return prisma.$queryRaw<CatalogSeoEntry[]>`SELECT e."kind", e."refId", e."updatedAt" FROM "PublicCatalogEntry" e WHERE ${scope(now)} ORDER BY e."kindRank", e."refId" LIMIT ${limit} OFFSET ${offset}`;
+  return (await catalogSeoEntries(now, synced)).slice(offset, offset + limit);
 }
 
 export async function catalogProduct(key: string, now = new Date(), synced = false): Promise<DiscoveryProduct | null> {

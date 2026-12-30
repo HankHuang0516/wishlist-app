@@ -35,7 +35,7 @@ it('serves each live product’s own name, price and real thumbnail in the initi
     // SEO: canonical without the version query, JSON-LD Product, crawlable body.
     expect(response.text).toContain(`<link rel="canonical" href="https://wishlist.eclawbot.com/listings/${listingId}" />`);
     expect(response.text).toContain('"@type":"Product"');
-    expect(response.text).toContain('<h1>來自北極的禮物</h1>');
+    expect(response.text).toMatch(/<h1 style="[^"]*">來自北極的禮物<\/h1>/);
 });
 
 it('uses the current public version for both preview caches despite stale or untrusted query parameters', async () => {

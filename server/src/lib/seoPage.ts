@@ -4,6 +4,13 @@
 // The markup injected here is replaced by React on load (createRoot), so
 // visitors see the ordinary page; nothing private is ever included — callers
 // pass only fields already public on the product page.
+//
+// Buyers on a slow network also see this markup before the JS bundle runs,
+// so it carries inline styles close to the real product page (white card,
+// max-width 768px, 20px padding, 24-30px title, blue 24px price, photo
+// capped to the card width and 480px tall): the swap to React must not
+// flash an unstyled giant title/photo or shift the layout sideways.
+import { scamCaseUrlFor } from './scamBlacklist';
 
 export const escapeHtml = (value: string) =>
     value.replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
@@ -18,6 +25,8 @@ export type SeoProduct = {
     availability?: 'InStock' | 'OutOfStock' | 'PreOrder';
     condition?: 'NewCondition' | 'UsedCondition';
     brand?: string | null;
+    /** Suspected-scam blacklist product: labelled, noindex, no Product JSON-LD, kept out of the sitemap. */
+    scam?: boolean;
 };
 
 /** schema.org Product JSON-LD. Fields the data does not have are omitted, never invented. */
@@ -47,17 +56,52 @@ export function productJsonLd(p: SeoProduct): string {
 
 export const canonicalTag = (url: string) => `  <link rel="canonical" href="${escapeHtml(url)}" />`;
 
+// Inline styles mirroring the real product page (PublicListingPage /
+// PublicProductPage: white rounded card, stone text, blue price), so the
+// pre-JS paint on a slow network already looks like the page it becomes.
+const FONT = `font-family:system-ui,-apple-system,'Segoe UI','Noto Sans TC',sans-serif`;
+const CARD = `box-sizing:border-box;max-width:768px;margin:0 auto;padding:20px;background:#fff;color:#1c1917;${FONT};overflow-wrap:anywhere`;
+const H1 = `margin:0 0 12px;font-size:clamp(24px,6vw,30px);line-height:1.3;font-weight:700;color:#1c1917`;
+const PRICE = `margin:0 0 16px;font-size:24px;line-height:1.35;font-weight:600;color:#1d4ed8`;
+const IMG = `display:block;box-sizing:border-box;width:100%;max-width:100%;height:auto;max-height:480px;object-fit:contain;margin:0 0 16px;border-radius:16px;background:#f5f5f4`;
+const TEXT = `margin:0 0 12px;font-size:16px;line-height:1.6;color:#44403c`;
+const LINKS = `margin:16px 0 0;font-size:16px;line-height:1.6`;
+const LINK = `color:#1e40af`;
+const SCAM = `margin:0 0 12px;padding:12px;border-radius:12px;background:#fef2f2;color:#b91c1c;font-size:16px;line-height:1.6;font-weight:700`;
+
 /** Visible-to-crawlers product body placed inside #root; React replaces it on load. */
 export function productBodyHtml(p: SeoProduct & { priceLabel: string; sourceLabel?: string }): string {
     const parts = [
-        `<main><h1>${escapeHtml(p.name)}</h1>`,
-        `<p>${escapeHtml(p.priceLabel)}</p>`,
-        p.image ? `<img src="${escapeHtml(p.image)}" alt="${escapeHtml(p.name)}" />` : '',
-        `<p>${escapeHtml(p.description)}</p>`,
-        p.sourceLabel ? `<p>${escapeHtml(p.sourceLabel)}</p>` : '',
-        `<p><a href="/explore">探索更多二手商品</a> · <a href="/">Wishlist.ai 首頁</a></p></main>`,
+        `<main style="${CARD}">`,
+        p.scam ? `<p style="${SCAM}">疑似詐騙黑名單商品，請勿交易</p>` : '',
+        `<h1 style="${H1}">${p.scam ? '疑似詐騙｜' : ''}${escapeHtml(p.name)}</h1>`,
+        `<p style="${PRICE}">${escapeHtml(p.priceLabel)}</p>`,
+        p.image ? `<img style="${IMG}" src="${escapeHtml(p.image)}" alt="${escapeHtml(p.name)}" />` : '',
+        `<p style="${TEXT}">${escapeHtml(p.description)}</p>`,
+        p.sourceLabel ? `<p style="${TEXT}">${escapeHtml(p.sourceLabel)}</p>` : '',
+        `<p style="${LINKS}"><a style="${LINK}" href="/explore">探索更多二手商品</a> · <a style="${LINK}" href="/">Wishlist.ai 首頁</a></p></main>`,
     ];
     return parts.filter(Boolean).join('');
+}
+
+/** Crawlable explore list body inside #root, styled like the product body. */
+export function exploreBodyHtml(items: Array<{ href: string; title: string; scam?: boolean }>): string {
+    const links = items.map(i =>
+        `<li style="margin:0 0 8px"><a style="${LINK}" href="${escapeHtml(i.href)}">${i.scam ? '疑似詐騙｜' : ''}${escapeHtml(i.title)}</a></li>`).join('');
+    return `<main style="${CARD}"><h1 style="${H1}">探索二手商品</h1>`
+        + `<ul style="margin:0;padding:0 0 0 20px;font-size:16px;line-height:1.6">${links}</ul>`
+        + `<p style="${LINKS}"><a style="${LINK}" href="/">Wishlist.ai 首頁</a></p></main>`;
+}
+
+/**
+ * Sitemap rows with suspected-scam products removed. The blacklist verdict
+ * is read-time (cases publish/withdraw without a catalogue rebuild), so the
+ * filter runs here against each row's source URL, exactly as the product
+ * page derives its label. Removing this filter re-lists scam products in
+ * the sitemap; seoPage.test.ts pins that.
+ */
+export function excludeScamFromSitemap<T extends { canonicalUrl?: string | null }>(rows: T[]): T[] {
+    return rows.filter(r => !r.canonicalUrl || !scamCaseUrlFor(r.canonicalUrl));
 }
 
 /** Put server-rendered body markup into the SPA shell's #root. */

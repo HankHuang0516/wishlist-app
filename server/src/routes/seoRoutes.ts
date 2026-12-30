@@ -2,7 +2,7 @@ import { Router } from 'express';
 import fs from 'fs/promises';
 import { getClientUrl } from '../config/constants';
 import { catalogFirstPage, catalogPart, catalogReady, catalogSeoCount, catalogSeoPage } from '../lib/publicCatalog';
-import { escapeHtml, llmsTxt, robotsTxt, SITEMAP_SHARD_SIZE, sitemapIndexXml, urlsetXml } from '../lib/seoPage';
+import { exploreBodyHtml, llmsTxt, robotsTxt, SITEMAP_SHARD_SIZE, sitemapIndexXml, urlsetXml } from '../lib/seoPage';
 import { renderShareMetaHtml } from '../lib/shareMeta';
 import { exploreHints, renderFirstScreenHints } from '../lib/firstScreenHints';
 
@@ -79,21 +79,22 @@ export function createSeoRoutes(clientIndexPath: string): Router {
         if (Object.keys(req.query).length) return next();
         try {
             const now = new Date(), o = origin();
-            let links = '';
+            let items: Array<{ href: string; title: string; scam?: boolean }> = [];
             if (await catalogReady(now)) {
                 const rows = await catalogFirstPage(now, 24);
                 const products = await catalogPart({ keys: rows.map(r => r.key) }, now, false, true).catch(() => []);
-                const titleOf = new Map(products.map(p => [p.key, p.title]));
-                links = rows.map(r => {
+                const byKey = new Map(products.map(p => [p.key, p]));
+                items = rows.map(r => {
                     const [kind, id] = r.key.split(':');
-                    return `<li><a href="${escapeHtml(productPath(kind, id))}">${escapeHtml(titleOf.get(r.key) ?? '二手商品')}</a></li>`;
-                }).join('');
+                    const p = byKey.get(r.key);
+                    return { href: productPath(kind, id), title: p?.title ?? '二手商品', scam: Boolean(p?.scamCaseUrl) };
+                });
             }
             let html = renderShareMetaHtml(await fs.readFile(clientIndexPath, 'utf8'), {
                 type: 'website', url: `${o}/explore`, canonical: `${o}/explore`,
                 title: '探索二手商品｜Wishlist.ai',
                 description: '瀏覽附近的公開二手商品，每件商品都有獨立頁面可分享與收藏。',
-                bodyHtml: `<main><h1>探索二手商品</h1><ul>${links}</ul><p><a href="/">Wishlist.ai 首頁</a></p></main>`,
+                bodyHtml: exploreBodyHtml(items),
             });
             const hints = await exploreHints(now).catch(() => null);
             if (hints) html = renderFirstScreenHints(html, hints) ?? html;

@@ -208,7 +208,7 @@ export function createSourceLeadAdmin(getCredential: () => unknown = () => proce
                         throw new LeadError('TRANSFER_ALREADY_RESERVED_OR_CLOSED');
                     }
                     if (old.id === b.requestId) throw new LeadError(b.reprepareProof === undefined ? 'TRANSFER_ALREADY_RESERVED_OR_CLOSED' : 'REPREPARE_NEW_REQUEST_ID_REQUIRED');
-                    reprepare = { proof: parseNotSentProof(b.reprepareProof, old.id) };
+                    reprepare = { proof: parseNotSentProof(b.reprepareProof, old.id, old.expiresAt) };
                 } else if (b.reprepareProof !== undefined) throw new LeadError('REPREPARE_NOT_ALLOWED');
                 // After the re-prepare state checks: a cancelled room has no pending question, but a
                 // re-prepare attempt there must still answer REPREPARE_NOT_ALLOWED, not this.
@@ -326,7 +326,7 @@ export function createSourceLeadAdmin(getCredential: () => unknown = () => proce
                 }
                 if (r.state !== 'CANCEL_REQUESTED' || !v || saved.receipt || saved.transferIssue)
                     throw new LeadError('TRANSFER_NOT_SENT_NOT_ALLOWED');
-                const proof = parseNotSentProof(b.proof, v.id);
+                const proof = parseNotSentProof(b.proof, v.id, saved.cancelRequestedAt);
                 const next = await tx.sourceLeadInquiry.update({ where: { id: r.id }, data: { state: 'CANCELLED', delivery: { ...saved, notSentClosure: { requestId: b.requestId, proof, closedAt: new Date().toISOString() } } } });
                 return dto(next, r.lead);
             });

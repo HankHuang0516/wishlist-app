@@ -42,6 +42,10 @@
 
 兩版連的網址可以不一樣：模擬手機的請求經過 `run.mjs`，新舊網址都送到同一台隔離伺服器；舊網址拿到的回應會寫舊網址，跟正式站留著的轉接一樣。推播由旁邊的電腦直接交給模擬手機，測到顯示和點開聊天；從 Expo、Google、Apple 送到手機的那一段沒有測。最後以訪客打開外部商品，照片故意載不到，確認會說明，按「重新載入照片」就好。
 
+## 同畫面截圖：main 對新版
+
+`.github/workflows/app-update.yml` 的 `Android shots (main vs next)`：同一份合成資料、同一帳號，先裝 main 的 App 拍探索、首頁、我的商品、賣場的平常與斷線（360 寬，探索加一張平板），再蓋上新版拍同一組（`run.mjs shots <main> <新版>`，步驟在 `flows/shots/`）。斷線是隔離伺服器什麼都不回（`/cut`），像手機失去網路。平常那張可以跟 main 逐點比，確認版面沒被推動。截圖在 `shots-android` 附件。
+
 ## 網址
 
 App 連哪裡只寫在 `mobile/service.json`，而且只能是自己的網域，以後換主機改 DNS 就好，不用再上架。`tools/own-domain/check.mjs` 會擋下還有 `up.railway.app` 的 App 檔；`src/serviceAddress.ts` 裡那一個是舊資料的標籤，不會拿來連線。

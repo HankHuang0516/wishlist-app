@@ -8,7 +8,7 @@ const appState = vi.hoisted(() => ({ currentState: 'active', heard: new Set<(s: 
 // The real screen drawn with plain page elements: enough to read what it says and to press what it offers.
 vi.mock('react-native', async () => {
   const { createElement: h, Fragment } = await import('react');
-  const box = ({ children, accessibilityRole, testID }: any) => h('div', { role: accessibilityRole === 'alert' ? 'alert' : undefined, 'data-testid': testID }, children);
+  const box = ({ children, accessibilityRole, testID, style }: any) => h('div', { role: accessibilityRole === 'alert' ? 'alert' : undefined, 'data-testid': testID, 'data-style': style ? JSON.stringify(style) : undefined }, children);
   return {
     View: box, Text: box, ScrollView: box, ActivityIndicator: () => h('i'), TextInput: ({ accessibilityLabel, value, onChangeText, onSubmitEditing }: any) => h('input', { 'aria-label': accessibilityLabel, value, onChange: (e: any) => onChangeText(e.target.value), onKeyDown: (e: any) => e.key === 'Enter' && onSubmitEditing?.() }),
     Pressable: ({ children, onPress, disabled, accessibilityLabel }: any) => h('button', { onClick: onPress, disabled: !!disabled, 'aria-label': accessibilityLabel }, typeof children === 'function' ? null : children),
@@ -78,4 +78,25 @@ it('leaves a waiting product when the screen is left, so it cannot open over ano
 it('the product tapped last is the one that opens', async () => {
   answer = () => list(item(1, '藍色檯燈'), item(2, '木頭書架')); render(show()); await pass(); answer = offline; press('查看商品：藍色檯燈'); await pass(12_000);
   answer = path => path.slice(-1); press('查看商品：木頭書架'); await pass(60_000); expect(opened.mock.calls).toEqual([['2']]);
+});
+
+it('no connection, no empty slot; offline, the notice floats at the bottom', async () => {
+  render(show()); await pass();
+  const styled = () => [...(globalThis as any).document.querySelectorAll('[data-style]')];
+  // 平常畫面跟 2.0.29 一樣：沒有任何提示空位。
+  expect(styled().some((e: any) => (e.getAttribute('data-style') || '').includes('"height":48'))).toBe(false);
+  expect(screen.queryByText(/連不上|連線不穩/)).toBeNull();
+  answer = offline; refresh(); await pass();
+  const notice = screen.getByText('連線不穩，正在重新連線');
+  const search = screen.getByLabelText('搜尋商品名稱與說明');
+  expect(search.compareDocumentPosition(notice) & 4).toBeTruthy();
+  // 浮在畫面最下面（分頁列上方），不佔版面、不蓋搜尋框。
+  let floating = false;
+  for (let e: any = notice; e; e = e.parentElement) {
+    const style = e.getAttribute('data-style') || '';
+    if (style.includes('"position":"absolute"') && style.includes('"bottom":16')) floating = true;
+    expect(style).not.toContain('"height":48');
+  }
+  expect(floating).toBe(true);
+  expect(screen.getByLabelText('篩選商品')).toBeTruthy();
 });

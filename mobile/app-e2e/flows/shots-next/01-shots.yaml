@@ -1,0 +1,10 @@
+appId: ${APP}
+name: 新版：四個畫面平常與斷線截圖
+---
+- launchApp
+- extendedWaitUntil:
+    visible: '讓願望更靠近。'
+    timeout: 60000
+- runFlow:
+    file: ../shots/connection.yaml
+    env: { PREFIX: next }

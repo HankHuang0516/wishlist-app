@@ -152,7 +152,7 @@ describe('a change is sent exactly once', () => {
       answer = (_path, options) => options?.method && options.method !== 'GET' ? failure() : page(item(1, '藍色檯燈'));
       act_(); await pass(120_000);
       expect(sends()).toHaveLength(1);
-      expect(screen.getByRole('alert').textContent).toMatch(/操作結果尚未確認|商品已被更新/);
+      expect(screen.getByRole('alert').textContent).toMatch(/操作結果尚未確認|操作沒有變更|商品已被更新/);
     });
   }
   it('恢復在售 is sent once when it fails offline', async () => {

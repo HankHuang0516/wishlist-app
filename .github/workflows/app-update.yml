@@ -28,11 +28,11 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 60
     strategy:
-      matrix: { which: [store, next] }
+      matrix: { which: [store, main, next] }
     steps:
     - uses: actions/checkout@v4
     - id: app
-      run: echo "commit=${{ matrix.which == 'store' && '$(jq -r .commit mobile/app-e2e/app.json)' || github.sha }}" >> "$GITHUB_OUTPUT"
+      run: echo "commit=${{ matrix.which == 'store' && '$(jq -r .commit mobile/app-e2e/app.json)' || matrix.which == 'main' && github.event.pull_request.base.sha || github.sha }}" >> "$GITHUB_OUTPUT"
     # The same App as the daily walk of the published site, so usually already made.
     - id: kept
       uses: actions/cache@v4
@@ -57,10 +57,14 @@ jobs:
       with: { name: 'apk-${{ matrix.which }}', path: apk/app.apk, retention-days: 3 }
 
   android:
-    name: Android update
+    name: Android ${{ matrix.walk == 'shots' && 'shots (main vs next)' || 'update' }}
     needs: build
     runs-on: ubuntu-latest
     timeout-minutes: 70
+    strategy:
+      fail-fast: false
+      # upgrade: over the App of the store. shots: the same screens on main and on the next App, to compare point by point.
+      matrix: { walk: [upgrade, shots] }
     services:
       postgres:
         image: postgres:15
@@ -91,11 +95,11 @@ jobs:
       with: { path: apk }
     - name: Phone
       run: mobile/app-e2e/start-emulator.sh "$E2E_CERTIFICATE/ca.crt"
-    - name: Update
-      run: node mobile/app-e2e/run.mjs upgrade apk/apk-store/app.apk apk/apk-next/app.apk
+    - name: Walk
+      run: node mobile/app-e2e/run.mjs ${{ matrix.walk }} apk/apk-${{ matrix.walk == 'shots' && 'main' || 'store' }}/app.apk apk/apk-next/app.apk
     - uses: actions/upload-artifact@v4
       if: always()
-      with: { name: update-android, path: app-e2e-output, retention-days: 14, if-no-files-found: ignore }
+      with: { name: "${{ matrix.walk == 'shots' && 'shots' || 'update' }}-android", path: app-e2e-output, retention-days: 14, if-no-files-found: ignore }
 
   iphone:
     name: iPhone update

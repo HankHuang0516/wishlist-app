@@ -3,6 +3,7 @@
 //   node mobile/app-e2e/run.mjs isolated <App>   signed in, on this repository's server with made-up data
 //   node mobile/app-e2e/run.mjs public <App>     a guest on the published site, reading only
 //   node mobile/app-e2e/run.mjs upgrade <App of the store> <next App>   signed in with the first, updated to the second
+//   node mobile/app-e2e/run.mjs shots <App of main> <next App>          the same screens on both, normal and offline, for comparing
 //
 // The App is an .apk for the Android emulator or a zipped .app for the iPhone simulator.
 // A failing walk is done once more from the start; only the second failure counts. See README.md.
@@ -17,11 +18,11 @@ import { startIsolated } from './isolated.mjs';
 import { android, iphone } from './phone.mjs';
 
 const [mode, app, next] = process.argv.slice(2), here = import.meta.dirname;
-if (!['isolated', 'public', 'upgrade'].includes(mode) || !app || (mode === 'upgrade') !== !!next) { console.error('用法：node mobile/app-e2e/run.mjs isolated|public <app.apk 或 app.zip>，或 upgrade <商店版> <新版>'); process.exit(2); }
+if (!['isolated', 'public', 'upgrade', 'shots'].includes(mode) || !app || (mode === 'upgrade' || mode === 'shots') !== !!next) { console.error('用法：node mobile/app-e2e/run.mjs isolated|public <app.apk 或 app.zip>，或 upgrade <商店版> <新版>'); process.exit(2); }
 const phone = app.endsWith('.apk') ? android : iphone, HELPER = 18891, PROXY = 18892;
 // The address inside the App of today, and the one the server has moved to.
 const PUBLIC = 'wishlist-app-production.up.railway.app', MOVED = 'wishlist.eclawbot.com';
-const output = path.resolve(process.env.E2E_OUTPUT ?? 'app-e2e-output'), folders = (mode === 'upgrade' ? ['upgrade-before', 'upgrade-after'] : [mode]).map(name => path.join(here, 'flows', name));
+const output = path.resolve(process.env.E2E_OUTPUT ?? 'app-e2e-output'), folders = (mode === 'upgrade' ? ['upgrade-before', 'upgrade-after'] : mode === 'shots' ? ['shots-main', 'shots-next'] : [mode]).map(name => path.join(here, 'flows', name));
 const NOT_REACHED = '前面沒過，沒有走到';
 mkdirSync(output, { recursive: true });
 const wait = ms => new Promise(done => setTimeout(done, ms));
@@ -40,6 +41,8 @@ const helper = createServer(async (request, answer) => {
   try {
     if (url.pathname === '/hold') running?.hold(!!part.on);
     if (url.pathname === '/dark') running?.darken(!!part.on);
+    if (url.pathname === '/cut') running?.cut(!!part.on);
+    if (url.pathname === '/size') phone.setSize(url.searchParams.get('mode'));
     if (url.pathname === '/push') phone.push({ eventId: randomUUID(), kind: 'chat', ...running.chat });
     if (url.pathname === '/pause') await wait(Math.min(5, part.seconds) * 1000);
     answer.end(JSON.stringify({ colours: url.pathname === '/photo' ? colours(part) : 0, quiet: site?.quiet() ?? true }));
@@ -73,7 +76,7 @@ function forget(folder, password) {
 }
 let photoAdded = false, running;
 /** Upgrade: the phone finds both addresses, the old and the new one, at the isolated server; the rest is only tunnelled. */
-const both = mode === 'upgrade' ? createServer() : undefined, tunnels = new Set();
+const both = mode === 'upgrade' || mode === 'shots' ? createServer() : undefined, tunnels = new Set();
 both?.on('connect', (incoming, socket, head) => {
   const [host, port] = incoming.url.split(':'), ours = [PUBLIC, MOVED].includes(host);
   const far = connect(Number(port), ours ? '127.0.0.1' : host, () => { socket.write('HTTP/1.1 200 OK\r\n\r\n'); far.write(head); far.pipe(socket).pipe(far); });
@@ -130,7 +133,7 @@ const screenshots = readdirSync(last, { recursive: true }).filter(name => /(take
 const summary = { project: 'wishlist', test: `app-${phone.name.toLowerCase()}-${mode}`, app: JSON.parse(readFileSync(path.join(here, 'app.json'), 'utf8')).version, passed, failed: failed.length, skipped: skipped.map(({ step, why }) => ({ step, why })),
   attempts: attempt, steps: failed.map(({ step, why }) => ({ step, why })), screenshots, ...(site ? { requests: site.total(), busiestMinute: site.busiestMinute() } : {}) };
 writeFileSync(path.join(output, 'summary.json'), JSON.stringify(summary, null, 2) + '\n');
-if (process.env.GITHUB_STEP_SUMMARY) writeFileSync(process.env.GITHUB_STEP_SUMMARY, [`### 商店版 App ${summary.app}（${phone.name}，${mode === 'public' ? '正式站、訪客' : both ? '隔離伺服器、從商店版更新成新版' : '隔離伺服器、登入'}）：${failed.length ? '沒過' : '全過'}`, '',
+if (process.env.GITHUB_STEP_SUMMARY) writeFileSync(process.env.GITHUB_STEP_SUMMARY, [`### 商店版 App ${summary.app}（${phone.name}，${mode === 'public' ? '正式站、訪客' : mode === 'shots' ? '隔離伺服器、main 與新版同畫面截圖' : both ? '隔離伺服器、從商店版更新成新版' : '隔離伺服器、登入'}）：${failed.length ? '沒過' : '全過'}`, '',
   `通過 ${passed}、失敗 ${failed.length}、沒測 ${skipped.length}，走了 ${attempt} 次${site ? `；對正式站共 ${summary.requests} 次請求，最多的一分鐘 ${summary.busiestMinute} 次` : ''}`, '', ...rows.map(row => `- ${row.ok ? '✅' : row.ok === null ? '➖' : '❌'} ${row.step}${row.why ? '：' + row.why.replace(/\s+/g, ' ') : ''}`), ''].join('\n'), { flag: 'a' });
 // tools/regress/e2e-status.mjs reads these; anyone can, without a key.
 if (process.env.GITHUB_ACTIONS) for (const row of failed) if (row.why !== NOT_REACHED) console.log(`::error title=App E2E::${`${row.step} | ${row.why}`.replaceAll('%', '%25').replace(/[\r\n]+/g, ' ')}`);

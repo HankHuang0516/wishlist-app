@@ -1,0 +1,8 @@
+appId: ${APP}
+name: main 版：四個畫面平常與斷線截圖
+---
+- runFlow: ../isolated/01-open.yaml
+- runFlow: ../isolated/02-sign-in.yaml
+- runFlow:
+    file: ../shots/connection.yaml
+    env: { PREFIX: main }

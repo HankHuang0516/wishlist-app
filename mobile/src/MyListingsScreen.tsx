@@ -15,6 +15,7 @@ import { MarketingAssistant } from './MarketingAssistant';
 import { listingShareMessage, listingShareUrl } from './listingShare';
 import { keepReading, READ_COPY } from './readRetry';
 import { useNativeWake } from './steadyRead';
+import { groupedNumber } from '../shared/taiwanFormat';
 
 const NO_PLACE: ListingLocation = { county: '', district: '', latitude: '', longitude: '' };
 const placeOf = (item: ManagedListing): ListingLocation => item.location ? { county: item.location.county, district: item.location.district,
@@ -210,7 +211,7 @@ export function MyListingsScreen({ api, apiUrl, userId, token, onClose, closeReq
         <View style={s.cardTop}><View style={s.photoShell}>{item.media[0] ? <PrivateListingPhoto thumbnailUrl={item.media[0].thumbnailUrl} apiUrl={apiUrl} token={token}
           label={`${item.title}商品縮圖`} style={s.photo} /> : <View style={s.photo}><Text style={s.muted}>無照片</Text></View>}</View>
           <View style={s.info}><Text style={s.title}>{item.title}</Text>
-            <Text style={s.price}>{item.price === null ? '售價未填' : item.price === 0 ? '免費贈送' : `NT$ ${new Intl.NumberFormat('zh-TW').format(item.price)}`}</Text>
+            <Text style={s.price}>{item.price === null ? '售價未填' : item.price === 0 ? '免費贈送' : `NT$ ${groupedNumber(item.price)}`}</Text>
             <View style={s.statusRow}><Text style={[s.statusBadge, managementTab(item, now) === '在售' && s.activeStatusBadge]}>{managementTab(item, now) === '已失效' && item.status !== 'EXPIRED' ? '已失效 · 日期已過' : labels[item.status]}</Text>
               <Text style={s.muted}>{item.condition === 'USED' ? '二手' : '新品'}</Text></View>
             <Text style={s.muted}>{item.location ? `${item.location.county}${item.location.district}` : '地點未填'}{item.expiresAt ? ` · 至 ${item.expiresAt.slice(0, 10)}` : ''}</Text></View></View>

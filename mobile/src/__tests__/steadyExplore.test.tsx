@@ -88,7 +88,7 @@ it('the connection notice sits in a reserved slot below the search box, never ov
   const notice = screen.getByText('連線不穩，正在重新連線');
   const search = screen.getByLabelText('搜尋商品名稱與說明');
   // In the page flow after the search box, and no ancestor is absolutely positioned over it.
-  expect(search.compareDocumentPosition(notice) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  expect(search.compareDocumentPosition(notice) & 4).toBeTruthy(); // 4 = following in document order
   for (let e: Element | null = notice; e; e = e.parentElement) expect(e.getAttribute('data-style') || '').not.toContain('absolute');
   expect(slot()?.contains(notice)).toBe(true);
   expect(screen.getByLabelText('篩選商品')).toBeTruthy();

@@ -11,12 +11,12 @@ export const CONNECTION_SLOT_HEIGHT = 48;
 
 export function ConnectionBanner({ text }: { text: string }) {
   return <View pointerEvents="none" style={s.slot}>
-    {!!text && <Text accessibilityLiveRegion="polite" style={s.pill}>{text}</Text>}
+    {!!text && <Text accessibilityLiveRegion="polite" numberOfLines={2} style={s.pill}>{text}</Text>}
   </View>;
 }
 
 const s = StyleSheet.create({
-  slot: { minHeight: CONNECTION_SLOT_HEIGHT, justifyContent: 'center', alignItems: 'center',
+  slot: { height: CONNECTION_SLOT_HEIGHT, justifyContent: 'center', alignItems: 'center',
     paddingHorizontal: iosSpacing.lg },
   pill: { ...iosType.footnote, color: iosColors.white, backgroundColor: 'rgba(41,37,36,0.94)',
     paddingHorizontal: iosSpacing.md, paddingVertical: iosSpacing.xs, borderRadius: iosRadius.pill,

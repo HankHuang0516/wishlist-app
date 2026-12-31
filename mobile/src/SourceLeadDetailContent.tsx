@@ -14,8 +14,9 @@ import {sourcePriceLabel} from './sourceGift';
 import {ScamLabel} from './ScamLabel';
 import {sourceDescription} from '../shared/sourceDescription';
 import {iosColors,iosRadius,iosType} from './iosTheme';
+import { chineseTime } from '../shared/taiwanFormat';
 
-const day=(value:string)=>new Date(value).toLocaleDateString('zh-TW',{timeZone:'Asia/Taipei'});
+const day=(value:string)=>chineseTime(value,'date');
 // The two days the original post was made between; many sites only say 「1 天前」. The same words as the website.
 const postedText=(first:string,last:string)=>first===last?`原貼文在 ${last} 發布`:`原貼文大約在 ${first} 到 ${last} 之間發布`;
 
@@ -40,7 +41,7 @@ export function SourceLeadDetailContent({api,apiUrl,detail,error,onBack,onOrigin
     <Text style={s.label}>商品說明</Text><Text style={s.text}>{sourceDescription(detail.summary)}</Text>
     <NativeDisclosure title="價格與來源資訊">
      {facts&&<><Text style={s.text}>計價單位：{facts.priceUnitStatus==='unknown'?'原帖未明示，待詢問':'依原帖標示，仍需確認交付數量'}。</Text><Text style={s.text}>{facts.currencyStatus.includes('infer')?'幣別為情境推定，待原賣家確認。':'幣別依原帖證據標示。'}</Text><Text style={s.secondary}>{facts.sourceAccessNotice}</Text>{detail.dateBasis!=='FIRST_OBSERVED'&&<Text style={s.secondary}>{facts.originalDateLabel}</Text>}</>}
-     {detail.dateBasis==='FIRST_OBSERVED'?<Text style={s.secondary}>刊登日期未提供；首次查核 {new Date(detail.firstObservedAt!).toLocaleString('zh-TW',{timeZone:'Asia/Taipei'})}</Text>:<Text style={s.secondary}>{postedText(day(detail.postedEarliestAt!),day(detail.postedLatestAt!))}</Text>}<Text style={s.secondary}>來源最後查核：{new Date(detail.checkedAt).toLocaleString('zh-TW',{timeZone:'Asia/Taipei'})}</Text>
+     {detail.dateBasis==='FIRST_OBSERVED'?<Text style={s.secondary}>刊登日期未提供；首次查核 {chineseTime(detail.firstObservedAt!,'full')}</Text>:<Text style={s.secondary}>{postedText(day(detail.postedEarliestAt!),day(detail.postedLatestAt!))}</Text>}<Text style={s.secondary}>來源最後查核：{chineseTime(detail.checkedAt,'full')}</Text>
      {detail.photoCompleteness&&<Text style={s.secondary}>已提供 {detail.photoCompleteness.importedCount} 張可公開照片；{detail.photoCompleteness.status==='IMPORTED_COMPLETE'?'匯入時與來源照片數相符。':'照片完整性仍待確認，請核對原始來源。'}</Text>}
     </NativeDisclosure>
     <NativeDisclosure title="位置與交易提醒">
@@ -54,7 +55,7 @@ export function SourceLeadDetailContent({api,apiUrl,detail,error,onBack,onOrigin
    </View>
   </ScrollView>
   <NativeProductWishHost/>
-  <View style={s.footer}>{!!error&&<Text accessibilityRole="alert" style={[s.error,{width:'100%'}]}>{error}</Text>}<Pressable accessibilityRole="button" accessibilityLabel="前往原始來源" disabled={opening} style={s.original} onPress={()=>void original()}><Ionicons name="open-outline" size={20} color={iosColors.tint}/><Text style={s.linkText}>{opening?'確認來源中…':'原始來源'}</Text></Pressable><Pressable accessibilityRole="button" accessibilityLabel="Wishlist AI 代問" style={s.contact} onPress={onContact}><Ionicons name="chatbubble-outline" size={20} color="white"/><Text style={s.contactText}>Wishlist AI 代問</Text></Pressable></View>
+  <View style={s.footer}>{!!error&&<Text accessibilityRole="alert" style={[s.error,{width:'100%'}]}>{error}</Text>}<Pressable accessibilityRole="button" accessibilityLabel="前往原始來源" disabled={opening} style={s.original} onPress={()=>void original()}><Ionicons name="open-outline" size={20} color={iosColors.tint}/><Text style={s.linkText}>{opening?'確認中…':'原始來源'}</Text></Pressable><Pressable accessibilityRole="button" accessibilityLabel="Wishlist AI 代問" style={s.contact} onPress={onContact}><Ionicons name="chatbubble-outline" size={20} color="white"/><Text style={s.contactText}>Wishlist AI 代問</Text></Pressable></View>
  </View>;
 }
 const s=StyleSheet.create({screen:{flex:1,backgroundColor:iosColors.surface},header:{minHeight:56,paddingRight:16,flexDirection:'row',alignItems:'center',gap:8,borderBottomWidth:StyleSheet.hairlineWidth,borderBottomColor:iosColors.separator},back:{minHeight:48,minWidth:48,alignItems:'center',justifyContent:'center'},heading:{...iosType.headline,color:iosColors.label,flex:1},badge:{...iosType.footnote,fontWeight:'600',color:iosColors.warning},content:{paddingBottom:24},body:{padding:16,gap:12},title:{...iosType.title2,color:iosColors.label},price:{fontSize:25,lineHeight:32,fontWeight:'800',color:iosColors.tint},secondary:{...iosType.subheadline,color:iosColors.secondaryLabel},text:{...iosType.body,color:iosColors.label},label:{...iosType.headline,color:iosColors.label},interest:{paddingHorizontal:12,borderWidth:StyleSheet.hairlineWidth,borderColor:iosColors.separator,borderRadius:iosRadius.control},notice:{padding:12,backgroundColor:'#FFF7E8',borderRadius:12,flexDirection:'row',gap:8,alignItems:'flex-start'},noticeText:{...iosType.subheadline,color:iosColors.warning,flex:1},counter:{position:'absolute',right:16,bottom:12,backgroundColor:'rgba(0,0,0,.6)',color:'white',paddingHorizontal:10,paddingVertical:5,borderRadius:16,...iosType.caption},footer:{padding:12,borderTopWidth:StyleSheet.hairlineWidth,borderTopColor:iosColors.separator,flexDirection:'row',flexWrap:'wrap',gap:10},original:{minHeight:52,padding:12,borderWidth:1,borderColor:iosColors.tint,borderRadius:12,flexDirection:'row',gap:6,alignItems:'center',justifyContent:'center'},contact:{flex:1,minWidth:170,minHeight:52,padding:12,borderRadius:12,backgroundColor:iosColors.tint,flexDirection:'row',gap:8,alignItems:'center',justifyContent:'center'},contactText:{...iosType.headline,color:'white'},link:{minHeight:48,justifyContent:'center'},linkText:{...iosType.subheadline,fontWeight:'600',color:iosColors.tint},error:{...iosType.body,color:iosColors.danger}});

@@ -1,3 +1,4 @@
+import { groupedNumber } from './taiwanFormat';
 // What a share hands to another app, the same from the web page and from the app: a line or two of text, then the
 // address on a line of its own. The address opens a page anyone can read without an account, so whoever receives the
 // text has a way in.
@@ -31,7 +32,7 @@ export type SharedWishFields = { name: string; maxPrice: number | null; priceCur
 
 /** The budget as the share text and the shared page both write it, or '' when the owner set none. */
 export function wishShareBudget(wish: Pick<SharedWishFields, 'maxPrice' | 'priceCurrency'>): string {
-  return wish.maxPrice === null ? '' : `${wish.priceCurrency ?? ''} ${new Intl.NumberFormat('zh-TW', { maximumFractionDigits: 2 }).format(wish.maxPrice)}`.trim();
+  return wish.maxPrice === null ? '' : `${wish.priceCurrency ?? ''} ${groupedNumber(wish.maxPrice, 2)}`.trim();
 }
 
 /** Says only what the owner sees before sharing: the wish's name and budget. The photo, notes and links stay private. */

@@ -1,4 +1,5 @@
 import { validateApiUrl } from './api';
+import { taiwanDay } from '../shared/taiwanFormat';
 
 export const CATEGORIES = [
   ['electronics', '電子產品'], ['home', '居家生活'], ['fashion', '服飾配件'], ['sports', '運動戶外'],
@@ -20,9 +21,8 @@ export function parsePhotoRecord(value: unknown, apiUrl: string, local = false):
   return { id: record.id, imageUrl: record.imageUrl as string, thumbnailUrl: record.thumbnailUrl as string, width: record.width as number, height: record.height as number, byteSize: record.byteSize as number };
 }
 export function taiwanDate(date: Date) {
-  const parts = new Intl.DateTimeFormat('en', { timeZone: 'Asia/Taipei', year: 'numeric', month: '2-digit', day: '2-digit' }).formatToParts(date);
-  const part = (name: string) => parts.find(p => p.type === name)!.value;
-  return `${part('year')}-${part('month')}-${part('day')}`;
+  const [year, month, day] = taiwanDay(date);
+  return `${year}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
 }
 export type ListingForm = {
   title: string; description: string; brand: string; category: string; condition: 'NEW' | 'USED'; price: string;

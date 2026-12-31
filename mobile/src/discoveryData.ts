@@ -3,6 +3,7 @@ import {uuid} from './listingForm';
 import {parseRetailReference,type RetailReference} from './retailReference';
 import {parsePublicMapLocation,type PublicMapLocation} from './discoveryMapLayout';
 import {validatedScamCaseUrl} from './scamCase';
+import { groupedNumber } from '../shared/taiwanFormat';
 
 export type DiscoveryProduct={kind:'listing'|'source'|'external';id:string;key:string;title:string;description:string;mainId:string;subId:string;price:number|null;priceText:string;currency:string|null;priceUnitVerified:boolean;thumbnailUrl:string|null;photos:{id:string;url:string;thumbnailUrl:string}[];county:string|null;district:string|null;condition:string;sourceLabel:string;stockStatus:string;scamCaseUrl?:string|null;date:string;dateBasis:'PUBLISHED'|'SOURCE_POST_RANGE'|'COLLECTED';dateEarliest:string|null;mapLocation?:PublicMapLocation|null;match?:{wishItemId:number;score:number;reasons:string[]};cp?:{score:number|null;confidence:string;retail?:RetailReference};retail?:RetailReference};
 export type DiscoveryCategory={id:string;label:string;count:number;children:{id:string;label:string;count:number}[]};
@@ -55,6 +56,6 @@ export function mergeDiscoveryPage(previous:DiscoveryPage,next:DiscoveryPage,cur
  return{...next,items:[...previous.items,...next.items]};
 }
 export function discoveryPrice(product:DiscoveryProduct){
- if(product.currency==='TWD'&&product.price!==null)return product.price===0?'免費贈送':'NT$ '+product.price.toLocaleString('zh-TW',{maximumFractionDigits:2});
+ if(product.currency==='TWD'&&product.price!==null)return product.price===0?'免費贈送':'NT$ '+groupedNumber(product.price, 2);
  return product.priceText.trim()?(product.currency&&product.currency!=='TWD'?product.currency+' ':'')+product.priceText:'價格待詢問';
 }

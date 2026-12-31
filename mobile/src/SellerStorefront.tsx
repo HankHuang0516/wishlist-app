@@ -1,7 +1,7 @@
 import {ProductInterest} from './ProductInterestView';
 import React,{useEffect,useRef,useState} from 'react';
 import {ActivityIndicator,Image,Pressable,ScrollView,StyleSheet,Text,View,useWindowDimensions} from 'react-native';
-import {createApi} from './api';
+import {ApiError,createApi} from './api';
 import {parseStorefront,type Storefront} from './storefrontData';
 import {parsePublicListing,type PublicListing} from './listingSearch';
 import {parseChatRoom} from './chatData';
@@ -19,25 +19,45 @@ export function SellerStorefront({api,apiUrl,userId,sellerId,onClose,onOpenChat,
  const singleColumn=width<360||fontScale>=1.3;
  const [data,setData]=useState<Storefront|null>(null),[tab,setTab]=useState<'items'|'about'>('items'),[busy,setBusy]=useState(false),[error,setError]=useState(''),[reload,setReload]=useState(0),[confirmBlock,setConfirmBlock]=useState(false),[blockUnknown,setBlockUnknown]=useState(false),[report,setReport]=useState(false),[selected,setSelected]=useState<PublicListing|null>(null);
  useEffect(()=>{if(initialSelected)setSelected(initialSelected);},[initialSelected]);
- const epoch=useRef(0),lock=useRef(false);
- const follow=useNativeFollowOperation(api,apiUrl,userId,state=>{if(state.targetUserId===sellerId)setData(d=>d?{...d,isFollowing:state.isFollowing}:null);});
- useEffect(()=>{const g=++epoch.current;setBusy(true);setError('');void api('/users/'+sellerId+'/storefront').then(v=>{const p=parseStorefront(v,sellerId,apiUrl,__DEV__);if(epoch.current===g){setData(p);setBlockUnknown(false);}}).catch(()=>{if(epoch.current===g)setError('賣場暫時無法讀取，請重新讀取。');}).finally(()=>{if(epoch.current===g)setBusy(false);});return()=>{epoch.current++;};},[sellerId,api,apiUrl,reload]);
- async function more(){if(lock.current||!data?.nextCursor)return;const g=epoch.current;lock.current=true;setBusy(true);setError('');try{const p=parseStorefront(await api('/users/'+sellerId+'/storefront?cursor='+data.nextCursor),sellerId,apiUrl,__DEV__);if(g===epoch.current)setData(d=>d?{...p,items:[...new Map([...d.items,...p.items].map(i=>[i.id,i])).values()]}:p);}catch{if(g===epoch.current)setError('更多商品暫時無法讀取；已載入資料保留。');}finally{lock.current=false;if(g===epoch.current)setBusy(false);}}
- async function block(){if(lock.current||!data)return;const g=epoch.current;lock.current=true;setBusy(true);setConfirmBlock(false);try{await api('/chat/blocks/'+sellerId,{method:data.blockedByMe?'DELETE':'POST',body:'{}'});if(g===epoch.current)setReload(n=>n+1);}catch{if(g===epoch.current){setBlockUnknown(true);setError('封鎖結果尚未確認，請重新讀取；不會自動重送。');}}finally{lock.current=false;if(g===epoch.current)setBusy(false);}}
+ const epoch=useRef(0),lock=useRef<object|null>(null);
+ const follow=useNativeFollowOperation(api,apiUrl,userId,state=>{if(state.targetUserId===sellerId)setData(d=>{const next=d?{...d,isFollowing:state.isFollowing}:null;dataRef.current=next;return next;});});
+ const wake=useNativeWake(true);
+ const dataRef=useRef<Storefront|null>(null),stopMore=useRef<(()=>void)|null>(null);
+ // Stays with the shop until the connection is back; what is shown stays. A shop that is not there (404) is
+ // not retried, is never called a taken-down product, and says the shop itself is no longer public or the
+ // link is invalid (board card 1470). 401/429 keep the server's own words and are not retried.
+ useEffect(()=>{const g=++epoch.current;setBusy(true);setError('');const mine=()=>epoch.current===g;
+  const stop=keepReading(async get=>parseStorefront(await get(signal=>api('/users/'+sellerId+'/storefront',{signal})),sellerId,apiUrl,__DEV__),{
+   done:p=>{if(mine()){dataRef.current=p;setData(p);setBlockUnknown(false);setError('');setBusy(false);}},
+   failed:e=>{if(mine()){setBusy(false);setError(e instanceof ApiError&&e.status===404?READ_COPY.shopGone[0]:e instanceof ApiError&&(e.status===401||e.status===429)?e.message:'賣場暫時無法讀取，請重新讀取。');}},
+   trouble:()=>{if(mine()){setBusy(false);setError(READ_COPY.reconnecting[0]);}},
+   down:()=>{if(mine()){setBusy(false);setError(dataRef.current?READ_COPY.kept[0]:READ_COPY.fresh[0]);}},
+  },wake);
+  return()=>{epoch.current++;stop();};},[sellerId,api,apiUrl,reload,wake]);
+ useEffect(()=>()=>{stopMore.current?.();stopMore.current=null;},[sellerId,reload]);
+ function more(){if(lock.current||!data?.nextCursor)return;stopMore.current?.();stopMore.current=null;const g=epoch.current,cursor=data.nextCursor,own={};lock.current=own;setBusy(true);setError('');
+  const mine=()=>g===epoch.current,unlock=()=>{if(lock.current===own){lock.current=null;if(mine())setBusy(false);}};
+  stopMore.current=keepReading(async get=>parseStorefront(await get(signal=>api('/users/'+sellerId+'/storefront?cursor='+cursor,{signal})),sellerId,apiUrl,__DEV__),{
+   done:p=>{unlock();if(mine()){setData(d=>{const next=d?{...p,items:[...new Map([...d.items,...p.items].map(i=>[i.id,i])).values()]}:p;dataRef.current=next;return next;});setError('');}},
+   failed:e=>{unlock();if(mine())setError(e instanceof ApiError&&e.status===404?READ_COPY.shopGone[0]:e instanceof ApiError&&(e.status===401||e.status===429)?e.message:'更多商品暫時無法讀取；已載入資料保留。');},
+   trouble:()=>{unlock();if(mine())setError(READ_COPY.reconnecting[0]);},
+   down:()=>{unlock();if(mine())setError(READ_COPY.kept[0]);},
+  },wake);}
+ async function block(){if(lock.current||!data)return;stopMore.current?.();stopMore.current=null;const g=epoch.current,own={};lock.current=own;setBusy(true);setConfirmBlock(false);try{await api('/chat/blocks/'+sellerId,{method:data.blockedByMe?'DELETE':'POST',body:'{}'});if(g===epoch.current)setReload(n=>n+1);}catch{if(g===epoch.current){setBlockUnknown(true);setError('封鎖結果尚未確認，請重新讀取；不會自動重送。');}}finally{if(lock.current===own){lock.current=null;if(g===epoch.current)setBusy(false);}}}
  // Stays with the tapped product until the connection is back; another tap, an update of the shop or leaving takes its place.
- const stopOpen=useRef<(()=>void)|null>(null),wake=useNativeWake(true);
+ const stopOpen=useRef<(()=>void)|null>(null);
  const dropOpening=()=>{stopOpen.current?.();stopOpen.current=null;};
  useEffect(()=>dropOpening,[sellerId,reload]);
  useEffect(()=>{if(report)dropOpening();},[report]);
  function openItem(item:PublicListing){
-  if(lock.current)return;dropOpening();lock.current=true;setBusy(true);setError('');
-  const unlock=()=>{lock.current=false;setBusy(false);};
+  if(lock.current)return;dropOpening();const own={};lock.current=own;setBusy(true);setError('');
+  const unlock=()=>{if(lock.current===own){lock.current=null;setBusy(false);}};
   stopOpen.current=keepReading(async get=>{const p=parsePublicListing(await get(signal=>api('/listings/'+item.id,{signal})),apiUrl,__DEV__);if(p.id!==item.id)throw Error('Other product');if(Date.parse(p.expiresAt)<=Date.now())throw new ListingEnded();return p;},{
    done:p=>{unlock();setError('');if(onOpenListing)onOpenListing(p);else setSelected(p);},
    failed:e=>{unlock();setError(openProblem(e));},trouble:()=>{unlock();setError(READ_COPY.reconnecting[0]);},down:()=>{unlock();setError(READ_COPY.kept[0]);},
   },wake);
  }
- async function contact(){if(lock.current||!selected)return;const g=epoch.current;lock.current=true;setBusy(true);try{const room=parseChatRoom(await api('/chat/conversations',{method:'POST',body:JSON.stringify({listingId:selected.id})}),userId);if(room.listingId!==selected.id||room.sellerUserId!==sellerId||room.buyerUserId!==userId||room.archived)throw Error();if(g===epoch.current)onOpenChat(room.id,selected);}catch{if(g===epoch.current)setError('無法建立聊天，請重新核對商品及封鎖狀態。');}finally{lock.current=false;if(g===epoch.current)setBusy(false);}}
+ async function contact(){if(lock.current||!selected)return;const g=epoch.current,own={};lock.current=own;setBusy(true);try{const room=parseChatRoom(await api('/chat/conversations',{method:'POST',body:JSON.stringify({listingId:selected.id})}),userId);if(room.listingId!==selected.id||room.sellerUserId!==sellerId||room.buyerUserId!==userId||room.archived)throw Error();if(g===epoch.current)onOpenChat(room.id,selected);}catch{if(g===epoch.current)setError('無法建立聊天，請重新核對商品及封鎖狀態。');}finally{if(lock.current===own){lock.current=null;if(g===epoch.current)setBusy(false);}}}
  const name=data?.seller.name||'用戶',joined=data?chineseTime(data.seller.joinedAt,'yearMonth'):'';
  const action=(text:string,run:()=>void,disabled=false,danger=false)=><Pressable accessibilityRole="button" style={[s.action,disabled&&s.disabled]} disabled={disabled} onPress={run}><Text style={[s.link,danger&&s.danger]}>{text}</Text></Pressable>;
  return <View style={s.screen}><View style={s.header}>{action('返回',onClose)}<Text style={s.headerTitle}>{name}的賣場</Text>{action('更新',()=>setReload(n=>n+1),busy)}</View>

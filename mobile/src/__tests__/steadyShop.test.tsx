@@ -28,6 +28,7 @@ vi.stubGlobal('__DEV__', false);
 const { SellerStorefront } = await import('../SellerStorefront');
 const { openOriginal } = await import('../steadyRead');
 const { ApiError } = await import('../api');
+const { READ_COPY } = await import('../readRetry');
 
 const later = new Date(Date.now() + 9e8).toISOString(), lamp = { id: 'a', title: '藍色檯燈', price: 350, media: [], location: { county: '臺北市', district: '中正區' }, condition: 'USED', status: 'ACTIVE', expiresAt: later }, shelf = { ...lamp, id: 'b', title: '木頭書架' };
 const shop = { seller: { name: '小明', joinedAt: '2026-01-01T00:00:00Z', avatarUrl: null, emailVerified: true }, items: [lamp, shelf], nextCursor: null };
@@ -58,4 +59,69 @@ it('看原文 opens after a short trouble, says why otherwise, and never opens l
   openURL.mockClear(); void openOriginal(one(offline()), new AbortController().signal, say); await pass(120_000); expect(said.at(-1)).toBe('現在連不上，還沒打開原文');
   void openOriginal(one(new ApiError(404)), new AbortController().signal, say); await pass(); expect(said.at(-1)).toBe('這件商品已下架或不再公開');
   const left = new AbortController(); void openOriginal(one(offline(), url), left.signal, say); await pass(500); left.abort(); const count = said.length; await pass(60_000); expect(said).toHaveLength(count); expect(openURL).not.toHaveBeenCalled();
+});
+it('the shop itself offline is not called taken down and loads by itself when back', async () => {
+  answer = offline; await enter(); expect(screen.getByRole('alert').textContent).toBe('連線不穩，正在重新連線');
+  await pass(12_000); expect(screen.getByRole('alert').textContent).toBe('現在連不上，連線恢復後會自動載入');
+  answer = path => path.endsWith('/storefront') ? shop : lamp; await pass(30_000);
+  expect(screen.getByRole('button', { name: /藍色檯燈/ })).toBeTruthy(); expect(screen.queryByRole('alert')).toBeNull();
+});
+it.each([[404, '這個賣場已停止公開或連結無效'], [401, '登入已失效，請重新登入。']])('the shop itself says why after %i and is not retried', async (code, words) => {
+  answer = () => new ApiError(code); await enter(); expect(screen.getByRole('alert').textContent).toBe(words);
+  const calls = api.mock.calls.length; await pass(120_000); expect(api.mock.calls.length).toBe(calls);
+});
+it('the shop itself recovers from a 502 and from a 500', async () => {
+  let tries = 0; answer = () => ++tries === 1 ? new ApiError(502) : shop; await enter(); await pass(1_000);
+  expect(screen.getByRole('button', { name: /藍色檯燈/ })).toBeTruthy();
+  cleanup(); tries = 0; answer = () => ++tries === 1 ? new ApiError(500) : shop; await enter();
+  expect(screen.getByRole('alert').textContent).toBe('賣場暫時無法讀取，請重新讀取。');
+  await pass(1_000); expect(screen.getByRole('button', { name: /藍色檯燈/ })).toBeTruthy(); expect(screen.queryByRole('alert')).toBeNull();
+});
+it('the shop next page offline keeps what is shown and merges when back', async () => {
+  const paged = { ...shop, nextCursor: 'c2' }, rest = { ...shop, items: [{ ...shelf, id: 'c', title: '藤椅' }], nextCursor: null };
+  answer = path => path.includes('cursor=') ? offline() : paged; await enter();
+  tap(/載入更多商品/); await pass(12_000);
+  expect(screen.getByRole('alert').textContent).toBe('現在連不上，商品還在。連線恢復後會自動更新');
+  expect(screen.getByRole('button', { name: /藍色檯燈/ })).toBeTruthy();
+  answer = () => rest; await pass(30_000); expect(screen.getByRole('button', { name: /藤椅/ })).toBeTruthy(); expect(screen.queryByRole('alert')).toBeNull();
+});
+
+it('the shop next page 404 is read once, says the shop is gone, and keeps what is shown', async () => {
+  const paged = { ...shop, nextCursor: 'c2' };
+  answer = path => path.includes('cursor=') ? new ApiError(404) : paged; await enter();
+  tap(/載入更多商品/); await pass();
+  expect(screen.getByRole('alert').textContent).toBe('這個賣場已停止公開或連結無效');
+  expect(screen.getByRole('button', { name: /藍色檯燈/ })).toBeTruthy();
+  const calls = api.mock.calls.filter(([p]) => p.includes('cursor=')).length;
+  await pass(120_000); expect(api.mock.calls.filter(([p]) => p.includes('cursor=')).length).toBe(calls);
+});
+
+it('shop 404 words are settled in Chinese and English', () => { expect(READ_COPY.shopGone).toEqual(['這個賣場已停止公開或連結無效', 'This storefront is no longer public, or the link is invalid']); });
+
+it('leaving the shop stops every next-page retry, even after tapping load more twice offline', async () => {
+  const paged = { ...shop, nextCursor: 'c2' };
+  answer = path => path.includes('cursor=') ? offline() : paged;
+  const view = await enter();
+  tap(/載入更多商品/); await pass(12_000);
+  tap(/載入更多商品/); await pass(12_000);
+  view.unmount();
+  const calls = api.mock.calls.filter(([p]) => p.includes('cursor=')).length;
+  await pass(120_000);
+  expect(api.mock.calls.filter(([p]) => p.includes('cursor=')).length).toBe(calls);
+});
+
+it('blocking while the next page retries in the background sends once and stays locked until it answers', async () => {
+  const paged = { ...shop, nextCursor: 'c2' }, rest = { ...shop, items: [{ ...shelf, id: 'c', title: '藤椅' }], nextCursor: null };
+  let releaseBlock!: (value: unknown) => void;
+  const blockAnswer = new Promise(resolve => { releaseBlock = resolve; });
+  answer = path => path.includes('/chat/blocks/') ? blockAnswer : path.includes('cursor=') ? offline() : paged;
+  await enter();
+  tap(/載入更多商品/); await pass(12_000);
+  tap(/關於/); tap(/封鎖此用戶/); tap(/確認變更/); await pass();
+  expect(api.mock.calls.filter(([p]) => p.includes('/chat/blocks/')).length).toBe(1);
+  answer = path => path.includes('/chat/blocks/') ? blockAnswer : path.includes('cursor=') ? rest : paged;
+  await pass(60_000);
+  expect((screen.getByRole('button', { name: /封鎖此用戶/ }) as HTMLButtonElement).disabled).toBe(true);
+  expect(api.mock.calls.filter(([p]) => p.includes('/chat/blocks/')).length).toBe(1);
+  releaseBlock({}); await pass();
 });

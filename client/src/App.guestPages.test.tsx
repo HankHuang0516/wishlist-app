@@ -2,7 +2,7 @@ import { act, cleanup, render } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import App from './App';
 import { GUEST_PAGES } from './lib/guestPages';
-import { visitorId, visitorRead, visitorWish } from './__tests__/fixtures/visitorServer';
+import { visitorId, visitorRead, visitorView, visitorWish } from './__tests__/fixtures/visitorServer';
 
 /* Every page listed as readable without an account (lib/guestPages.ts) is opened here, in the whole application, by
  * somebody who is not signed in, against the server as that visitor meets it. The list decides who is sent to sign
@@ -29,7 +29,7 @@ let sent: Sent[];
 // The source managers' pages ask after the manager's own session: a separate sign-in with its own cookie, which a
 // member's sign-in has no part in. Without it the server says so, and the page offers the manager's sign-in.
 const managers = (row: Sent) => row.path.startsWith('/source-manager/');
-const open = (row: Sent) => row.method === 'GET' && !row.signedIn && !!visitorRead(row.path);
+const open = (row: Sent) => !row.signedIn && (row.method === 'GET' ? !!visitorRead(row.path) : visitorView(row));
 /** What the page asked for that the server does not give a visitor. */
 const refused = () => sent.filter(row => !managers(row) && !open(row));
 

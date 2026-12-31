@@ -12,7 +12,7 @@ export function reportProductView(kind: string, id: string): void {
   if (analyticsDisabled()) return;
   try {
     void fetch(`${API_URL}/discovery/products/${kind}/${id}/view`, {
-      method: 'POST', credentials: 'omit', keepalive: true,
+      method: 'POST', credentials: 'omit', keepalive: true, signal: AbortSignal.timeout(10_000),
     }).catch(() => { /* Counting never blocks the product itself. */ });
   } catch { /* Same. */ }
 }

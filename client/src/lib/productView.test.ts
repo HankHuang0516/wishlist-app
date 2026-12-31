@@ -20,6 +20,7 @@ describe('reportProductView', () => {
     expect(init.method).toBe('POST');
     expect(init.credentials).toBe('omit');
     expect(init.headers).toBeUndefined();
+    expect(init.signal).toBeInstanceOf(AbortSignal);
   });
 
   it('sends nothing when usage statistics are off', () => {

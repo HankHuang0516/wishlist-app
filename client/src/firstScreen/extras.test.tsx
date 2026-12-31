@@ -59,11 +59,20 @@ function ahead(address: string, hints?: unknown) {
 
 /** What the page itself sent: the path under the API, and how. The time limit is the one thing each side sets alone. */
 function asked(fetcher: { mock: { calls: unknown[][] } }): Read[] {
-  return inOrder(fetcher.mock.calls.map(([target, init]) => {
+  const reads: Read[] = [];
+  for (const [target, init] of fetcher.mock.calls) {
     const { signal, ...rest } = init as RequestInit;
     expect(signal).toBeInstanceOf(AbortSignal);
-    return { path: String(target).replace(/^.*?\/api(?=\/)/, ''), init: rest };
-  }));
+    const path = String(target).replace(/^.*?\/api(?=\/)/, '');
+    // The anonymous view report (board 1447) is not a read and the boot script must not send it ahead:
+    // it goes out only once the detail is shown, so it is checked here exactly and kept out of the reads.
+    if (/^\/discovery\/products\/(listing|source|external)\/[^/]+\/view$/.test(path)) {
+      expect(rest).toEqual({ method: 'POST', credentials: 'omit', keepalive: true });
+      continue;
+    }
+    reads.push({ path, init: rest });
+  }
+  return inOrder(reads);
 }
 
 const anonymous = { token: null, user: null, login: vi.fn(), logout: vi.fn(), refreshUser: vi.fn(), isAuthenticated: false };

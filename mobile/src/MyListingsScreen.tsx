@@ -1,3 +1,5 @@
+import { keepReading, READ_COPY } from './readRetry';
+import { useNativeWake } from './steadyRead';
 import {ProductInterest} from './ProductInterestView';
 import { NativeActionMenu,type NativeMenuAction } from './NativeActionMenu';
 import React, { useEffect, useRef, useState } from 'react';
@@ -13,8 +15,6 @@ import type { ListingLocation } from './listingLocation';
 import { iosColors, iosRadius, iosShadow, iosSpacing, iosType, minimumTapSize } from './iosTheme';
 import { MarketingAssistant } from './MarketingAssistant';
 import { listingShareMessage, listingShareUrl } from './listingShare';
-import { keepReading, READ_COPY } from './readRetry';
-import { useNativeWake } from './steadyRead';
 import { groupedNumber } from '../shared/taiwanFormat';
 
 const NO_PLACE: ListingLocation = { county: '', district: '', latitude: '', longitude: '' };

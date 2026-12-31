@@ -49,7 +49,7 @@ jobs:
       uses: actions/setup-java@v4
       with: { distribution: temurin, java-version: '17' }
     - if: steps.kept.outputs.cache-hit != 'true'
-      run: mobile/app-e2e/build-android.sh "$PWD/app" "${{ matrix.which == 'store' && 'https://wishlist-app-production.up.railway.app/api' || '' }}" "$PWD/apk/app.apk"
+      run: mobile/app-e2e/build-android.sh "$PWD/app" "${{ '' }}" "$PWD/apk/app.apk"
     - name: Only our own domain
       if: matrix.which == 'next'
       run: node tools/own-domain/check.mjs --need https://wishlist.eclawbot.com --label wishlist-app-production.up.railway.app apk/app.apk
@@ -119,7 +119,7 @@ jobs:
       with: { ref: '${{ steps.app.outputs.commit }}', path: app }
     - name: The App of the store
       if: steps.store.outputs.cache-hit != 'true'
-      run: mobile/app-e2e/build-ios.sh "$PWD/app" https://wishlist-app-production.up.railway.app/api "$PWD/apk/public.zip"
+      run: mobile/app-e2e/build-ios.sh "$PWD/app" "" "$PWD/apk/public.zip"
     - uses: actions/checkout@v4
       with: { path: next }
     - name: The next App

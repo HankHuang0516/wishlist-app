@@ -31,9 +31,12 @@ export function reservationExpired(reservation: any, now = new Date()): boolean 
  * Validate the proof that the original post was checked and carries none of our comments.
  * Every field is required; a missing or malformed field is REPREPARE_PROOF_REQUIRED, a proof
  * naming another reservation is REPREPARE_PROOF_RESERVATION_MISMATCH, and a check older than
- * 10 minutes (or in the future) is REPREPARE_PROOF_STALE.
+ * 10 minutes (or in the future) is REPREPARE_PROOF_STALE. The check must also be later than the
+ * moment the old text stopped being sendable (its expiry; after a buyer cancel, the later of cancel and expiry): someone holding
+ * the old text could still send it after an earlier check, and the post would get two comments.
+ * That is REPREPARE_PROOF_TOO_EARLY. An unparseable moment (old or damaged rows) sets no bound.
  */
-export function parseNotSentProof(raw: unknown, expectedReservationId: string, now = new Date()): NotSentProof {
+export function parseNotSentProof(raw: unknown, expectedReservationId: string, unsendableSince: unknown, now = new Date()): NotSentProof {
   const bad = () => new LeadError('REPREPARE_PROOF_REQUIRED');
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) throw bad();
   const p = raw as Record<string, unknown>;
@@ -45,7 +48,20 @@ export function parseNotSentProof(raw: unknown, expectedReservationId: string, n
   if (p.reservationId !== expectedReservationId) throw new LeadError('REPREPARE_PROOF_RESERVATION_MISMATCH');
   const age = now.getTime() - Date.parse(p.checkedAt);
   if (age < 0 || age > NOT_SENT_PROOF_MAX_AGE_MS) throw new LeadError('REPREPARE_PROOF_STALE');
+  const since = typeof unsendableSince === 'string' ? Date.parse(unsendableSince) : NaN;
+  if (Number.isFinite(since) && Date.parse(p.checkedAt) <= since) throw new LeadError('REPREPARE_PROOF_TOO_EARLY');
   return { reservationId: p.reservationId, checkedAt: new Date(p.checkedAt).toISOString(), checkedAs: p.checkedAs, result: 'NOT_FOUND' };
+}
+
+/**
+ * When the prepared text stopped being sendable after a buyer cancel: the later of the cancel and
+ * the expiry. A cancel does not take the text back from whoever is about to post it, so a check
+ * made after the cancel but before the expiry proves nothing yet.
+ */
+export function cancelledTextUnsendableSince(delivery: any): string | undefined {
+  const moments = [delivery?.cancelRequestedAt, delivery?.reservation?.expiresAt]
+    .map(v => typeof v === 'string' ? Date.parse(v) : NaN).filter(Number.isFinite);
+  return moments.length ? new Date(Math.max(...moments)).toISOString() : undefined;
 }
 
 /** Admin todo flag: the reservation expired and nothing was sent yet. Buyer responses never carry it. */

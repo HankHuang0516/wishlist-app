@@ -67,3 +67,13 @@ it('keeps a validated scam case link on a lead and rejects other destinations',(
  for(const url of ['http://eclawbot.com/scam-records/','https://evil.example/scam-records/','javascript:alert(1)'])
   expect(()=>parseLead({...lead(),scamCaseUrl:url})).toThrow();
 });
+
+it('tolerates a phone clock up to five minutes behind the server, page included', () => {
+ const ahead = (ms: number) => new Date(Date.now() + ms).toISOString();
+ for (const ms of [17_000, 299_000]) {
+  expect(parseLead({ ...lead(), postedLatestAt: ahead(ms), checkedAt: ahead(ms) }).id).toBe(id);
+  expect(parseLeadPage({ enabled: true, items: [lead(), { ...lead(), id: '22222222-2222-4222-8222-222222222222', checkedAt: ahead(ms) }], nextCursor: null }).items).toHaveLength(2);
+ }
+ for (const patch of [{ checkedAt: ahead(301_000) }, { postedLatestAt: ahead(301_000) }, { checkedAt: 'not-a-date' }, { postedEarliestAt: ahead(60_000), postedLatestAt: ahead(0) }])
+  expect(() => parseLead({ ...lead(), ...patch })).toThrow('線索日期失效');
+});

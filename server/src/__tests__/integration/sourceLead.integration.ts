@@ -169,7 +169,7 @@ run('independent source lead map -> inquiry (synthetic local DB)', () => {
         // 2. Not expired yet: re-prepare is refused even with proof; same requestId returns the original.
         expect((await prepare(a.rid, { requestId: uuid(), reprepareProof: proofFor(a.reservation.id) })).body.errorCode).toBe('REPREPARE_NOT_EXPIRED');
         expect((await prepare(a.rid, { requestId: a.reservation.id })).body.reservation.id).toBe(a.reservation.id);
-        await setWindow(a.rid, 31 * 60000);
+        await setWindow(a.rid, 35 * 60000);
         const stopped = await request(server).get('/admin/inquiries/' + a.rid + '/transfer-preflight').set('x-admin-key', admin);
         expect({ status: stopped.status, code: stopped.body.errorCode }).toEqual({ status: 409, code: 'TRANSFER_STOP_REQUIRED' });
         // Admin inbox pages 25 at a time; walk the cursor until this room shows.
@@ -188,6 +188,8 @@ run('independent source lead map -> inquiry (synthetic local DB)', () => {
         expect((await prepare(a.rid, { requestId: uuid() })).body.errorCode).toBe('REPREPARE_PROOF_REQUIRED');
         expect((await prepare(a.rid, { requestId: uuid(), reprepareProof: { reservationId: a.reservation.id, checkedAt: new Date().toISOString(), result: 'NOT_FOUND' } })).body.errorCode).toBe('REPREPARE_PROOF_REQUIRED');
         expect((await prepare(a.rid, { requestId: uuid(), reprepareProof: proofFor(a.reservation.id, 11 * 60000) })).body.errorCode).toBe('REPREPARE_PROOF_STALE');
+        // Checked before the old text expired: it could still have been sent after that check.
+        expect((await prepare(a.rid, { requestId: uuid(), reprepareProof: proofFor(a.reservation.id, 6 * 60000) })).body.errorCode).toBe('REPREPARE_PROOF_TOO_EARLY');
         // 4. Two simultaneous re-prepares: exactly one succeeds; the old reservation moves to history.
         const both = await Promise.all([prepare(a.rid, { requestId: uuid(), reprepareProof: proofFor(a.reservation.id) }), prepare(a.rid, { requestId: uuid(), reprepareProof: proofFor(a.reservation.id) })]);
         expect(both.map(r => r.status).sort()).toEqual([200, 409]);
@@ -215,7 +217,12 @@ run('independent source lead map -> inquiry (synthetic local DB)', () => {
         expect((await prepare(b.rid, { requestId: uuid(), reprepareProof: proofFor(b.reservation.id) })).body.errorCode).toBe('REPREPARE_NOT_ALLOWED');
         const notSent = (body: any) => request(server).post('/admin/inquiries/' + b.rid + '/transfer-not-sent').set('x-admin-key', admin).send(body);
         expect((await notSent({ requestId: uuid(), proof: proofFor(b.reservation.id, 11 * 60000) })).body.errorCode).toBe('REPREPARE_PROOF_STALE');
-        const closure = { requestId: uuid(), proof: proofFor(b.reservation.id) };
+        // Checked before the buyer cancelled: refused, the room stays waiting.
+        expect((await notSent({ requestId: uuid(), proof: proofFor(b.reservation.id) })).body.errorCode).toBe('REPREPARE_PROOF_TOO_EARLY');
+        // Checked after the cancel but before the text expires: whoever holds it could still post it.
+        expect((await notSent({ requestId: uuid(), proof: proofFor(b.reservation.id, 0) })).body.errorCode).toBe('REPREPARE_PROOF_TOO_EARLY');
+        await setWindow(b.rid, 31 * 60000);
+        const closure = { requestId: uuid(), proof: proofFor(b.reservation.id, 0) };
         expect((await notSent(closure)).body.state).toBe('CANCELLED');
         expect((await notSent(closure)).body.state).toBe('CANCELLED');
         expect((await notSent({ requestId: uuid(), proof: proofFor(b.reservation.id) })).status).toBe(409);

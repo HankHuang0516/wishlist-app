@@ -34,18 +34,49 @@ name: 更新後：收到推播，點開就是那個聊天
     visible: '.*E2E new message.*'
     timeout: 20000
 - takeScreenshot: a07-notice
-# An iPhone takes the notice off the screen after a few seconds.
+# Android keeps the notice, so one tap is enough.
 - runFlow:
     when:
-      notVisible: '.*E2E new message.*'
+      platform: Android
     commands:
-      - runScript:
-          file: ../shared/ask.js
-          env: { ASK: '/push' }
-      - extendedWaitUntil:
-          visible: '.*E2E new message.*'
-          timeout: 20000
-- tapOn: '.*E2E new message.*'
+      - tapOn: '.*E2E new message.*'
+# An iPhone takes it off the screen after a few seconds, and a tap that comes too late lands on what is behind it.
+# So a new notice is sent right before each tap, from the home screen, until the chat is open; the last way is the
+# notification center, where it stays.
+- runFlow:
+    when:
+      platform: iOS
+    commands:
+      - repeat:
+          times: 3
+          commands:
+            - runFlow:
+                when:
+                  notVisible: '.*written before the update.*'
+                commands:
+                  - pressKey: home
+                  - runScript:
+                      file: ../shared/ask.js
+                      env: { ASK: '/push' }
+                  - tapOn:
+                      text: '.*E2E new message.*'
+                      optional: true
+                      retryTapIfNoChange: false
+                  - extendedWaitUntil:
+                      visible: '.*written before the update.*'
+                      timeout: 20000
+                      optional: true
+      - runFlow:
+          when:
+            notVisible: '.*written before the update.*'
+          commands:
+            - pressKey: home
+            - swipe:
+                start: 25%, 0%
+                end: 25%, 85%
+            - tapOn:
+                text: '.*E2E new message.*'
+                index: 0
 - extendedWaitUntil:
     visible: '.*written before the update.*'
     timeout: 30000

@@ -214,7 +214,7 @@ export function MyListingsScreen({ api, apiUrl, userId, token, onClose, closeReq
     <ConnectionBanner text={!error && connection ? (connection === 'trouble'
       ? READ_COPY.reconnecting[0] : READ_COPY[rows.length ? 'kept' : 'fresh'][0]) : ''} />
     {!!cursor && <Text style={s.summary}>本頁「{tab}」已載入 {visible.length} 件；全部狀態共已載入 {rows.length} 件，還有更多。</Text>}
-    {!!notice && <Text accessibilityLiveRegion="polite" style={s.notice}>{notice}</Text>}
+    {!!notice && <Text accessibilityRole="alert" accessibilityLiveRegion="polite" style={s.notice}>{notice}</Text>}
     {!!error && <Text accessibilityRole="alert" style={s.error}>{error}</Text>}
     {menuId&&(()=>{const item=rows.find(row=>row.id===menuId);if(!item)return null;const available=managementTab(item,now)!=='已失效',actions:NativeMenuAction[]=[];
  const add=(label:string,run:()=>void,destructive=false)=>actions.push({label,destructive,onPress:()=>{setMenuId(null);run();}});

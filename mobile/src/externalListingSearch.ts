@@ -1,6 +1,7 @@
 import type { FeatureCollection, Point } from 'geojson';
 import { clipBounds, ListingSearchError, type Bounds, type SearchFilters } from './listingSearch';
 import { uuid } from './listingForm';
+import { groupedNumber } from '../shared/taiwanFormat';
 
 // Hank selected the same 14-day window on Web, native and server.
 export const EXTERNAL_OBSERVATION_MAX_AGE_MS = 14 * 86_400_000;
@@ -115,4 +116,4 @@ export function externalGeoJSON(items: ExternalListing[]): FeatureCollection<Poi
 }
 
 export const externalPrice = (item: ExternalListing) =>
-  '來源售價 NT$ ' + new Intl.NumberFormat('zh-TW', { maximumFractionDigits: 2 }).format(item.priceTwd);
+  '來源售價 NT$ ' + groupedNumber(item.priceTwd, 2);

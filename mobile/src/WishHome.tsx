@@ -5,6 +5,7 @@ import { discoveryPrice, type DiscoveryProduct } from './discoveryData';
 import { ScamLabel } from './ScamLabel';
 import { parseHomeWishMatches, type HomeWishGroup } from './homeWishMatches';
 import { iosColors, iosRadius, iosShadow, iosSpacing, iosType, minimumTapSize } from './iosTheme';
+import { groupedNumber } from '../shared/taiwanFormat';
 
 type Actions = { onOpen: (product: DiscoveryProduct) => void; onMore: (wishId: number) => void };
 
@@ -30,7 +31,7 @@ export function HomeWishMatches({ groups, expanded, onToggle, onOpen, onMore }: 
       return <View key={group.wish.id} style={s.card}>
         <View style={s.wishHeader}>
           <Text style={s.wishLabel}>{group.wish.name}</Text>
-          {group.wish.maxPrice !== null && group.wish.priceCurrency === 'TWD' && <Text style={s.small}>預算 NT$ {group.wish.maxPrice.toLocaleString('zh-TW', { maximumFractionDigits: 2 })}</Text>}
+          {group.wish.maxPrice !== null && group.wish.priceCurrency === 'TWD' && <Text style={s.small}>預算 NT$ {groupedNumber(group.wish.maxPrice, 2)}</Text>}
         </View>
         <Preview product={group.items[0]} onOpen={onOpen} />
         {group.total > 1 && <Pressable accessibilityRole="button" accessibilityLabel={`${group.wish.name}共有${group.total}件吻合商品，${open ? '收合' : '查看全部'}`} accessibilityState={{ expanded: open }} onPress={() => onToggle(group.wish.id)} style={s.multiple}>

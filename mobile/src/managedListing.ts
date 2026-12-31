@@ -1,5 +1,6 @@
 import { validateApiUrl } from './api';
 import { taiwanDate, uuid } from './listingForm';
+import { chineseTime } from '../shared/taiwanFormat';
 
 export class ManagedListingError extends Error { constructor(message = '我的商品資料不正確，請重新載入。') { super(message); } }
 export type ManagedStatus = 'DRAFT' | 'PENDING_CONFIRMATION' | 'ACTIVE' | 'RESERVED' | 'SOLD' | 'REMOVED' | 'EXPIRED';
@@ -106,5 +107,5 @@ export function mapStatusText(item: MapState, now = Date.now()) {
   if (!mapShown(item, now)) return '目前不在地圖顯示';
   const until = new Date(item.mapVisibleUntil!);
   return mapShownUntilEnd(item, now) ? `地圖顯示到刊登結束（${until.getMonth() + 1}/${until.getDate()}）`
-    : `地圖顯示至 ${until.toLocaleTimeString('zh-TW', { hour: '2-digit', minute: '2-digit' })}`;
+    : `地圖顯示至 ${chineseTime(until,'time','phone')}`;
 }

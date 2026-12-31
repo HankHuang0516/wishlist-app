@@ -7,6 +7,7 @@ import { PrivateListingPhoto } from './PrivateListingPhoto';
 import { iosColors, iosRadius, iosShadow, iosSpacing, iosType, minimumTapSize } from './iosTheme';
 import { inboxTime } from './inboxTime';
 import { sourceContactText } from './sourceContactCopy';
+import { groupedNumber } from '../shared/taiwanFormat';
 
 export type SourceInquiryThread = { id: string; state: string; context: SourceChatContext; unreadCount?:number; activityAt?: string };
 type Row = { kind: 'person'; room: ChatRoomRecord } | { kind: 'ai'; thread: SourceInquiryThread };
@@ -46,7 +47,7 @@ export function ChatInboxList(props: Props) {
       }
       const { room } = item;
       const contact = (room.buyerUserId === userId ? room.seller.name : room.buyer.name) || (room.archived ? '已移除的帳號' : '商品聯絡人');
-      const price = room.listing.price === null ? '售價未提供' : `NT$${room.listing.price.toLocaleString('zh-TW')}`;
+      const price = room.listing.price === null ? '售價未提供' : `NT$${groupedNumber(room.listing.price)}`;
       return <Pressable accessibilityRole="button" accessibilityLabel={`${room.listing.title}，與${contact}聊天${room.unreadCount ? `，${room.unreadCount} 則未讀` : ''}`}
         style={s.card} onPress={() => props.onRoomChange(room.id)}>
         <View style={s.photoShell}>{room.listingAvailable && room.listing.thumbnailUrl && token

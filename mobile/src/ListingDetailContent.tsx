@@ -11,6 +11,7 @@ import {NativeProductActions} from './NativeProductActions';
 import {NativeProductWishHost} from './NativeProductWishes';
 import {listingPrice, type PublicListing} from './listingSearch';
 import {iosColors, iosRadius, iosType} from './iosTheme';
+import { chineseTime } from '../shared/taiwanFormat';
 
 type Props = {
   api:ReturnType<typeof createApi>;apiUrl:string;
@@ -67,7 +68,7 @@ export function ListingDetailContent({api,apiUrl,listing, userId, error, reasons
           <Text style={s.description}>品牌：{listing.brand||'未標示'}</Text>
           <Text style={s.description}>{listing.deliveryMethods.map(method=>method==='MEETUP'?'面交':'寄送').join('／')}{listing.negotiable?' · 可議價':' · 不議價'}</Text>
           <Text style={s.secondary}>地圖位置已模糊化約2公里；不是面交地址。</Text>
-          <Text style={s.secondary}>刊登至 {new Date(listing.expiresAt).toLocaleDateString('zh-TW',{timeZone:'Asia/Taipei'})}</Text>
+          <Text style={s.secondary}>刊登至 {chineseTime(listing.expiresAt,'date')}</Text>
         </NativeDisclosure>
         {reasons.map(reason=><Text key={reason} style={s.secondary}>{reason}</Text>)}
 

@@ -17,7 +17,7 @@ run('independent source lead map -> inquiry (synthetic local DB)', () => {
     const open = () => request(server).post('/leads/' + leadId + '/inquiry').set('x-api-key', key).send({});
     const act = (b: any, k = key) => request(server).post('/leads/' + leadId + '/inquiry/' + roomId + '/actions').set('x-api-key', k).send(b);
     beforeAll(async () => { require('../../../../scripts/assert-test-database.cjs').assertTestDatabase(process.env.DATABASE_URL); verifiedDb = true; process.env.SOURCE_LEADS_PUBLIC_ENABLED = '1'; buyer = (await prisma.user.create({ data: { phoneNumber: 'synthetic-lead-buyer', password: 'unused', apiKey: key } })).id; other = (await prisma.user.create({ data: { phoneNumber: 'synthetic-lead-other', password: 'unused', apiKey: otherKey } })).id; });
-    beforeEach(async () => { await prisma.user.updateMany({where:{id:{in:[buyer,other]}},data:{inquiryWeekStart:null,inquiryFreeUsed:0}}); app = express(); app.use(express.json()); app.use('/leads', createSourceLeadRoutes()); app.use('/admin', createSourceLeadAdmin(() => admin)); server=createServer(app); await new Promise<void>((resolve,reject)=>{server.once('error',reject);server.listen(0,'127.0.0.1',()=>{server.removeListener('error',reject);resolve();});}); });
+    beforeEach(async () => { await prisma.user.updateMany({where:{id:{in:[buyer,other]}},data:{inquiryWeekStart:null,inquiryFreeUsed:0}}); app = express(); app.use(express.json()); app.use('/leads', createSourceLeadRoutes()); app.use('/admin', (_q: any, r: any, n: any) => { r.locals.verifiedAdminRequest = true; n(); }, createSourceLeadAdmin(() => admin)); /* admitted as adminRequestBudget does in production, so the suite is not held by the 30/min per-IP burst cap (board 1449 test makes >30 admin calls) */ server=createServer(app); await new Promise<void>((resolve,reject)=>{server.once('error',reject);server.listen(0,'127.0.0.1',()=>{server.removeListener('error',reject);resolve();});}); });
     afterEach(async()=>{if(server?.listening)await new Promise<void>((resolve,reject)=>server.close(error=>error?reject(error):resolve()));});
     afterAll(async () => { if (!verifiedDb) return; if (previousFlag === undefined) delete process.env.SOURCE_LEADS_PUBLIC_ENABLED; else process.env.SOURCE_LEADS_PUBLIC_ENABLED = previousFlag; await prisma.sourceLeadInquiry.deleteMany({ where: { buyerUserId: { in: [buyer, other] } } }); const syntheticLeadIds = (await prisma.externalSourceLead.findMany({ where: { archiveItemId: { startsWith: 'SYNTHETIC-' } }, select: { id: true } })).map((r) => r.id); await prisma.sourceLeadRecordEvent.deleteMany({ where: { leadId: { in: syntheticLeadIds } } }); await prisma.externalSourceLead.deleteMany({ where: { archiveItemId: { startsWith: 'SYNTHETIC-' } } }); await prisma.user.deleteMany({ where: { id: { in: [buyer, other] } } }); await prisma.$disconnect(); });
     test('no admin, missing original date/public point/copied text/private contact: atomic reject; no inventory writes', async () => {
@@ -134,6 +134,102 @@ run('independent source lead map -> inquiry (synthetic local DB)', () => {
         expect(late.body.delivered).toBe(true);
         expect(late.body.orderCreated).toBe(false);
         await request(server).post('/admin/' + id + '/withdraw').set('x-admin-key', admin).send({ reasonRef: 'self:synthetic-race-withdraw' });
+    });
+    test('30-minute reservation, re-prepare with not-sent proof, superseded delivery blocked, cancel closure, late-only delivered (board 1449)', async () => {
+        const uuid = () => require('crypto').randomUUID();
+        const makeReserved = async (label: string) => {
+            await prisma.user.update({ where: { id: buyer }, data: { inquiryWeekStart: null, inquiryFreeUsed: 0 } }); // four rooms in one test would hit the weekly free limit
+            const id = (await importLead([body('SYNTHETIC-TTL-' + label)])).body.ids[0];
+            const opened = await request(server).post('/leads/' + id + '/inquiry').set('x-api-key', key).send({});
+            const rid = opened.body.id, path = '/leads/' + id + '/inquiry/' + rid + '/actions';
+            const ask = await request(server).post(path).set('x-api-key', key).send({ requestId: uuid(), action: 'ASK', text: '詢問交付', consent: true, transferHash: opened.body.transferHash });
+            expect(ask.body.state).toBe('WAITING_ROUTE');
+            const lead = await prisma.externalSourceLead.findUniqueOrThrow({ where: { id } });
+            await request(server).post('/admin/' + id + '/seller-route').set('x-admin-key', admin).send({ leadId: id, sourceUrl: lead.canonicalUrl, contentHash: lead.contentHash, channel: 'FACEBOOK_UI', publicRouteUrl: 'https://www.facebook.com/synthetic.seller', identityEvidenceRef: 'self:synthetic-seller', routeEvidenceRef: 'self:synthetic-route', confirmOriginalSeller: true });
+            const prepared = await request(server).post('/admin/inquiries/' + rid + '/prepare-transfer').set('x-admin-key', admin).send({ requestId: uuid() });
+            expect(prepared.status).toBe(200);
+            return { id, rid, path, lead, reservation: prepared.body.reservation };
+        };
+        const setWindow = async (rid: string, preparedAgoMs: number) => {
+            const room = await prisma.sourceLeadInquiry.findUniqueOrThrow({ where: { id: rid } }), delivery = room.delivery as any;
+            const preparedAt = new Date(Date.now() - preparedAgoMs);
+            delivery.reservation = { ...delivery.reservation, preparedAt: preparedAt.toISOString(), expiresAt: new Date(preparedAt.getTime() + 30 * 60000).toISOString() };
+            await prisma.sourceLeadInquiry.update({ where: { id: rid }, data: { delivery } });
+            return delivery.reservation;
+        };
+        const proofFor = (reservationId: string, agoMs = 60000) => ({ reservationId, checkedAt: new Date(Date.now() - agoMs).toISOString(), checkedAs: 'synthetic-page', result: 'NOT_FOUND' });
+        const prepare = (rid: string, b: any) => request(server).post('/admin/inquiries/' + rid + '/prepare-transfer').set('x-admin-key', admin).send(b);
+        const deliver = (rid: string, v: any, lead: any) => request(server).post('/admin/inquiries/' + rid + '/delivery').set('x-admin-key', admin).send({ requestId: uuid(), reservationId: v.id, payloadHash: v.payloadHash, routeHash: v.routeHash, leadId: lead.id, sourceUrl: lead.canonicalUrl, channel: v.channel, receiptRef: 'self:synthetic-ttl-receipt', sentAt: new Date().toISOString(), outcome: 'CONFIRMED_SENT' });
+
+        // 1. TTL is 30 minutes; minute 29 preflight passes, past 30 it stops and admins see it expired.
+        const a = await makeReserved('A');
+        expect(Date.parse(a.reservation.expiresAt) - Date.parse(a.reservation.preparedAt)).toBe(30 * 60000);
+        await setWindow(a.rid, 29 * 60000);
+        expect((await request(server).get('/admin/inquiries/' + a.rid + '/transfer-preflight').set('x-admin-key', admin)).status).toBe(200);
+        // 2. Not expired yet: re-prepare is refused even with proof; same requestId returns the original.
+        expect((await prepare(a.rid, { requestId: uuid(), reprepareProof: proofFor(a.reservation.id) })).body.errorCode).toBe('REPREPARE_NOT_EXPIRED');
+        expect((await prepare(a.rid, { requestId: a.reservation.id })).body.reservation.id).toBe(a.reservation.id);
+        await setWindow(a.rid, 31 * 60000);
+        const stopped = await request(server).get('/admin/inquiries/' + a.rid + '/transfer-preflight').set('x-admin-key', admin);
+        expect({ status: stopped.status, code: stopped.body.errorCode }).toEqual({ status: 409, code: 'TRANSFER_STOP_REQUIRED' });
+        // Admin inbox pages 25 at a time; walk the cursor until this room shows.
+        let inboxRow: any = null, cursor: string | null = null;
+        for (let page = 0; page < 40 && !inboxRow; page++) {
+            const inbox: any = await request(server).get('/admin/inquiries' + (cursor ? '?cursor=' + cursor : '')).set('x-admin-key', admin);
+            inboxRow = inbox.body.items.find((r: any) => r.id === a.rid) ?? null;
+            cursor = inbox.body.nextCursor;
+            if (!cursor) break;
+        }
+        expect(inboxRow?.transferExpired).toBe(true);
+        // Buyer view during the wait is unchanged and carries no new fields.
+        const buyerView = await request(server).get('/leads/' + a.id + '/inquiry').set('x-api-key', key);
+        expect(buyerView.body.state).toBe('TRANSFER_RESERVED'); expect(buyerView.body).not.toHaveProperty('transferExpired');
+        // Expired without proof / missing field / stale proof are all refused.
+        expect((await prepare(a.rid, { requestId: uuid() })).body.errorCode).toBe('REPREPARE_PROOF_REQUIRED');
+        expect((await prepare(a.rid, { requestId: uuid(), reprepareProof: { reservationId: a.reservation.id, checkedAt: new Date().toISOString(), result: 'NOT_FOUND' } })).body.errorCode).toBe('REPREPARE_PROOF_REQUIRED');
+        expect((await prepare(a.rid, { requestId: uuid(), reprepareProof: proofFor(a.reservation.id, 11 * 60000) })).body.errorCode).toBe('REPREPARE_PROOF_STALE');
+        // 4. Two simultaneous re-prepares: exactly one succeeds; the old reservation moves to history.
+        const both = await Promise.all([prepare(a.rid, { requestId: uuid(), reprepareProof: proofFor(a.reservation.id) }), prepare(a.rid, { requestId: uuid(), reprepareProof: proofFor(a.reservation.id) })]);
+        expect(both.map(r => r.status).sort()).toEqual([200, 409]);
+        const renewed = both.find(r => r.status === 200)!.body.reservation;
+        expect(renewed.id).not.toBe(a.reservation.id);
+        const storedA = (await prisma.sourceLeadInquiry.findUniqueOrThrow({ where: { id: a.rid } })).delivery as any;
+        expect(storedA.reservationHistory).toHaveLength(1);
+        expect(storedA.reservationHistory[0].reservation.id).toBe(a.reservation.id);
+        // Registering the superseded reservation is blocked and recorded for admins, never delivered.
+        const oldAttempt = await deliver(a.rid, a.reservation, a.lead);
+        expect({ status: oldAttempt.status, code: oldAttempt.body.errorCode }).toEqual({ status: 409, code: 'SUPERSEDED_RESERVATION_DELIVERY' });
+        const afterAttempt = await prisma.sourceLeadInquiry.findUniqueOrThrow({ where: { id: a.rid } });
+        expect(afterAttempt.state).toBe('TRANSFER_RESERVED');
+        expect((afterAttempt.delivery as any).supersededDeliveryAttempts).toHaveLength(1);
+        expect((await deliver(a.rid, renewed, a.lead)).body.state).toBe('DELIVERED');
+        // 6. Delivered rooms cannot re-prepare.
+        expect((await prepare(a.rid, { requestId: uuid(), reprepareProof: proofFor(renewed.id) })).body.errorCode).toBe('REPREPARE_NOT_ALLOWED');
+
+        // 3. Buyer cancels while reserved: preflight, prepare and re-prepare all stop;
+        // confirmed-not-sent closes as CANCELLED; found-sent afterwards is recorded for review.
+        const b = await makeReserved('B');
+        expect((await request(server).post(b.path).set('x-api-key', key).send({ requestId: uuid(), action: 'CANCEL' })).body.state).toBe('CANCEL_REQUESTED');
+        expect((await request(server).get('/admin/inquiries/' + b.rid + '/transfer-preflight').set('x-admin-key', admin)).status).toBe(409);
+        expect((await prepare(b.rid, { requestId: uuid() })).status).toBe(409);
+        expect((await prepare(b.rid, { requestId: uuid(), reprepareProof: proofFor(b.reservation.id) })).body.errorCode).toBe('REPREPARE_NOT_ALLOWED');
+        const notSent = (body: any) => request(server).post('/admin/inquiries/' + b.rid + '/transfer-not-sent').set('x-admin-key', admin).send(body);
+        expect((await notSent({ requestId: uuid(), proof: proofFor(b.reservation.id, 11 * 60000) })).body.errorCode).toBe('REPREPARE_PROOF_STALE');
+        const closure = { requestId: uuid(), proof: proofFor(b.reservation.id) };
+        expect((await notSent(closure)).body.state).toBe('CANCELLED');
+        expect((await notSent(closure)).body.state).toBe('CANCELLED');
+        expect((await notSent({ requestId: uuid(), proof: proofFor(b.reservation.id) })).status).toBe(409);
+        expect((await deliver(b.rid, b.reservation, b.lead)).body.state).toBe('DELIVERY_REQUIRES_REVIEW');
+        expect((await prepare(b.rid, { requestId: uuid(), reprepareProof: proofFor(b.reservation.id) })).body.errorCode).toBe('REPREPARE_NOT_ALLOWED');
+
+        // 5. Only-late counts as delivered; a changed route still needs review.
+        const c = await makeReserved('C');
+        const lateReservation = await setWindow(c.rid, 31 * 60000);
+        expect((await deliver(c.rid, lateReservation, c.lead)).body.state).toBe('DELIVERED');
+        const d = await makeReserved('D');
+        const leadD = await prisma.externalSourceLead.findUniqueOrThrow({ where: { id: d.id } });
+        await prisma.externalSourceLead.update({ where: { id: d.id }, data: { sellerRoute: { ...(leadD.sellerRoute as any), publicRouteUrl: 'https://www.facebook.com/other.seller' } } });
+        expect((await deliver(d.rid, d.reservation, d.lead)).body.state).toBe('DELIVERY_REQUIRES_REVIEW');
     });
     test('contact send atomically scopes consent, reaches admin inbox and never claims seller delivery', async()=>{
         const imported=await importLead([body('SYNTHETIC-CONTACT')]); const lid=imported.body.ids[0];

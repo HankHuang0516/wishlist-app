@@ -121,6 +121,31 @@ run('gift rounds: auto-ask, one comment for everyone, the draw (isolated DB)', (
     expect(await prisma.sourceLeadInquiry.count({ where: { buyerUserId: users.eve.id } })).toBe(0);
   }, 60_000);
 
+  test('re-preparing an expired gift reservation recounts the waiting rooms and still asks once (board 1449)', async () => {
+    const { lead, route } = await giftLead('來源線索：合成摺疊椅');
+    const amy = await ask('amy', lead.id, '想要摺疊椅'), ben = await ask('ben', lead.id, '我也想要');
+    expect((await post('/admin/' + lead.id + '/seller-route', route)).status).toBe(200);
+    const prepared = await post('/admin/inquiries/' + amy + '/prepare-transfer', { requestId: randomUUID() });
+    expect(prepared.status).toBe(200); expect(prepared.body.reservation.giftQueue.askers).toBe(2);
+    // The reservation expires unsent; a third person starts waiting meanwhile.
+    const roomRow = await prisma.sourceLeadInquiry.findUniqueOrThrow({ where: { id: amy } }), delivery = roomRow.delivery as any;
+    const preparedAt = new Date(Date.now() - 31 * 60000);
+    delivery.reservation = { ...delivery.reservation, preparedAt: preparedAt.toISOString(), expiresAt: new Date(preparedAt.getTime() + 30 * 60000).toISOString() };
+    await prisma.sourceLeadInquiry.update({ where: { id: amy }, data: { delivery } });
+    const cat = await ask('cat', lead.id, '排隊想要');
+    const proof = { reservationId: prepared.body.reservation.id, checkedAt: new Date().toISOString(), checkedAs: 'synthetic-account', result: 'NOT_FOUND' };
+    const renewed = await post('/admin/inquiries/' + amy + '/prepare-transfer', { requestId: randomUUID(), reprepareProof: proof });
+    expect(renewed.status).toBe(200);
+    expect(renewed.body.reservation.giftQueue.askers).toBe(3);
+    expect(renewed.body.platformMessage.text).toContain('目前有 3 位');
+    expect((await post('/admin/inquiries/' + amy + '/delivery', receipt(renewed.body.reservation, lead))).body.state).toBe('DELIVERED');
+    for (const id of [ben, cat]) expect((await prisma.sourceLeadInquiry.findUniqueOrThrow({ where: { id } })).state).toBe('DELIVERED');
+    // Already asked once: no re-prepare, and a later asker joins instead of a second comment.
+    expect((await post('/admin/inquiries/' + amy + '/prepare-transfer', { requestId: randomUUID(), reprepareProof: { ...proof, reservationId: renewed.body.reservation.id } })).body.errorCode).toBe('REPREPARE_NOT_ALLOWED');
+    const dan = await ask('dan', lead.id, '還有嗎');
+    expect((await post('/admin/inquiries/' + dan + '/prepare-transfer', { requestId: randomUUID() })).body).toMatchObject({ noSend: 'JOINED_ROUND' });
+  }, 60_000);
+
   test('an account named in TEST_BUYER_USER_IDS is not counted in the comment and never joins the round (Hank 2026-12-03)', async () => {
     const saved = process.env.TEST_BUYER_USER_IDS;
     const key = randomUUID(); users.tess = { key, id: (await prisma.user.create({ data: { phoneNumber: 'synthetic-gift-tess-' + randomUUID(), password: 'unused', apiKey: key, name: '合成' } })).id };

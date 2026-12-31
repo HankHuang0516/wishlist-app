@@ -33,7 +33,7 @@ import { isListingId } from '../lib/listingRules';
 import { LeadError, object, exact, parseLead, leadCurrent, leadDTO, digest, transferSnapshot, routeCurrent, contactRoutingDTO, publicUrl, ref, date, LeadEvent, inquiryInboxOrder } from '../lib/sourceLeadRules';
 import { PLATFORM_CHANNELS, platformRoute, platformMessagePayload, platformRelayIdentity, buyerChannel, relayLevel, type RelayLevel } from '../lib/sourcePlatformRelay';
 import { giftPrepare, giftDelivered, giftReplyRoom, giftReplied, giftRoundOf, leadIsGift, testBuyer } from '../lib/giftRound';
-import { reservationExpiresAt, reservationExpired, parseNotSentProof, transferExpiredFlag, deliveryReviewRequired, supersededReservation, reservationHistoryOf } from '../lib/transferReservation';
+import { reservationExpiresAt, reservationExpired, parseNotSentProof, cancelledTextUnsendableSince, transferExpiredFlag, deliveryReviewRequired, supersededReservation, reservationHistoryOf } from '../lib/transferReservation';
 import { giftView } from '../lib/giftNotice';
 import { refreshScamBlacklist, scamCaseUrlFor } from '../lib/scamBlacklist';
 const enabled = () => process.env.SOURCE_LEADS_PUBLIC_ENABLED === '1';
@@ -208,7 +208,7 @@ export function createSourceLeadAdmin(getCredential: () => unknown = () => proce
                         throw new LeadError('TRANSFER_ALREADY_RESERVED_OR_CLOSED');
                     }
                     if (old.id === b.requestId) throw new LeadError(b.reprepareProof === undefined ? 'TRANSFER_ALREADY_RESERVED_OR_CLOSED' : 'REPREPARE_NEW_REQUEST_ID_REQUIRED');
-                    reprepare = { proof: parseNotSentProof(b.reprepareProof, old.id) };
+                    reprepare = { proof: parseNotSentProof(b.reprepareProof, old.id, old.expiresAt) };
                 } else if (b.reprepareProof !== undefined) throw new LeadError('REPREPARE_NOT_ALLOWED');
                 // After the re-prepare state checks: a cancelled room has no pending question, but a
                 // re-prepare attempt there must still answer REPREPARE_NOT_ALLOWED, not this.
@@ -326,7 +326,7 @@ export function createSourceLeadAdmin(getCredential: () => unknown = () => proce
                 }
                 if (r.state !== 'CANCEL_REQUESTED' || !v || saved.receipt || saved.transferIssue)
                     throw new LeadError('TRANSFER_NOT_SENT_NOT_ALLOWED');
-                const proof = parseNotSentProof(b.proof, v.id);
+                const proof = parseNotSentProof(b.proof, v.id, cancelledTextUnsendableSince(saved));
                 const next = await tx.sourceLeadInquiry.update({ where: { id: r.id }, data: { state: 'CANCELLED', delivery: { ...saved, notSentClosure: { requestId: b.requestId, proof, closedAt: new Date().toISOString() } } } });
                 return dto(next, r.lead);
             });

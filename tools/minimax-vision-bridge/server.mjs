@@ -15,7 +15,7 @@ const execFileAsync = promisify(execFile);
 const MAX_IMAGE_BYTES = 8 * 1024 * 1024;
 const MAX_REQUEST_BYTES = 4096;
 const JOB_TTL_MS = 60 * 60 * 1000;
-const DEFAULT_IMAGE_HOST = 'wishlist-app-production.up.railway.app';
+const DEFAULT_IMAGE_HOST = 'wishlist.eclawbot.com';
 const blockedIpv4 = new BlockList();
 for (const [network, prefix] of [['0.0.0.0', 8], ['10.0.0.0', 8], ['100.64.0.0', 10], ['127.0.0.0', 8],
     ['169.254.0.0', 16], ['172.16.0.0', 12], ['192.0.0.0', 24], ['192.0.2.0', 24], ['192.88.99.0', 24],

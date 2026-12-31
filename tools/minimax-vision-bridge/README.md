@@ -6,7 +6,7 @@
 
 先確認 `mcode-tools auth status` 顯示 authenticated。用至少 24 字元的本機測試 token 設定 `WISHLIST_MINIMAX_BRIDGE_TOKEN`，再執行 `node tools/minimax-vision-bridge/server.mjs`。預設端口為 3777，可用 `WISHLIST_MINIMAX_BRIDGE_PORT` 調整。**不要**將 token 寫入 Git、外洩給前端，或設定路由器／Tunnel 公開此端口。
 
-以 `Authorization: Bearer <本機測試 token>` 呼叫 `POST /jobs`，JSON 為 `{ "jobId": "test-1", "imageUrl": "https://wishlist-app-production.up.railway.app/api/listing-media/<UUID>/image" }`；服務回傳 202，再查 `GET /jobs/test-1`。圖片網址僅接受已核准的 Wishlist 圖片路徑，下載禁止轉址、限制 8 MiB，驗證 JPEG／PNG／WebP 檔頭。任務一次只跑一張，最多排隊 5 張，同 ID 重送不會重複執行。輸出只包含可見主體、文字、招牌明示價格與證據；**明示價格不是二手市場估價**。
+以 `Authorization: Bearer <本機測試 token>` 呼叫 `POST /jobs`，JSON 為 `{ "jobId": "test-1", "imageUrl": "https://wishlist.eclawbot.com/api/listing-media/<UUID>/image" }`；服務回傳 202，再查 `GET /jobs/test-1`。圖片網址僅接受已核准的 Wishlist 圖片路徑，下載禁止轉址、限制 8 MiB，驗證 JPEG／PNG／WebP 檔頭。任務一次只跑一張，最多排隊 5 張，同 ID 重送不會重複執行。輸出只包含可見主體、文字、招牌明示價格與證據；**明示價格不是二手市場估價**。
 
 處理過程：下載圖片至權限受限的系統暫存目錄 → `mcode-tools upload-temp-url` → `connector__matrix__describe_images` → 解析及驗證 JSON → 刪除本機暫存圖片。MiniMax 上傳的暫存 URL 由平台管理，不能視為完全不留存。執行測試：`node --test tools/minimax-vision-bridge/server.test.mjs`。
 

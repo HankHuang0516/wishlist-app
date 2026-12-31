@@ -4,7 +4,7 @@
 
 ## Quick Start
 
-**Base URL:** `https://wishlist-app-production.up.railway.app`
+**Base URL:** `https://wishlist.eclawbot.com`
 
 **Authentication:**
 1. Login: `POST /api/auth/login` with `{ phoneNumber, password }`
@@ -33,22 +33,22 @@
 
 ```bash
 # 1. Login and get token
-curl -X POST https://wishlist-app-production.up.railway.app/api/auth/login \
+curl -X POST https://wishlist.eclawbot.com/api/auth/login \
   -H "Content-Type: application/json" \
   -d '{"phoneNumber":"0912345678","password":"Password123"}'
 
 # 2. Generate API Key (use token from step 1)
-curl -X POST https://wishlist-app-production.up.railway.app/api/users/me/apikey \
+curl -X POST https://wishlist.eclawbot.com/api/users/me/apikey \
   -H "Authorization: Bearer <token>"
 
 # 3. Create a wishlist
-curl -X POST https://wishlist-app-production.up.railway.app/api/wishlists \
+curl -X POST https://wishlist.eclawbot.com/api/wishlists \
   -H "x-api-key: <api-key>" \
   -H "Content-Type: application/json" \
   -d '{"title":"Birthday Gifts"}'
 
 # 4. Add an item from URL (auto-scrapes product info)
-curl -X POST https://wishlist-app-production.up.railway.app/api/wishlists/1/items/url \
+curl -X POST https://wishlist.eclawbot.com/api/wishlists/1/items/url \
   -H "x-api-key: <api-key>" \
   -H "Content-Type: application/json" \
   -d '{"url":"https://www.momoshop.com.tw/goods/GoodsDetail.jsp?i_code=14244558"}'
@@ -56,7 +56,7 @@ curl -X POST https://wishlist-app-production.up.railway.app/api/wishlists/1/item
 
 ## OpenAPI Specification
 
-Full API documentation: [/api/swagger.json](https://wishlist-app-production.up.railway.app/api/swagger.json)
+Full API documentation: [/api/swagger.json](https://wishlist.eclawbot.com/api/swagger.json)
 
 ## Supported E-commerce Platforms
 

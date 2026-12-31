@@ -2,7 +2,7 @@ const axios = require('axios');
 const jwt = require('jsonwebtoken');
 
 // BASE_URL for Production (as requested)
-const BASE_URL = 'https://wishlist-app-production.up.railway.app/api';
+const BASE_URL = 'https://wishlist.eclawbot.com/api';
 // const BASE_URL = 'http://localhost:8000/api';
 
 // Log to user-requested verify directory

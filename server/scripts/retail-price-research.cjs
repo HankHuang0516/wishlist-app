@@ -4,7 +4,7 @@
 const fs=require('node:fs');
 async function invoke(command,args,{credential=process.env.ADMIN_API_KEY,fetcher=fetch}={}){
  if(typeof credential!=='string'||!credential.trim())throw Error('RETAIL_ADMIN_CREDENTIAL_REQUIRED');
- const base='https://wishlist-app-production.up.railway.app/api/retail-price-admin';let path,method='GET',body;
+ const base='https://wishlist.eclawbot.com/api/retail-price-admin';let path,method='GET',body;
  if(command==='candidate'){if(args.length!==1||!/^(listing|source|external):[a-f0-9-]{36}$/.test(args[0]))throw Error('RETAIL_INVALID_PRODUCT_KEY');path='/candidates?limit=1&productKey='+encodeURIComponent(args[0]);}
  else if(command==='status'){if(!args.length||args.length>100||new Set(args).size!==args.length||args.some(k=>!/^(listing|source|external):[a-f0-9-]{36}$/.test(k)))throw Error('RETAIL_INVALID_PRODUCT_KEY');path='/evaluations?productKeys='+encodeURIComponent(args.join(','));}
  else if(command==='coverage'||command==='capacity'){if(args.length)throw Error('RETAIL_INVALID_QUERY');path='/'+command;}

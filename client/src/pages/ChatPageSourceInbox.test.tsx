@@ -67,7 +67,7 @@ describe('source inquiry inbox language and explicit read recovery', () => {
     render(view());
     await screen.findByRole('heading', { name: 'Wishlist AI inquiries' });
     expect(await screen.findAllByText(context.title)).toHaveLength(7);
-    for (const label of ['Review question and next steps', 'Seller verification pending · Not sent', 'Forwarding reserved · Delivery unconfirmed', 'Forwarding recorded · View seller reply', 'Withdrawal requested · Review pending', 'Delivery evidence needs review', 'Cancelled']) expect(screen.getByText('Wishlist AI · ' + label)).toBeInTheDocument();
+    for (const label of ['Review question and next steps', 'Seller verification pending · Not sent', 'Received. Asking the seller for you.', 'Forwarding recorded · View seller reply', 'Withdrawal requested · Review pending', 'Delivery evidence needs review', 'Cancelled']) expect(screen.getByText('Wishlist AI · ' + label)).toBeInTheDocument();
     expect(writes()).toHaveLength(0);
   });
   it('recovers a failed source read only on explicit retry without hiding normal chat or posting an inquiry', async () => {

@@ -6,6 +6,7 @@ import type { SourceChatContext } from './SourceLeadExplorer';
 import { PrivateListingPhoto } from './PrivateListingPhoto';
 import { iosColors, iosRadius, iosShadow, iosSpacing, iosType, minimumTapSize } from './iosTheme';
 import { inboxTime } from './inboxTime';
+import { sourceContactText } from './sourceContactCopy';
 
 export type SourceInquiryThread = { id: string; state: string; context: SourceChatContext; unreadCount?:number; activityAt?: string };
 type Row = { kind: 'person'; room: ChatRoomRecord } | { kind: 'ai'; thread: SourceInquiryThread };
@@ -39,7 +40,7 @@ export function ChatInboxList(props: Props) {
         return <Pressable accessibilityRole="button" accessibilityLabel={`${thread.context.title}，Wishlist AI 代問${time ? `，${time}` : ''}`}
           style={s.card} onPress={() => props.onSourceChatChange?.(thread.context)}>
           <View style={s.body}><View style={s.top}><Text numberOfLines={2} style={s.title}>{thread.context.title}</Text>{!!time && <Text style={s.time}>{time}</Text>}</View>
-            <Text style={s.preview}>Wishlist AI · {thread.state === 'WAITING_ROUTE' ? '待核實原賣家，未送出' : thread.state === 'DELIVERED' ? '已代轉，等待賣家回覆' : thread.state === 'CANCELLED' ? '已取消' : '查看問題與下一步'}</Text>
+            <Text style={s.preview}>Wishlist AI · {thread.state === 'WAITING_ROUTE' ? '待核實原賣家，未送出' : thread.state === 'DELIVERED' ? '已代轉，等待賣家回覆' : thread.state === 'CANCELLED' ? '已取消' : thread.state === 'TRANSFER_RESERVED' ? sourceContactText('waitingReplyShort') : '查看問題與下一步'}</Text>
           </View>{typeof thread.unreadCount==='number'&&thread.unreadCount>0&&<View style={s.unreadBadge} accessibilityLabel={`${thread.unreadCount} 則原賣家未讀回覆`}><Text style={s.unreadText}>{thread.unreadCount>99?'99+':thread.unreadCount}</Text></View>}
         </Pressable>;
       }

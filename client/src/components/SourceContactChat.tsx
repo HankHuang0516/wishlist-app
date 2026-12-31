@@ -5,7 +5,7 @@ import { Link } from 'react-router-dom';
 import { useState } from 'react';
 import { ListingPhoto } from './ListingPhoto';
 import { useSourceInquiry } from '../lib/useSourceInquiry';
-import { sourceContactText as text, sourceRelayIntro } from '../lib/sourceContactCopy';
+import { sourceContactText as text, sourceRelayIntro, sourceContactCanCompose, sourceContactNoticeKey } from '../lib/sourceContactCopy';
 import { sourceLeadRoutingReason } from '../lib/sourceLeadCopy';
 import { sourceLeadPrice, sourceLeadIsGift } from '../lib/sourceLeadPrice';
 export type SourceProductContext = { id: string; title: string; canonicalUrl: string; county?: string; district?: string; locationPrecision?: 'COUNTY_ILLUSTRATION' | 'CONTACT_FOR_LOCATION'; contactRouting?: { status: 'VERIFIED' | 'UNAVAILABLE' | 'UNVERIFIED'; reason: string; checkedAt: string | null }; publicFacts?: { priceText: string; currencyStatus?: string }; media?: { id: string; imageUrl: string; thumbnailUrl: string; alt: string }[] };
@@ -18,13 +18,14 @@ export default function SourceContactChat({ source: selected, onBack }: { source
  const editing = editorScope === scope;
  const editable = room?.available && ['INQUIRY','WAITING_ROUTE','CANCELLED'].includes(room.state);
  const correction = room?.state === 'WAITING_ROUTE', reopening = room?.state === 'CANCELLED';
- const compose = !room || room.available && (['INQUIRY','DELIVERED'].includes(room.state) || editing && (correction || reopening));
+ const compose = sourceContactCanCompose(room, editing);
  const startEditing = () => {
   const original = room?.events.slice().reverse().find(e => ['ASK','REVISE','REOPEN'].includes(e.action));
   setQuestion(original?.text ?? ''); setEditorScope(scope);
  };
  const pending = recovery.cancel ?? recovery.inquiry, locked = busy || waiting > 0 || !ready || !!pending;
- const roomNotice = room?.transferIssue ? text('facebookRejected') : !room ? text('empty') : ['DELIVERY_REQUIRES_REVIEW', 'CANCEL_REQUESTED'].includes(room.state) ? text('review') : room.state === 'CANCELLED' ? text('cancelled') : !room.available ? text('unavailable') : room.state === 'WAITING_ROUTE' ? text('waiting') + sourceLeadRoutingReason(selected.contactRouting) + ' ' + text('notSent') : room.state === 'DELIVERED' && room.delivered ? text('deliveredNotice') : text('compose');
+ const noticeKey = sourceContactNoticeKey(room);
+ const roomNotice = noticeKey === 'waiting' ? text('waiting') + sourceLeadRoutingReason(selected.contactRouting) + ' ' + text('notSent') : text(noticeKey);
  return <section role="dialog" aria-modal="true" aria-label={text('title')} className="flex min-h-[620px] flex-col overflow-hidden rounded-2xl border bg-stone-50">
   <header className="flex items-center justify-between border-b bg-white p-4"><button className={buttonClass} onClick={onBack}>{text('back')}</button><h3 className="font-semibold">{text('title')}</h3><button className={buttonClass} disabled={busy || waiting > 0} onClick={() => action('READ')}>{text('update')}</button></header>
   <div className="flex gap-3 border-b bg-white p-4"><ListingPhoto src={selected.media?.[0]?.thumbnailUrl} alt={selected.title}/><div><p className="font-semibold">{selected.title}</p><p className="font-semibold text-green-800">{sourceLeadPrice(selected.publicFacts?.priceText, selected.publicFacts?.currencyStatus)}</p><p className="text-xs text-stone-500">{text('item')}{selected.id} · {text('external')}</p><a className="inline-flex min-h-12 items-center" href={selected.canonicalUrl} target="_blank" rel="noreferrer">{text('original')}</a><p className="text-xs text-stone-600">{sourceLeadRoutingReason(selected.contactRouting)}</p></div></div>{room?.giftRound&&<p role="status" className="border-b border-[#e3e8df] bg-[#fafcf9] px-4 py-3 text-sm text-[#3f4c39]">{giftRoundLine(room.giftRound)}</p>}

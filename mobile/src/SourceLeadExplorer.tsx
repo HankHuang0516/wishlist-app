@@ -3,7 +3,7 @@ import {SourceLeadDetailContent} from './SourceLeadDetailContent';
 import {ScamLabel} from './ScamLabel';
 import {ProductInterest} from './ProductInterestView';
 import {useNativeSourceInquiry} from './useNativeSourceInquiry';
-import {sourceContactText as t, sourceRelayIntro} from './sourceContactCopy';
+import {sourceContactText as t, sourceRelayIntro, sourceContactCanCompose, sourceContactNoticeKey} from './sourceContactCopy';
 import {sourceLeadIsGift,sourcePriceLabel} from './sourceGift';
 import {NativeDisclosure} from './NativeDisclosure';
 import { iosColors, iosRadius, iosSpacing, iosType } from './iosTheme';
@@ -145,9 +145,9 @@ export function SourceLeadInquiry({api,apiUrl,userId,context,onBack,backLabel}:{
  const gift=sourceLeadIsGift({priceText:context.priceText});
  const [editorScope,setEditorScope]=useState('');const editing=editorScope===scope,correction=room?.state==='WAITING_ROUTE',reopening=room?.state==='CANCELLED';
  const pending=recovery.cancel??recovery.inquiry,locked=busy||waiting>0||!ready||!!pending;
- const compose=!room||room.available&&(['INQUIRY','DELIVERED'].includes(room.state)||editing&&(correction||reopening));
+ const compose=sourceContactCanCompose(room,editing);
  const startEditing=()=>{setQuestion(room?.events.slice().reverse().find(e=>['ASK','REVISE','REOPEN'].includes(e.action))?.text??'');setEditorScope(scope);};
- const status=room?.transferIssue?t('facebookRejected'):!room?t('empty'):['DELIVERY_REQUIRES_REVIEW','CANCEL_REQUESTED'].includes(room.state)?t('review'):room.state==='CANCELLED'?t('cancelled'):!room.available?t('unavailable'):room.state==='WAITING_ROUTE'?t('waiting')+(context.contactRouting?.reason||t('route'))+' '+t('notSent'):room.state==='DELIVERED'&&room.delivered?t('deliveredNotice'):t('compose');
+ const statusKey=sourceContactNoticeKey(room);const status=statusKey==='waiting'?t('waiting')+(context.contactRouting?.reason||t('route'))+' '+t('notSent'):t(statusKey);
  const replyRead=useSourceReplyRead(api,room?.id??null,room?.events.filter(e=>e.action==='SELLER_REPLY').length??0,()=>DeviceEventEmitter.emit('wishlist:chat-read'));
  const button=(label:string,run:()=>void,disabled=locked,secondary=false)=><Pressable accessibilityRole="button" disabled={disabled} onPress={run} style={[chatPresentation.button,secondary&&{backgroundColor:iosColors.surface,borderWidth:1,borderColor:iosColors.separator},disabled&&{opacity:.5}]}><Text style={[chatPresentation.buttonText,secondary&&{color:iosColors.tint}]}>{label}</Text></Pressable>;
  return <KeyboardAvoidingView style={chatPresentation.screen} behavior={Platform.OS==='ios'?'padding':undefined}>

@@ -1,3 +1,4 @@
+import { CannotConnect } from './readRetry';
 export class ApiError extends Error {
   constructor(public readonly status: number, public readonly code?: string, public readonly retryAfterSeconds?: number) {
     super(status === 401 ? '登入已失效，請重新登入。' : status === 429 ?
@@ -53,7 +54,12 @@ export function createApi(baseUrl: string, getToken: () => string | null, allowL
     if (token) headers.set('Authorization', `Bearer ${token}`);
     try {
       const response = await fetch(`${base}/api${path}`, { ...fetchOptions, headers, signal: abort.signal, redirect: 'error' });
-      const body = await response.json().catch(() => null);
+      const body = await response.json().catch(() => {
+        // The answer was cut off on its way: for a read that is a lost connection, not something about the product.
+        // Never for a change: it may have been made, and trying again could make it twice.
+        if (response.ok && response.status !== 204 && (fetchOptions.method ?? 'GET') === 'GET') throw new CannotConnect();
+        return null;
+      });
       if (!response.ok) {
         const retry = response.headers?.get('Retry-After');
         const seconds = retry && /^\d{1,5}$/.test(retry) ? Number(retry) : undefined;

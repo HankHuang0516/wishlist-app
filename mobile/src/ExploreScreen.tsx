@@ -28,9 +28,11 @@ import { externalGeoJSON, externalPrice, externalSearchPath, externalWishSearchP
 import { clusterLeafIds, expandedSearchBounds, resultCamera, type ResultCamera } from './exploreMapView';
 import { externalPhotoPresentation, type ExternalPhotoLoadState } from './externalPhotoState';
 import { libertyZhHantStyle } from './libertyZhHantStyle';
+import { isGone, keepReading, READ_COPY, type Get } from './readRetry';
+import { ListingEnded, openProblem, useNativeWake, useOriginal } from './steadyRead';
 
 const MAX_LOADED = 500;
-type Props = { api: ReturnType<typeof createApi>; apiUrl: string; userId: number; onOpenChat: (id: string, restore?: () => void) => void; onOpenSourceChat:(context:SourceChatContext,restore?:()=>void)=>void; returnLabel?: string; onReturn?: () => void; wishItemId?: number; onClearWish?: () => void; initialSourceId?:string|null;onInitialSourceHandled?:()=>void;initialListing?: PublicListing | null; onInitialListingHandled?: () => void; initialProduct?: DiscoveryProduct | null; onInitialProductHandled?: () => void; initialGiftType?: string | null; onInitialGiftTypeHandled?: () => void; onGiftWatch?: () => void ; giftWatchEpoch?: number };
+type Props = { /** This tab is the one in front. */ visible: boolean; api: ReturnType<typeof createApi>; apiUrl: string; userId: number; onOpenChat: (id: string, restore?: () => void) => void; onOpenSourceChat:(context:SourceChatContext,restore?:()=>void)=>void; returnLabel?: string; onReturn?: () => void; wishItemId?: number; onClearWish?: () => void; initialSourceId?:string|null;onInitialSourceHandled?:()=>void;initialListing?: PublicListing | null; onInitialListingHandled?: () => void; initialProduct?: DiscoveryProduct | null; onInitialProductHandled?: () => void; initialGiftType?: string | null; onInitialGiftTypeHandled?: () => void; onGiftWatch?: () => void ; giftWatchEpoch?: number };
 
 function ExternalDetailPhoto({ imageUrl, thumbnailUrl }: { imageUrl: string; thumbnailUrl: string }) {
   const {width}=useWindowDimensions();
@@ -52,7 +54,7 @@ function ExternalDetailPhoto({ imageUrl, thumbnailUrl }: { imageUrl: string; thu
   </View>;
 }
 
-export function ExploreScreen({ api, apiUrl, userId, onOpenChat, onOpenSourceChat, wishItemId, onClearWish, initialSourceId,onInitialSourceHandled, initialListing, onInitialListingHandled, initialProduct, onInitialProductHandled, initialGiftType, onInitialGiftTypeHandled, onGiftWatch , giftWatchEpoch, returnLabel, onReturn }: Props) {
+export function ExploreScreen({ visible: onScreen, api, apiUrl, userId, onOpenChat, onOpenSourceChat, wishItemId, onClearWish, initialSourceId,onInitialSourceHandled, initialListing, onInitialListingHandled, initialProduct, onInitialProductHandled, initialGiftType, onInitialGiftTypeHandled, onGiftWatch , giftWatchEpoch, returnLabel, onReturn }: Props) {
   const [mapMode,setMapMode]=useState(false),[mapFilterNotice,setMapFilterNotice]=useState('');
   function enterMap(value:DiscoveryFilters){const shared={...emptySearchFilters,q:value.q,minPrice:value.min,maxPrice:value.max,condition:value.condition==='NEW'||value.condition==='USED'?value.condition as 'NEW'|'USED':'' as const};setFilters(shared);setApplied(shared);setRadiusApplied('');setRadiusInput('');setListMode(false);setClusterPreview(null);setMapFilterNotice(value.main||value.sub||value.county||value.source!=='all'||value.condition==='UNKNOWN'||value.feed==='cp'||value.feed==='for-you'&&!wishItemId?'地圖已套用搜尋文字、價格與可驗證的新舊條件。列表的分類、地區、來源與推薦條件仍保留在商品列表。':'');setMapMode(true);}
   const [sellerId,setSellerId]=useState<number|null>(null);
@@ -109,7 +111,7 @@ export function ExploreScreen({ api, apiUrl, userId, onOpenChat, onOpenSourceCha
   }
   const camera = useRef<CameraRef>(null); const source = useRef<GeoJSONSourceRef>(null);
   const externalSource = useRef<GeoJSONSourceRef>(null);
-  const leads = useSourceLeads({api,apiUrl,userId,bounds,onOpenSourceChat,initialSourceId,onInitialSourceHandled,onDetailClosed:finishExternal,q:applied.q,hidden:!mapMode || !!wishItemId || !!applied.brand || !!applied.category || !!applied.delivery || !!applied.condition || !!applied.minPrice || !!applied.maxPrice});
+  const leads = useSourceLeads({api,apiUrl,userId,bounds,onScreen,onOpenSourceChat,initialSourceId,onInitialSourceHandled,onDetailClosed:finishExternal,q:applied.q,hidden:!mapMode || !!wishItemId || !!applied.brand || !!applied.category || !!applied.delivery || !!applied.condition || !!applied.minPrice || !!applied.maxPrice});
   const path = useMemo(() => mapMode && bounds ? wishItemId ? wishMatchPath(wishItemId, applied, bounds, radiusApplied, true) : listingSearchPath(applied, bounds) : null, [applied, bounds, wishItemId, radiusApplied, mapMode]);
   const externalPath = useMemo(() => mapMode && bounds ? wishItemId ? externalWishSearchPath(wishItemId, applied, bounds, radiusApplied) :
     externalSearchPath(applied, bounds) : null, [applied, bounds, wishItemId, radiusApplied, mapMode]);
@@ -309,28 +311,50 @@ export function ExploreScreen({ api, apiUrl, userId, onOpenChat, onOpenSourceCha
       setSelectedExternal(properties.externalId); setSelected(null);
     }
   }
-  async function openDetail(item: PublicListing) {
-    const current = sequence.current;
-    const request = ++detailSequence.current;
-    try {
-      const fresh = parsePublicListing(await api<unknown>('/listings/' + item.id), apiUrl, __DEV__, true);
-      if (Date.parse(fresh.expiresAt) <= Date.now()) throw new ListingSearchError('商品已失效，請重新搜尋');
-      if (mounted.current && current === sequence.current && request === detailSequence.current) { setDetail(fresh); return true; }
-    } catch { if (mounted.current && current === sequence.current && request === detailSequence.current) { setError('商品已停止刊登，或目前無法取得最新資料。'); setSelected(null); return true; } }
-    return false;
+  // One product being opened from here at a time. It stays with it until the connection is back or the person moves on.
+  const stopOpening = useRef<(() => void) | null>(null), wake = useNativeWake(onScreen);
+  const openSource = useOriginal(externalDetail?.id);
+  function openAndStay(read: (get: Get) => Promise<() => void>, say: (text: string) => void, failed: (error: unknown) => void, done = () => {}) {
+    stopOpening.current?.();
+    stopOpening.current = keepReading(read, { done: show => { say(''); show(); done(); },
+      failed: (error, trying) => { if (trying) say(openProblem(error)); else failed(error); },
+      trouble: () => say(READ_COPY.reconnecting[0]), down: () => say(READ_COPY.kept[0]) }, wake);
+  }
+  useEffect(() => { if (!onScreen) stopOpening.current?.(); }, [onScreen]);
+  useEffect(() => () => stopOpening.current?.(), []);
+  async function readListing(id: string, get: Get) {
+    const fresh = parsePublicListing(await get(signal => api<unknown>('/listings/' + id, { signal })), apiUrl, __DEV__, true);
+    if (fresh.id !== id) throw new Error('Other product');
+    if (Date.parse(fresh.expiresAt) <= Date.now()) throw new ListingEnded();
+    return fresh;
+  }
+  async function readExternal(id: string, get: Get) {
+    const fresh = parseExternalListing(await get(signal => api<unknown>('/external-listings/' + id, { signal })));
+    if (fresh.id !== id) throw new Error('Other product');
+    return fresh;
+  }
+  function openDetail(item: PublicListing) {
+    const current = sequence.current, request = ++detailSequence.current;
+    const mine = () => mounted.current && current === sequence.current && request === detailSequence.current;
+    return new Promise<boolean>(handled => openAndStay(async get => { const fresh = await readListing(item.id, get); return () => { if (mine()) setDetail(fresh); }; },
+      text => { if (mine()) setError(text); }, failure => { const ours = mine(); if (ours) { setError(openProblem(failure)); setSelected(null); } handled(ours); }, () => handled(mine())));
   }
   useEffect(()=>{if(!initialListing)return;void openDetail(initialListing).then(handled=>{if(handled){focusTarget.current=null;onInitialListingHandled?.();}});},[initialListing,api,apiUrl]);
   // A product chosen on the home tab opens here with its full details; one that changed meanwhile says so.
   const [openNotice,setOpenNotice]=useState('');
-  useEffect(()=>{if(!initialProduct)return;let gone=false;returnOnClose.current=!!onReturn;
-    void openDiscovery(initialProduct).catch(()=>{returnOnClose.current=false;if(!gone&&mounted.current)setOpenNotice(initialProduct.mainId===GIFT_ZONE?'這件贈物可能已經送出或停止公開，可以看看同類型的其他贈物。':'這件商品可能已變更或停止公開；回首頁按「重新比對」即可更新。');}).finally(()=>{if(!gone)onInitialProductHandled?.();});
-    return()=>{gone=true;};},[initialProduct]);
-  async function openDiscovery(product:DiscoveryProduct){
-    setOpenNotice('');
-    if(product.kind==='source'){if(!await leads.open(product.id))throw new Error('來源無法開啟');return;}
-    const request=++detailSequence.current;setError('');
-    if(product.kind==='listing'){const fresh=parsePublicListing(await api<unknown>('/listings/'+product.id),apiUrl,__DEV__,true);if(fresh.id!==product.id||Date.parse(fresh.expiresAt)<=Date.now())throw new Error('商品已失效');if(mounted.current&&request===detailSequence.current)setDetail(fresh);}
-    else{const fresh=parseExternalListing(await api<unknown>('/external-listings/'+product.id));if(fresh.id!==product.id)throw new Error('來源識別不符');if(mounted.current&&request===detailSequence.current)setExternalDetail(fresh);}
+  useEffect(()=>{if(!initialProduct)return;returnOnClose.current=!!onReturn;setOpenNotice('');
+    const say=(text:string)=>{if(mounted.current)setOpenNotice(text);};
+    openAndStay(get=>openDiscovery(initialProduct,get),say,failure=>{returnOnClose.current=false;
+      say(!isGone(failure)&&!(failure instanceof ListingEnded)?openProblem(failure):initialProduct.mainId===GIFT_ZONE?'這件贈物可能已經送出或停止公開，可以看看同類型的其他贈物。':READ_COPY.gone[0]+'；回首頁按「重新比對」即可更新。');onInitialProductHandled?.();},()=>onInitialProductHandled?.());
+    return()=>stopOpening.current?.();},[initialProduct]);
+  // Left for another tab before it opened: it must not appear over that tab later.
+  useEffect(()=>{if(onScreen||!initialProduct)return;returnOnClose.current=false;setOpenNotice('');onInitialProductHandled?.();},[onScreen,initialProduct]);
+  async function openDiscovery(product:DiscoveryProduct,get:Get):Promise<()=>void>{
+    leads.dropOpening();
+    if(product.kind==='source')return leads.open(product.id,get);
+    const request=++detailSequence.current,mine=()=>mounted.current&&request===detailSequence.current;
+    if(product.kind==='listing'){const fresh=await readListing(product.id,get);return()=>{if(mine()){setError('');setDetail(fresh);}};}
+    const fresh=await readExternal(product.id,get);return()=>{if(mine()){setError('');setExternalDetail(fresh);}};
   }
   function openChatAfterDismiss(id:string){
     const back={detail,sellerId,trail:[...detailTrail.current]};
@@ -350,26 +374,16 @@ export function ExploreScreen({ api, apiUrl, userId, onOpenChat, onOpenSourceCha
       if (mounted.current&&request===detailSequence.current) openChatAfterDismiss(room.id);
     } catch { if (mounted.current&&request===detailSequence.current) setError('無法開啟商品聊天，請確認登入、封鎖與商品狀態後重試。'); }
   }
-  async function openExternalDetail(item: ExternalListing) {
-    const request = ++detailSequence.current;
-    try {
-      const fresh = parseExternalListing(await api<unknown>('/external-listings/' + item.id));
-      if (fresh.id !== item.id) throw new ListingSearchError('外部商品識別不符');
-      if (mounted.current && request === detailSequence.current) setExternalDetail(fresh);
-    } catch { if (mounted.current && request === detailSequence.current) {
-      setExternalError('來源商品已停止公開，請重新搜尋。'); setSelectedExternal(null);
-    } }
+  function openExternalDetail(item: ExternalListing) {
+    const request = ++detailSequence.current, mine = () => mounted.current && request === detailSequence.current;
+    openAndStay(async get => { const fresh = await readExternal(item.id, get); return () => { if (mine()) setExternalDetail(fresh); }; },
+      text => { if (mine()) setExternalError(text); }, failure => { if (mine()) { setExternalError(openProblem(failure)); setSelectedExternal(null); } });
   }
   async function openExternalSource(item: ExternalListing) {
     if (externalOpening) return;
-    setExternalOpening(true);const request=detailSequence.current;
-    try {
-      const fresh = parseExternalListing(await api<unknown>('/external-listings/' + item.id));
-      if (fresh.id !== item.id) throw new ListingSearchError('外部商品識別不符');
-      if(!mounted.current||request!==detailSequence.current)return;
-      await Linking.openURL(fresh.canonicalUrl);
-    } catch { if (mounted.current) { setExternalError('無法開啟來源商品；可能已失效或連結不可用。'); } }
-    finally { if (mounted.current) setExternalOpening(false); }
+    setExternalOpening(true);
+    await openSource(async signal => (await readExternal(item.id, read => read(signal))).canonicalUrl, text => { if (mounted.current) setExternalError(text); });
+    if (mounted.current) setExternalOpening(false);
   }
   const card = (item: PublicListing, compact = false) => <Pressable accessibilityRole="button" accessibilityLabel={`${wishItemId && item.owner.id === userId ? '我的商品配對預覽，' : ''}${item.title}，${listingPrice(item)}，${item.location.county}${item.location.district}`} onPress={() => void openDetail(item)} style={[s.card, compact && s.floatingCard, compact && narrowMapCard && s.narrowFloatingCard]}>
     <ListingPhoto uri={item.media[0].thumbnailUrl} label="商品縮圖" style={[s.thumbnail, compact && narrowMapCard && s.narrowFloatingThumbnail]} />
@@ -377,7 +391,7 @@ export function ExploreScreen({ api, apiUrl, userId, onOpenChat, onOpenSourceCha
   </Pressable>;
   const externalCard = (item: ExternalListing, compact = false) => <Pressable accessibilityRole="button"
     accessibilityLabel={`外部來源商品，${item.title}，${externalPrice(item)}，${item.county}${item.district}`}
-    onPress={() => void openExternalDetail(item)} style={[s.card, s.externalCard, compact && s.floatingCard, compact && narrowMapCard && s.narrowFloatingCard]}>
+    onPress={() => openExternalDetail(item)} style={[s.card, s.externalCard, compact && s.floatingCard, compact && narrowMapCard && s.narrowFloatingCard]}>
     <ListingPhoto uri={item.thumbnailUrl} label="來源商品縮圖" style={[s.thumbnail, compact && narrowMapCard && s.narrowFloatingThumbnail]} />
     <View style={s.cardText}><Text style={s.externalBadge}>外部來源 · {item.source.host}</Text>
       <Text numberOfLines={compact && narrowMapCard ? 1 : 2} style={s.cardTitle}>{item.title}</Text><Text numberOfLines={1} style={[s.price, compact && narrowMapCard && s.narrowFloatingPrice]}>{externalPrice(item)}</Text>
@@ -395,7 +409,7 @@ export function ExploreScreen({ api, apiUrl, userId, onOpenChat, onOpenSourceCha
   const options = <K extends 'condition' | 'delivery' | 'category'>(key: K, values: readonly (readonly [SearchFilters[K], string])[]) => <View style={s.wrap}>{values.map(([value, label]) => <Pressable key={value} accessibilityRole="radio" accessibilityState={{ selected: filters[key] === value }} style={[s.chip, filters[key] === value && s.activeChip]} onPress={() => setFilters(old => ({ ...old, [key]: value }))}><Text style={s.text}>{label}</Text></Pressable>)}</View>;
 
   return <NativeProductWishProvider key={apiUrl+':'+userId} api={api} apiUrl={apiUrl} userId={userId}><View style={s.screen} pointerEvents={leavingForChat?'none':'auto'} accessibilityState={{busy:leavingForChat}}>
-    <View style={[s.flex,mapMode&&{display:'none'}]}>{!!openNotice&&<Text accessibilityRole="alert" style={[s.error,s.openNotice]}>{openNotice}</Text>}<NativeDiscovery api={api} apiUrl={apiUrl} userId={userId} active={!mapMode} wishItemId={wishItemId} onClearWish={onClearWish} onMap={enterMap} onOpen={openDiscovery} onReports={()=>openReport(null)} giftType={initialGiftType} onGiftTypeHandled={onInitialGiftTypeHandled} onGiftWatch={onGiftWatch} giftWatchEpoch={giftWatchEpoch} returnLabel={returnLabel} onReturn={onReturn}/></View>
+    <View style={[s.flex,mapMode&&{display:'none'}]}>{!!openNotice&&<Text accessibilityRole="alert" style={[s.error,s.openNotice]}>{openNotice}</Text>}<NativeDiscovery api={api} apiUrl={apiUrl} userId={userId} active={!mapMode} onScreen={onScreen&&!initialProduct} wishItemId={wishItemId} onClearWish={onClearWish} onMap={enterMap} onOpen={(product,get)=>{if(initialProduct){stopOpening.current?.();returnOnClose.current=false;onInitialProductHandled?.();}setOpenNotice('');return openDiscovery(product,get);}} onReports={()=>openReport(null)} giftType={initialGiftType} onGiftTypeHandled={onInitialGiftTypeHandled} onGiftWatch={onGiftWatch} giftWatchEpoch={giftWatchEpoch} returnLabel={returnLabel} onReturn={onReturn}/></View>
     {mapMode&&<>
     <View style={s.nativeMapHeader}><View><Text style={s.nativeBrand}>Wishlist.ai</Text><Text style={s.small}>願望市集</Text></View><Text accessibilityRole="header" style={s.heading}>探索</Text>
       <View style={s.nativeMapSearch}><TextInput accessibilityLabel="地圖搜尋商品名稱與說明" placeholderTextColor={iosColors.secondaryLabel} placeholder="想找什麼好物？" value={filters.q} onChangeText={q=>setFilters(old=>({...old,q}))} returnKeyType="search" onSubmitEditing={apply} style={s.searchInput}/><Pressable accessibilityRole="button" accessibilityLabel="搜尋地圖商品" style={s.chip} onPress={apply}><Ionicons name="search-outline" size={22} color={iosColors.tint}/></Pressable></View>

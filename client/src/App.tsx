@@ -4,7 +4,7 @@ import { useEffect } from "react";
 import { BrowserRouter, Routes, Route, useLocation } from "react-router-dom";
 import Layout from "./layouts/Layout";
 import { AuthProvider } from "./context/AuthContext";
-import OfflineBanner from "./components/OfflineBanner";
+import { OfflineLine } from "./components/ConnectionLine";
 import { createLazyPage } from "./components/LazyPage";
 import { Analytics } from "./utils/analytics";
 import WebUpdateProvider from './context/WebUpdateContext';
@@ -67,7 +67,7 @@ function App() {
     <BrowserRouter>
       <RouteTracker />
       <WebAppInstallProvider><WebUpdateProvider><AuthProvider><ProductNoticeVisitProvider><ProductInterestProvider>
-        <OfflineBanner />
+        <OfflineLine />
         <Routes>
           <Route path="/" element={<Layout />}>
             <Route index element={<Home />} />

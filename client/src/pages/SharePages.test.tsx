@@ -76,16 +76,16 @@ describe('the page a shared public-source product opens', () => {
     expect(await screen.findByRole('heading', { name: 'BenQ 合成螢幕' })).toBeInTheDocument();
     expect(api).toHaveBeenCalledWith('fixture', '/discovery/products/source/' + id, expect.anything());
     expect(publicApi).toHaveBeenCalledWith('/discovery/products/source/' + id, expect.anything());
-    expect(screen.queryByRole('heading', { name: '暫時無法載入商品' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: '這件商品現在讀不到' })).not.toBeInTheDocument();
   });
   it('says so when the product is no longer public or cannot be read, and sends a listing to its own page', async () => {
     publicApi.mockRejectedValue(new ApiFailure('synthetic', 404, 'DISCOVERY_PRODUCT_UNAVAILABLE'));
     const first = render(view('/products/source/' + id));
-    expect(await screen.findByRole('heading', { name: '商品已停止公開或連結無效' })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: '這件商品已下架或不再公開' })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: '分享商品' })).not.toBeInTheDocument();
-    first.unmount(); publicApi.mockReset().mockRejectedValue(new ApiFailure('synthetic', 503, 'DISCOVERY_UNAVAILABLE'));
+    first.unmount(); publicApi.mockReset().mockRejectedValue(new ApiFailure('synthetic', 500, 'DISCOVERY_UNAVAILABLE'));
     const second = render(view('/products/external/' + id));
-    expect(await screen.findByRole('heading', { name: '暫時無法載入商品' })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: '這件商品現在讀不到' })).toBeInTheDocument();
     publicApi.mockResolvedValue({ ...page, items: [{ ...product, kind: 'external', key: 'external:' + id }], counts: { listing: 0, source: 0, external: 1 } });
     fireEvent.click(screen.getByRole('button', { name: '重新載入商品' }));
     expect(await screen.findByRole('heading', { name: 'BenQ 合成螢幕' })).toBeInTheDocument();
@@ -99,7 +99,7 @@ describe('the page a shared public-source product opens', () => {
   it('refuses an answer that is some other product', async () => {
     publicApi.mockResolvedValue({ ...page, items: [{ ...product, id: 'ab427730-60af-40c4-b568-000000000001', key: 'source:ab427730-60af-40c4-b568-000000000001' }] });
     render(view('/products/source/' + id));
-    expect(await screen.findByRole('heading', { name: '暫時無法載入商品' })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: '這件商品現在讀不到' })).toBeInTheDocument();
   });
 });
 

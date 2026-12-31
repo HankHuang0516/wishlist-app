@@ -79,7 +79,7 @@ describe('screens go back one step, never further', () => {
     expect(explore).toMatch(/else closeDetail\(\); \}\}>/);
   });
   it('代問 back reopens the source details it was started from', () => {
-    expect(read('SourceLeadExplorer.tsx')).toMatch(/reopen=\(\)=>\{if\(alive\.current\)void open\(id\);\}/);
+    expect(read('SourceLeadExplorer.tsx')).toMatch(/reopen=\(\)=>\{if\(alive\.current\)void openHere\(id\);\}/);
   });
   it('rooms close first and reopen what they came from (iOS shows one modal at a time)', () => {
     const chat = read('ChatScreen.tsx');

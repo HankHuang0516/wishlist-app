@@ -302,12 +302,12 @@ it('reads an address item once, says when it cannot, and reads the map places ag
  publicApi.mockImplementation(async(path:string)=>{if(path.startsWith('/discovery/products/')){if(fail){fail=false;throw new ApiFailure('gone',404,'NOT_FOUND');}return {...page,items:[other],total:1,counts:{listing:0,source:1,external:0},nextCursor:null};}
   return {...page,items:[{...p,mapLocation:null}],mapTotals:{located:0,unmapped:page.total},mapPoints:[]};});
  render(view('/explore?mode=map&open='+encodeURIComponent(other.key)));
- expect(await screen.findByText('網址裡的商品沒有讀到，可能已下架或暫時無法讀取。')).toBeVisible();
+ expect(await screen.findByText('這件商品已下架或不再公開')).toBeVisible();
  const own=()=>publicApi.mock.calls.filter(c=>String(c[0]).startsWith('/discovery/products/')).length;expect(own()).toBe(1);
  const reads=()=>publicApi.mock.calls.filter(c=>String(c[0]).startsWith('/discovery?')).length,before=reads();
  fireEvent.click(screen.getByRole('button',{name:'合成位置到期'}));await waitFor(()=>expect(reads()).toBe(before+1));expect(own()).toBe(1);
- fireEvent.click(screen.getByRole('button',{name:'重試'}));expect(await screen.findAllByText('地圖堆裡的商品')).not.toHaveLength(0);expect(own()).toBe(2);
- expect(screen.queryByText('網址裡的商品沒有讀到，可能已下架或暫時無法讀取。')).toBeNull();
+ fireEvent.click(screen.getByRole('button',{name:'重新讀取'}));expect(await screen.findAllByText('地圖堆裡的商品')).not.toHaveLength(0);expect(own()).toBe(2);
+ expect(screen.queryByText('這件商品已下架或不再公開')).toBeNull();
 });
 
 // 返回一律回到上一動 (Hank): the browser's own Back, as a visitor meets it. The catalogue is the second page of this tab, so

@@ -22,7 +22,7 @@ const FAILURES = [
   ['回答傳到一半', new Error(INCOMPLETE)],
 ] as const;
 
-describe('a change whose answer is unknown (board card 1477)', () => {
+describe('a change whose answer is unknown', () => {
   it.each(ACTIONS)('%s:斷線、502、回答傳到一半都只送出一次', async () => {
     for (const [, failure] of FAILURES) {
       const send = vi.fn().mockRejectedValue(failure);

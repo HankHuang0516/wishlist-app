@@ -3,7 +3,7 @@ import { StyleSheet, Text, View } from 'react-native';
 import { iosColors, iosRadius, iosSpacing, iosType } from './iosTheme';
 
 /** The one connection notice for 我的商品, the home tab and a seller shop
- *  (board card 1477). Its slot is always there at the same height, so the
+ * . Its slot is always there at the same height, so the
  *  notice appearing or going away never moves the products below it, never
  *  covers a success message, and (pointerEvents none) never blocks a button.
  *  Screen readers still hear it through the live region. */

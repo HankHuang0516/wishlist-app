@@ -1,6 +1,7 @@
-// Judging a seller change whose answer never arrived whole (board card 1477).
+// Judging a seller change whose answer never arrived whole.
 // Pure logic, no React Native: the screen sends the change exactly once, then
 // re-reads the list (GET only) and this decides what can honestly be said.
+import { cannotConnect } from './readRetry';
 
 export type OutcomeRow = { id: string; version: number; status: string };
 export type Outcome = 'done' | 'unchanged' | 'unknown';
@@ -17,9 +18,8 @@ export function outcomeUnknown(failure: unknown, incompleteMessage: string): boo
     ? (failure as { status: number }).status : 0;
   if (status) return [502, 503, 504].includes(status);
   if (failure instanceof Error && failure.message === incompleteMessage) return true;
-  return failure instanceof TypeError ||
-    failure instanceof Error && (failure.message.startsWith('fetch failed') ||
-      ['TimeoutError', 'AbortError', 'NetworkError', 'CannotConnect'].includes(failure.name));
+  // cannotConnect knows the App fetch's own FetchError, not just TypeError.
+  return cannotConnect(failure);
 }
 
 /** Compare the row before the change with the row the re-read found, by id,

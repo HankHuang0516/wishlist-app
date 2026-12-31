@@ -82,7 +82,7 @@ it('the product tapped last is the one that opens', async () => {
 
 it('the connection notice sits in a reserved slot below the search box, never over it', async () => {
   render(show()); await pass();
-  const slot = () => [...document.querySelectorAll('[data-style]')].find(e => (e.getAttribute('data-style') || '').includes('"height":48'));
+  const slot = () => [...(globalThis as any).document.querySelectorAll('[data-style]')].find((e: any) => (e.getAttribute('data-style') || '').includes('"height":48'));
   expect(slot()).toBeTruthy();
   answer = offline; refresh(); await pass();
   const notice = screen.getByText('連線不穩，正在重新連線');

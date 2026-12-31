@@ -47,7 +47,7 @@ appId: ${APP}
 - tapOn:
     id: 'wishlist-tab-explore'
 - extendedWaitUntil:
-    visible: '篩選商品'
+    visible: '篩選'
     timeout: 30000
 - runScript:
     file: ../shared/pause.js
@@ -57,7 +57,7 @@ appId: ${APP}
 - runScript:
     file: ../shared/ask.js
     env: { ASK: '/cut?on=1' }
-- tapOn: '篩選商品'
+- tapOn: '篩選'
 - extendedWaitUntil:
     visible: '套用篩選'
     timeout: 10000
@@ -69,7 +69,7 @@ appId: ${APP}
 - runScript:
     file: ../shared/ask.js
     env: { ASK: '/cut?on=0' }
-- tapOn: '篩選商品'
+- tapOn: '篩選'
 - extendedWaitUntil:
     visible: '套用篩選'
     timeout: 10000
@@ -83,15 +83,8 @@ appId: ${APP}
 - runScript:
     file: ../shared/pause.js
     env: { SECONDS: 2 }
-# Changing the size restarts the App on its first tab, so go back to 探索.
-- launchApp
 - extendedWaitUntil:
-    visible: '讓願望更靠近。'
-    timeout: 60000
-- tapOn:
-    id: 'wishlist-tab-explore'
-- extendedWaitUntil:
-    visible: '篩選商品'
+    visible: '篩選'
     timeout: 30000
 - runScript:
     file: ../shared/pause.js
@@ -103,10 +96,6 @@ appId: ${APP}
 - runScript:
     file: ../shared/pause.js
     env: { SECONDS: 2 }
-- launchApp
-- extendedWaitUntil:
-    visible: '讓願望更靠近。'
-    timeout: 60000
 - tapOn:
     id: 'wishlist-tab-account'
 - scrollUntilVisible:

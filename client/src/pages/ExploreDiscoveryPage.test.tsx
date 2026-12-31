@@ -495,8 +495,8 @@ it.each([
  expect(await screen.findByText(line)).toBeInTheDocument();
 });
 it.each([
- ['zh-TW','篩選商品','預算','賣家沒寫價格或狀況的，用價格或狀況篩選時不會列出來。','賣家沒寫價格的，設了預算就不會列出來。'],
- ['en-US','Filter products','Budget','Items whose seller did not state a price or condition are left out when you filter by it.','Items without a stated price are left out when you set a budget.'],
+ ['zh-TW','篩選商品','預算','沒有價格或新舊還沒確認的，用價格或狀況篩選時不會列出來。','賣家沒寫價格的，設了預算就不會列出來。'],
+ ['en-US','Filter products','Budget','Items with no price, or whose condition is not confirmed, are left out when you filter by it.','Items without a stated price are left out when you set a budget.'],
 ])('says in plain words what a filter leaves out (%s)',async(locale,filter,budget,both,priceOnly)=>{
  localStorage.setItem('user-locale',locale);render(view());await screen.findByText('BenQ 合成螢幕');
  fireEvent.click(screen.getByRole('button',{name:filter}));const dialog=await screen.findByRole('dialog');expect(dialog).toHaveTextContent(both);expect(dialog).not.toHaveTextContent(/明示|公開來源|stated\)/);

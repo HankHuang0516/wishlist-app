@@ -40,7 +40,7 @@ export function SourceLeadDetailContent({api,apiUrl,detail,error,onBack,onOrigin
     <View style={s.notice}><Ionicons name="information-circle-outline" size={21} color={iosColors.warning}/><Text style={s.noticeText}>這是公開商品線索。現貨、品況與交易方式需向原賣家確認。</Text></View>
     <Text style={s.label}>商品說明</Text><Text style={s.text}>{sourceDescription(detail.summary)}</Text>
     <NativeDisclosure title="價格與來源資訊">
-     {facts&&<><Text style={s.text}>計價單位：{facts.priceUnitStatus==='unknown'?'原帖未明示，待詢問':'依原帖標示，仍需確認交付數量'}。</Text><Text style={s.text}>{facts.currencyStatus.includes('infer')?'幣別為情境推定，待原賣家確認。':'幣別依原帖證據標示。'}</Text><Text style={s.secondary}>{facts.sourceAccessNotice}</Text>{detail.dateBasis!=='FIRST_OBSERVED'&&<Text style={s.secondary}>{facts.originalDateLabel}</Text>}</>}
+     {facts&&<><Text style={s.text}>計價單位：{facts.priceUnitStatus==='unknown'?'還沒確認，請先問賣家':'依原帖標示，仍需確認交付數量'}。</Text><Text style={s.text}>{facts.currencyStatus.includes('infer')?'幣別為情境推定，待原賣家確認。':'幣別依原帖證據標示。'}</Text><Text style={s.secondary}>{facts.sourceAccessNotice}</Text>{detail.dateBasis!=='FIRST_OBSERVED'&&<Text style={s.secondary}>{facts.originalDateLabel}</Text>}</>}
      {detail.dateBasis==='FIRST_OBSERVED'?<Text style={s.secondary}>刊登日期未提供；首次查核 {chineseTime(detail.firstObservedAt!,'full')}</Text>:<Text style={s.secondary}>{postedText(day(detail.postedEarliestAt!),day(detail.postedLatestAt!))}</Text>}<Text style={s.secondary}>來源最後查核：{chineseTime(detail.checkedAt,'full')}</Text>
      {detail.photoCompleteness&&<Text style={s.secondary}>已提供 {detail.photoCompleteness.importedCount} 張可公開照片；{detail.photoCompleteness.status==='IMPORTED_COMPLETE'?'匯入時與來源照片數相符。':'照片完整性仍待確認，請核對原始來源。'}</Text>}
     </NativeDisclosure>

@@ -1,6 +1,6 @@
 import { mapPoint, MAP_VIEW, INSETS, clusterMapPoints, placeCountLabels, type MapCluster } from '../lib/sourceLeadMap';
 export { mapPoint };
-import { sourceLocationLabel, parseLead, parseLeadMap, parseLeadPage, isLocatedLead, type SourceLead, type LocatedSourceLead, type SourceMapPoint } from '../lib/sourceLeadData';
+import { sourceLocationLabel, parseLead, parseLeadMap, parseLeadPage, isLocatedLead, SOURCE_LEAD_CLOCK_SKEW_MS, type SourceLead, type LocatedSourceLead, type SourceMapPoint } from '../lib/sourceLeadData';
 import { sourceLeadNotice, sourceLeadText as text } from '../lib/sourceLeadCopy';
 import { sourceDescription } from '../lib/sourceDescription';
 import { sourceLeadPrice } from '../lib/sourceLeadPrice';
@@ -13,7 +13,7 @@ import { useNavigate, useSearchParams } from 'react-router-dom';
 // The server decides freshness (archive leads keep 14 days; DB records stay until a recheck withdraws them).
 export function currentLead(lead: Pick<SourceLead, 'postedEarliestAt' | 'postedLatestAt' | 'checkedAt'>, now = Date.now()) {
   const lower = Date.parse(lead.postedEarliestAt ?? ''), upper = Date.parse(lead.postedLatestAt ?? ''), checked = Date.parse(lead.checkedAt);
-  return Number.isFinite(lower) && Number.isFinite(upper) && Number.isFinite(checked) && lower <= upper && upper <= now && checked <= now;
+  return Number.isFinite(lower) && Number.isFinite(upper) && Number.isFinite(checked) && lower <= upper && upper <= now + SOURCE_LEAD_CLOCK_SKEW_MS && checked <= now + SOURCE_LEAD_CLOCK_SKEW_MS;
 }
 
 // The list is read a page at a time; the map does not wait for it.

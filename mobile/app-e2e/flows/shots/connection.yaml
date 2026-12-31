@@ -47,8 +47,11 @@ appId: ${APP}
 - tapOn:
     id: 'wishlist-tab-explore'
 - extendedWaitUntil:
-    visible: '查看商品：.*'
+    visible: '篩選商品'
     timeout: 30000
+- runScript:
+    file: ../shared/pause.js
+    env: { SECONDS: 3 }
 - assertNotVisible: '連線不穩.*'
 - takeScreenshot: ${PREFIX}-explore-normal
 - runScript:
@@ -81,8 +84,11 @@ appId: ${APP}
     file: ../shared/pause.js
     env: { SECONDS: 2 }
 - extendedWaitUntil:
-    visible: '查看商品：.*'
+    visible: '篩選商品'
     timeout: 30000
+- runScript:
+    file: ../shared/pause.js
+    env: { SECONDS: 3 }
 - takeScreenshot: ${PREFIX}-explore-tablet
 - runScript:
     file: ../shared/ask.js

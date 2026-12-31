@@ -211,8 +211,6 @@ export function MyListingsScreen({ api, apiUrl, userId, token, onClose, closeReq
       <Text accessibilityRole="header" style={s.heading}>我的商品</Text><View style={s.headerSpacer} accessibilityElementsHidden importantForAccessibility="no-hide-descendants" /></View>
     <ScrollView horizontal style={s.tabRail} showsHorizontalScrollIndicator={false} contentContainerStyle={s.tabs}>{MANAGEMENT_TABS.map(name => <Pressable key={name} accessibilityRole="tab" accessibilityState={{ selected: tab === name }}
       onPress={() => {if(name!==tab)leaveEditor(() => { setTab(name); setEditing(null); setExpiryId(null); });}} style={[s.tab, tab === name && s.activeTab]}><Text style={[s.tabText, tab === name && s.activeTabText]}>{name} ({rows.filter(item => managementTab(item, now) === name).length})</Text></Pressable>)}</ScrollView>
-    <ConnectionBanner text={!error && connection ? (connection === 'trouble'
-      ? READ_COPY.reconnecting[0] : READ_COPY[rows.length ? 'kept' : 'fresh'][0]) : ''} />
     {!!cursor && <Text style={s.summary}>本頁「{tab}」已載入 {visible.length} 件；全部狀態共已載入 {rows.length} 件，還有更多。</Text>}
     {!!notice && <Text accessibilityRole="alert" accessibilityLiveRegion="polite" style={s.notice}>{notice}</Text>}
     {!!error && <Text accessibilityRole="alert" style={s.error}>{error}</Text>}
@@ -273,7 +271,10 @@ export function MyListingsScreen({ api, apiUrl, userId, token, onClose, closeReq
       </View>}
       ListFooterComponent={<View style={s.footer}>{cursor && action('載入更多我的商品', () => load(cursor))}{reading && <ActivityIndicator accessibilityLabel="載入我的商品中" />}
         {action('重新載入', () => void load())}</View>} />
-  </KeyboardAvoidingView></SafeAreaView>;
+  </KeyboardAvoidingView>
+    <ConnectionBanner text={!error && connection ? (connection === 'trouble'
+      ? READ_COPY.reconnecting[0] : READ_COPY[rows.length ? 'kept' : 'fresh'][0]) : ''} />
+  </SafeAreaView>;
 }
 
 const s = StyleSheet.create({

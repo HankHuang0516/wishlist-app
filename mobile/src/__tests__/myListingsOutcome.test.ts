@@ -9,7 +9,8 @@ vi.mock('../iosTheme', () => ({
   iosColors: { white: '#fff' }, iosRadius: { pill: 999 },
   iosSpacing: { lg: 20, md: 16, xs: 8 }, iosType: { footnote: {} },
 }));
-const { CONNECTION_SLOT_HEIGHT } = await import('../ConnectionBanner');
+const { connectionNoticeText } = await import('../ConnectionBanner');
+const { READ_COPY } = await import('../readRetry');
 
 const INCOMPLETE = '我的商品資料不正確，請重新載入。';
 const before = { id: 'item-1', version: 3, status: 'ACTIVE' };
@@ -80,7 +81,12 @@ describe('a change whose answer is unknown', () => {
     expect(typed).toEqual({ title: '打到一半的名稱', price: '12' });
   });
 
-  it('斷線提示槽位高度固定，出現與收起不推動內容', () => {
-    expect(CONNECTION_SLOT_HEIGHT).toBeGreaterThanOrEqual(44);
+  it('只有連線不穩類進浮動提示，其他錯誤不進（照原位置完整顯示）', () => {
+    for (const key of ['reconnecting', 'kept', 'fresh'] as const)
+      expect(connectionNoticeText(READ_COPY[key][0])).toBe(READ_COPY[key][0]);
+    expect(connectionNoticeText(READ_COPY.shopGone[0])).toBe('');
+    expect(connectionNoticeText('賣場暫時無法讀取，請重新讀取。')).toBe('');
+    expect(connectionNoticeText('目前無法比對願望，請確認網路或登入後重新比對；這不代表沒有商品。')).toBe('');
+    expect(connectionNoticeText('')).toBe('');
   });
 });

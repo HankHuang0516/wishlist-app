@@ -27,6 +27,12 @@ export const android = {
     spawnSync('sleep', ['4']); adb('shell', 'cmd', 'statusbar', 'expand-notifications');
   },
   useProxy(port) { adb('shell', 'settings', 'put', 'global', 'http_proxy', port ? '10.0.2.2:' + port : ':0'); },
+  /** The same phone at another width, for screenshots: 360dp wide, a tablet, or back to itself. */
+  setSize(mode) {
+    if (mode === 'tablet') { adb('shell', 'wm', 'size', '1600x2560'); adb('shell', 'wm', 'density', '320'); }
+    else if (mode === 'phone') { adb('shell', 'wm', 'size', 'reset'); adb('shell', 'wm', 'density', '480'); }
+    else { adb('shell', 'wm', 'size', 'reset'); adb('shell', 'wm', 'density', 'reset'); }
+  },
   screen() { const bytes = adb('exec-out', 'screencap'), width = bytes.readUInt32LE(0), height = bytes.readUInt32LE(4); return { bytes, width, height, start: bytes.length - width * height * 4, row: width * 4 }; },
   keep(folder) { writeFileSync(path.join(folder, 'failed-screen.png'), adb('exec-out', 'screencap', '-p')); writeFileSync(path.join(folder, 'phone.log'), adb('logcat', '-d', '-t', '4000')); },
 };
@@ -54,6 +60,7 @@ export const iphone = {
     simctl('push', 'booted', this.id, file);
   },
   // The simulator has no setting of its own; it follows the Mac it runs on.
+  setSize() {},
   useProxy(port) {
     const service = run('networksetup', ['-listnetworkserviceorder']).toString().match(/^\(1\) (.+)$/m)[1];
     if (port) run('sudo', ['networksetup', '-setsecurewebproxy', service, '127.0.0.1', String(port)]);

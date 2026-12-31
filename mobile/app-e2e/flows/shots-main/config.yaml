@@ -1,0 +1,5 @@
+flows: ['[0-9]*.yaml']
+executionOrder:
+  continueOnFailure: false
+  flowsOrder:
+    - main 版：四個畫面平常與斷線截圖

@@ -1,0 +1,165 @@
+# The four screens the connection notice floats on, normal and offline, at 360dp wide
+# (plus 探索 on a tablet). Run on main and on the next App over the same made-up data,
+# so the normal shots can be compared point by point. Offline is the isolated server
+# answering nothing at all (/cut), as when the phone loses its network.
+appId: ${APP}
+---
+- runScript:
+    file: ../shared/ask.js
+    env: { ASK: '/size?mode=phone' }
+- runScript:
+    file: ../shared/pause.js
+    env: { SECONDS: 2 }
+- launchApp
+- extendedWaitUntil:
+    visible: '讓願望更靠近。'
+    timeout: 60000
+- extendedWaitUntil:
+    visible: '所有願望吻合的商品'
+    timeout: 30000
+- assertNotVisible: '連線不穩.*'
+- takeScreenshot: ${PREFIX}-home-normal
+- runScript:
+    file: ../shared/ask.js
+    env: { ASK: '/cut?on=1' }
+- scrollUntilVisible:
+    element: '重新比對'
+- tapOn: '重新比對'
+- extendedWaitUntil:
+    visible: '連線不穩，正在重新連線'
+    timeout: 30000
+- swipe:
+    start: 50%, 30%
+    end: 50%, 85%
+- swipe:
+    start: 50%, 30%
+    end: 50%, 85%
+- takeScreenshot: ${PREFIX}-home-offline
+- runScript:
+    file: ../shared/ask.js
+    env: { ASK: '/cut?on=0' }
+- scrollUntilVisible:
+    element: '重新比對'
+- tapOn: '重新比對'
+- extendedWaitUntil:
+    notVisible: '連線不穩.*'
+    timeout: 30000
+- tapOn:
+    id: 'wishlist-tab-explore'
+- extendedWaitUntil:
+    visible: '查看商品：.*'
+    timeout: 30000
+- assertNotVisible: '連線不穩.*'
+- takeScreenshot: ${PREFIX}-explore-normal
+- runScript:
+    file: ../shared/ask.js
+    env: { ASK: '/cut?on=1' }
+- tapOn: '篩選商品'
+- extendedWaitUntil:
+    visible: '套用篩選'
+    timeout: 10000
+- tapOn: '套用篩選'
+- extendedWaitUntil:
+    visible: '連線不穩，正在重新連線'
+    timeout: 30000
+- takeScreenshot: ${PREFIX}-explore-offline
+- runScript:
+    file: ../shared/ask.js
+    env: { ASK: '/cut?on=0' }
+- tapOn: '篩選商品'
+- extendedWaitUntil:
+    visible: '套用篩選'
+    timeout: 10000
+- tapOn: '套用篩選'
+- extendedWaitUntil:
+    notVisible: '連線不穩.*'
+    timeout: 30000
+- runScript:
+    file: ../shared/ask.js
+    env: { ASK: '/size?mode=tablet' }
+- runScript:
+    file: ../shared/pause.js
+    env: { SECONDS: 2 }
+- extendedWaitUntil:
+    visible: '查看商品：.*'
+    timeout: 30000
+- takeScreenshot: ${PREFIX}-explore-tablet
+- runScript:
+    file: ../shared/ask.js
+    env: { ASK: '/size?mode=phone' }
+- runScript:
+    file: ../shared/pause.js
+    env: { SECONDS: 2 }
+- tapOn:
+    id: 'wishlist-tab-account'
+- scrollUntilVisible:
+    element: '我的商品 · 閱覽與管理'
+- tapOn: '我的商品 · 閱覽與管理'
+- extendedWaitUntil:
+    visible: '草稿 .1.'
+    timeout: 20000
+- tapOn: '草稿 .1.'
+- extendedWaitUntil:
+    visible: '合成未公開草稿'
+    timeout: 20000
+- assertNotVisible: '連線不穩.*'
+- takeScreenshot: ${PREFIX}-my-normal
+- runScript:
+    file: ../shared/ask.js
+    env: { ASK: '/cut?on=1' }
+- scrollUntilVisible:
+    element: '重新載入'
+- tapOn: '重新載入'
+- extendedWaitUntil:
+    visible: '連線不穩，正在重新連線'
+    timeout: 30000
+- swipe:
+    start: 50%, 30%
+    end: 50%, 85%
+- swipe:
+    start: 50%, 30%
+    end: 50%, 85%
+- takeScreenshot: ${PREFIX}-my-offline
+- runScript:
+    file: ../shared/ask.js
+    env: { ASK: '/cut?on=0' }
+- scrollUntilVisible:
+    element: '重新載入'
+- tapOn: '重新載入'
+- extendedWaitUntil:
+    notVisible: '連線不穩.*'
+    timeout: 30000
+- tapOn: '關閉我的商品'
+- tapOn:
+    id: 'wishlist-tab-explore'
+- scrollUntilVisible:
+    element: '查看商品：${MEMBER}'
+    speed: 20
+- tapOn: '查看商品：${MEMBER}'
+- scrollUntilVisible:
+    element: '查看.*的賣場'
+- tapOn: '查看.*的賣場'
+- extendedWaitUntil:
+    visible: '販售中'
+    timeout: 20000
+- assertNotVisible: '連線不穩.*'
+- takeScreenshot: ${PREFIX}-seller-normal
+- runScript:
+    file: ../shared/ask.js
+    env: { ASK: '/cut?on=1' }
+- tapOn: '更新'
+- extendedWaitUntil:
+    visible: '連線不穩，正在重新連線'
+    timeout: 30000
+- takeScreenshot: ${PREFIX}-seller-offline
+- runScript:
+    file: ../shared/ask.js
+    env: { ASK: '/cut?on=0' }
+- tapOn: '更新'
+- extendedWaitUntil:
+    notVisible: '連線不穩.*'
+    timeout: 30000
+- tapOn: '返回'
+- runScript:
+    file: ../shared/ask.js
+    env: { ASK: '/size?mode=reset' }

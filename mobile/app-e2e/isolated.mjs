@@ -26,10 +26,12 @@ export async function startIsolated({ server, address, listen, certificate, atte
     env: { ...env, PORT: String(PORT), API_URL: address + '/api', CLIENT_URL: address, JWT_SECRET: randomBytes(32).toString('hex'), SOURCE_LEADS_PUBLIC_ENABLED: '1',
       LISTING_MEDIA_STORAGE_PROVIDER: 'local', LISTING_MEDIA_STORAGE_ROOT: path.join(folder, 'photos') } });
   // Two forwarding hops, as in production, so that the App has its own request limits.
-  let holding = false, dark = false;
+  let holding = false, dark = false, cut = false;
   const front = https.createServer({ key: readFileSync(path.join(certificate, 'server.key')), cert: readFileSync(path.join(certificate, 'server.crt')) }, (incoming, answer) => {
     const old = former && incoming.headers.host === new URL(former).host;
     if (former) appendFileSync(path.join(logs, `addresses-${attempt}.log`), `${incoming.headers.host} ${incoming.method} ${incoming.url.split('?')[0]}\n`);
+    // The connection is down: nothing is answered at all, as when the phone loses its network.
+    if (cut) return answer.destroy();
     // A message that leaves the phone and is never answered.
     if (holding && incoming.method === 'POST' && incoming.url.endsWith('/messages')) return answer.destroy();
     // The large photo of an outside item does not arrive.
@@ -51,7 +53,7 @@ export async function startIsolated({ server, address, listen, certificate, atte
       if (turn > 60 || child.exitCode !== null) throw new Error('隔離的伺服器沒有啟動');
       await wait(500);
     }
-    return { accounts, ...await addGoods(accounts), stop, hold: on => { holding = on; }, darken: on => { dark = on; } };
+    return { accounts, ...await addGoods(accounts), stop, hold: on => { holding = on; }, darken: on => { dark = on; }, cut: on => { cut = on; } };
   } catch (error) { stop(); throw error; }
 }
 

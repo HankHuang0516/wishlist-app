@@ -8,7 +8,7 @@ import { iosColors, iosRadius, iosShadow, iosSpacing, iosType, minimumTapSize } 
 import { keepReading, READ_COPY } from './readRetry';
 import { useNativeWake } from './steadyRead';
 import { groupedNumber } from '../shared/taiwanFormat';
-import { ConnectionBanner } from './ConnectionBanner';
+import { ConnectionBanner, connectionNoticeText } from './ConnectionBanner';
 
 type Actions = { onOpen: (product: DiscoveryProduct) => void; onMore: (wishId: number) => void };
 
@@ -75,18 +75,20 @@ export function WishHome({ api, apiUrl, onOpenProduct, onExplore, onWishes }: { 
     return () => { stopRead.current?.(); subscription.remove(); };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
-  return <ScrollView contentContainerStyle={s.content}>
+  return <View style={s.screen}><ScrollView style={s.screen} contentContainerStyle={s.content}>
     <Text style={s.title}>讓願望更靠近。</Text><Text style={s.body}>每個願望都已幫你比對所有商品。</Text>
     <Text style={s.sectionTitle}>所有願望吻合的商品</Text>
     <Text style={s.small}>站內刊登與公開來源都會自動比對，依願望名稱與預算排序；自己的刊登不列入買家推薦。圖片不直接比對，請核對型號與真偽。</Text>
     {loading && <ActivityIndicator accessibilityLabel="比對所有願望中" />}
-    <ConnectionBanner text={error} />
+    {!!error && !connectionNoticeText(error) && <Text accessibilityRole="alert" style={s.error}>{error}</Text>}
     {groups && <HomeWishMatches groups={groups} expanded={expanded} onToggle={id => setExpanded(old => old === id ? null : id)} onOpen={onOpenProduct} onMore={id => onExplore(id)} />}
     {!loading && !error && groups?.length === 0 && <View style={s.card}><Text style={s.heading}>先留下你的第一個願望</Text><Text style={s.body}>只有未完成、未隱藏的本人願望會參與配對。</Text><Pressable accessibilityRole="button" style={s.chip} onPress={onWishes}><Text style={s.body}>前往願望清單</Text></Pressable></View>}
     <Pressable accessibilityRole="button" disabled={loading} style={s.chip} onPress={() => void load()}><Text style={s.body}>重新比對</Text></Pressable>
-  </ScrollView>;
+  </ScrollView><ConnectionBanner text={connectionNoticeText(error)} /></View>;
 }
 const s = StyleSheet.create({
+  screen: { flex: 1 },
+  error: { color: iosColors.danger, ...iosType.subheadline },
   content: { paddingHorizontal: iosSpacing.lg, paddingTop: iosSpacing.xs, paddingBottom: iosSpacing.xxl, gap: 14 },
   title: { color: iosColors.label, ...iosType.largeTitle },
   sectionTitle: { color: iosColors.label, ...iosType.title2 },

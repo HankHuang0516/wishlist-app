@@ -13,6 +13,8 @@ import type { ListingLocation } from './listingLocation';
 import { iosColors, iosRadius, iosShadow, iosSpacing, iosType, minimumTapSize } from './iosTheme';
 import { MarketingAssistant } from './MarketingAssistant';
 import { listingShareMessage, listingShareUrl } from './listingShare';
+import { keepReading, READ_COPY } from './readRetry';
+import { useNativeWake } from './steadyRead';
 
 const NO_PLACE: ListingLocation = { county: '', district: '', latitude: '', longitude: '' };
 const placeOf = (item: ManagedListing): ListingLocation => item.location ? { county: item.location.county, district: item.location.district,
@@ -30,42 +32,76 @@ export function MyListingsScreen({ api, apiUrl, userId, token, onClose, closeReq
   const [menuId,setMenuId]=useState<string|null>(null);
   const [tab, setTab] = useState<ManagementTab>('在售');
   const [rows, setRows] = useState<ManagedListing[]>([]), [cursor, setCursor] = useState<string | null>(null);
-  const [loading, setLoading] = useState(false), [error, setError] = useState(''), [notice, setNotice] = useState('');
+  // `loading` is only a seller action (mutate) in flight: it disables the buttons. A read that is
+  // waiting to try again must never hold it, or 上下架 would stop answering while offline.
+  const [loading, setLoading] = useState(false), [reading, setReading] = useState(false),
+    [connection, setConnection] = useState<'' | 'trouble' | 'down'>(''),
+    [error, setError] = useState(''), [notice, setNotice] = useState('');
   const [editing, setEditing] = useState<string | null>(null), [title, setTitle] = useState(''),
     [description, setDescription] = useState(''), [price, setPrice] = useState('');
   const [place, setPlace] = useState<ListingLocation>(NO_PLACE), [placeOnMap, setPlaceOnMap] = useState(false);
   const [detailId, setDetailId] = useState<string | null>(null);
   const [expiryId, setExpiryId] = useState<string | null>(null),[expiryDate,setExpiryDate]=useState('');
   const alive = useRef(true), sequence = useRef(0), running = useRef(false);
+  const stopRead = useRef<(() => void) | null>(null), rowsRef = useRef<ManagedListing[]>([]);
+  // A read that lands while the seller is editing, choosing a date or in the action menu is held
+  // here and only shown once that is closed, so it cannot clear typed words or swap the item
+  // under their fingers. A mutate drops it: the seller's own newer answer wins.
+  const held = useRef<{ items: ManagedListing[]; nextCursor: string | null; next?: string } | null>(null);
+  const busyScreen = useRef(false);
+  busyScreen.current = editing !== null || expiryId !== null || menuId !== null;
+  const wake = useNativeWake(true);
 
-  async function load(next?: string) {
-    if (running.current) return;
-    running.current = true; setLoading(true); setError('');
-    const request = ++sequence.current;
-    try {
-      const page = parseManagedListingPage(await api<unknown>('/listings/mine?limit=50' + (next ? '&cursor=' + next : '')),
-        userId, apiUrl, __DEV__);
-      if (next && page.nextCursor === next) throw new ManagedListingError('商品分頁未前進，請重新載入。');
-      if (alive.current && request === sequence.current) {
-        setRows(old => next ? [...new Map([...old, ...page.items].map(item => [item.id, item])).values()] : page.items);
-        setCursor(page.nextCursor);
-      }
-    } catch (failure) {
-      if (alive.current && request === sequence.current) setError(failure instanceof ManagedListingError ? failure.message :
-        failure instanceof ApiError && failure.status === 401 ? '登入已失效，請重新登入。' : '無法取得我的商品，請確認連線後重試。');
-    } finally { running.current = false; if (alive.current && request === sequence.current) setLoading(false); }
+  function showPage(page: { items: ManagedListing[]; nextCursor: string | null }, next?: string) {
+    const merged = next ? [...new Map([...rowsRef.current, ...page.items].map(item => [item.id, item])).values()] : page.items;
+    rowsRef.current = merged; setRows(merged); setCursor(page.nextCursor);
   }
-  useEffect(() => { alive.current = true; void load(); return () => { alive.current = false; sequence.current++; }; }, []);
+  function dropRead() {
+    sequence.current++; stopRead.current?.(); stopRead.current = null; held.current = null;
+    if (alive.current) { setReading(false); setConnection(''); }
+  }
+  // Only this read tries again by itself (1, 3, 8 seconds, then every 30 seconds, at once back in
+  // front). What is already shown, and where the list is scrolled to, stays. 401 and 429 are the
+  // server's answer, not a lost connection, so keepReading reports them once and stops.
+  function load(next?: string) {
+    if (running.current) return;
+    dropRead(); setReading(true); setError('');
+    const request = sequence.current, gone = () => !alive.current || request !== sequence.current;
+    stopRead.current = keepReading(async get => {
+      const page = parseManagedListingPage(await get(signal =>
+        api<unknown>('/listings/mine?limit=50' + (next ? '&cursor=' + next : ''), { signal })), userId, apiUrl, __DEV__);
+      if (next && page.nextCursor === next) throw new ManagedListingError('商品分頁未前進，請重新載入。');
+      return page;
+    }, {
+      done: page => { if (gone()) return; stopRead.current = null; setReading(false); setConnection(''); setError('');
+        if (busyScreen.current) held.current = { ...page, next }; else showPage(page, next); },
+      failed: failure => { if (gone()) return; setReading(false); setConnection('');
+        setError(failure instanceof ManagedListingError ? failure.message :
+          failure instanceof ApiError && failure.status === 401 ? '登入已失效，請重新登入。' : '無法取得我的商品，請確認連線後重試。'); },
+      trouble: () => { if (!gone()) setConnection('trouble'); },
+      down: () => { if (gone()) return; setReading(false); setError(''); setConnection('down'); },
+    }, wake);
+  }
+  useEffect(() => { alive.current = true; load();
+    return () => { alive.current = false; sequence.current++; stopRead.current?.(); stopRead.current = null; }; }, []);
+  // The held read is shown as soon as editing, the date choice and the menu are all closed.
+  useEffect(() => { if (busyScreen.current || !held.current) return;
+    const page = held.current; held.current = null; showPage(page, page.next); }, [editing, expiryId, menuId]);
 
+  // A change is sent exactly once, whatever happens to it: it never goes through keepReading.
+  // Starting one cancels any read still waiting to try again, so a late read cannot overwrite
+  // the seller's own result.
   async function mutate(item: ManagedListing, path: string, method: 'POST' | 'PATCH' | 'PUT', body: object,
     expectedStatus: ManagedListing['status'] | null, success: string) {
     if (running.current) return;
+    dropRead();
     running.current = true; setLoading(true); setError(''); setNotice('');
     try {
       const updated = parseManagedListing(await api<unknown>(path, { method, body: JSON.stringify(body) }), userId, apiUrl, __DEV__);
       if (updated.id !== item.id || updated.version !== item.version + 1 || expectedStatus && updated.status !== expectedStatus)
         throw new ManagedListingError('伺服器回傳版本或狀態不符，請重新載入。');
-      if (alive.current) { setRows(old => old.map(row => row.id === item.id ? updated : row)); setEditing(null); setExpiryId(null); setNotice(success); }
+      if (alive.current) { rowsRef.current = rowsRef.current.map(row => row.id === item.id ? updated : row);
+        setRows(rowsRef.current); setEditing(null); setExpiryId(null); setNotice(success); }
     } catch (failure) {
       if (alive.current) setError(failure instanceof ApiError && failure.status === 409 ? '商品已被更新；請重新載入後再操作。' :
         failure instanceof ManagedListingError ? failure.message : '操作結果尚未確認，請重新載入最新狀態；勿連續重送。');
@@ -153,6 +189,8 @@ export function MyListingsScreen({ api, apiUrl, userId, token, onClose, closeReq
     {!!cursor && <Text style={s.summary}>本頁「{tab}」已載入 {visible.length} 件；全部狀態共已載入 {rows.length} 件，還有更多。</Text>}
     {!!notice && <Text accessibilityLiveRegion="polite" style={s.notice}>{notice}</Text>}
     {!!error && <Text accessibilityRole="alert" style={s.error}>{error}</Text>}
+    {!error && !!connection && <View pointerEvents="none" style={s.connectionRow}><Text accessibilityLiveRegion="polite" style={s.connection}>{connection === 'trouble'
+      ? READ_COPY.reconnecting[0] : READ_COPY[rows.length ? 'kept' : 'fresh'][0]}</Text></View>}
     {menuId&&(()=>{const item=rows.find(row=>row.id===menuId);if(!item)return null;const available=managementTab(item,now)!=='已失效',actions:NativeMenuAction[]=[];
  const add=(label:string,run:()=>void,destructive=false)=>actions.push({label,destructive,onPress:()=>{setMenuId(null);run();}});
  if(listingShareUrl(item,apiUrl,__DEV__))add('分享連結',()=>void share(item));
@@ -167,7 +205,7 @@ export function MyListingsScreen({ api, apiUrl, userId, token, onClose, closeReq
  }
  return <NativeActionMenu title={item.title} actions={actions} onClose={()=>setMenuId(null)}/>;})()}
     <FlatList data={visible} keyExtractor={item => item.id} keyboardShouldPersistTaps="handled" keyboardDismissMode={Platform.OS==='ios'?'interactive':'on-drag'} contentContainerStyle={s.list}
-      ListEmptyComponent={!loading ? <Text style={s.muted}>這個狀態目前沒有已載入商品{cursor ? '；可繼續載入更多。' : '。'}</Text> : null}
+      ListEmptyComponent={!reading && !connection && !error ? <Text style={s.muted}>這個狀態目前沒有已載入商品{cursor ? '；可繼續載入更多。' : '。'}</Text> : null}
       renderItem={({ item }) => <View style={s.card}>
         <View style={s.cardTop}><View style={s.photoShell}>{item.media[0] ? <PrivateListingPhoto thumbnailUrl={item.media[0].thumbnailUrl} apiUrl={apiUrl} token={token}
           label={`${item.title}商品縮圖`} style={s.photo} /> : <View style={s.photo}><Text style={s.muted}>無照片</Text></View>}</View>
@@ -208,7 +246,7 @@ export function MyListingsScreen({ api, apiUrl, userId, token, onClose, closeReq
               onApproved={() => load()} />}</View>}
         {expiryId === item.id && <View style={s.editor}><Text style={s.subheading}>選擇新的失效日期</Text>{expiryDate?<><Text style={s.body}>已選日期：{expiryDate}</Text><View style={s.actions}>{action('取消延長',()=>setExpiryId(null))}{action('重新選擇日期',()=>setExpiryDate(''))}{action('確認延長',()=>extend(item,expiryDate))}</View></>:<ListingExpiryPicker value={earliestExtensionDate(item.expiresAt)} minimumDateValue={earliestExtensionDate(item.expiresAt)} onApply={date => extend(item, date)} onCancel={() => setExpiryId(null)} />}</View>}
       </View>}
-      ListFooterComponent={<View style={s.footer}>{cursor && action('載入更多我的商品', () => void load(cursor))}{loading && <ActivityIndicator accessibilityLabel="載入我的商品中" />}
+      ListFooterComponent={<View style={s.footer}>{cursor && action('載入更多我的商品', () => load(cursor))}{reading && <ActivityIndicator accessibilityLabel="載入我的商品中" />}
         {action('重新載入', () => void load())}</View>} />
   </KeyboardAvoidingView></SafeAreaView>;
 }
@@ -248,4 +286,7 @@ const s = StyleSheet.create({
   description: { height: 110, textAlignVertical: 'top' }, footer: { gap: iosSpacing.sm, alignItems: 'center', padding: iosSpacing.md },
   notice: { ...iosType.footnote, color: iosColors.brand, backgroundColor: iosColors.brandSoft, marginHorizontal: iosSpacing.lg, padding: iosSpacing.sm, borderRadius: iosRadius.control },
   error: { ...iosType.footnote, color: iosColors.danger, backgroundColor: iosColors.dangerSoft, marginHorizontal: iosSpacing.lg, padding: iosSpacing.sm, borderRadius: iosRadius.control },
+  // Over the list, not in it: appearing must not move what is shown or where it is scrolled to.
+  connectionRow: { position: 'absolute', top: 108, left: iosSpacing.lg, right: iosSpacing.lg, zIndex: 10, alignItems: 'center' },
+  connection: { ...iosType.footnote, color: iosColors.white, backgroundColor: 'rgba(41,37,36,0.94)', paddingHorizontal: iosSpacing.md, paddingVertical: iosSpacing.xs, borderRadius: iosRadius.pill, overflow: 'hidden', textAlign: 'center' },
 });

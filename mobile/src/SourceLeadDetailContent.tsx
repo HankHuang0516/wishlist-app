@@ -34,7 +34,7 @@ export function SourceLeadDetailContent({api,apiUrl,detail,error,onBack,onOrigin
    <View style={s.body}>
     <Text style={s.badge}>{new URL(detail.canonicalUrl).hostname.replace(/^www\./,'')} · 庫存待確認</Text>
     <ScamLabel url={detail.scamCaseUrl} detail/><Text accessibilityRole="header" style={s.title}>{detail.title}</Text><Text style={s.price}>{sourcePriceLabel(facts)}</Text><ProductRetailPriceInfo api={api} apiUrl={apiUrl} kind="source" id={detail.id} title={detail.title} priceText={facts?.priceText}/>
-    <Text style={s.secondary}>{location?location+' · ':''}{sourceLocationLabel(detail)}，非現貨所在地</Text>
+    <Text style={s.secondary}>{location?location+' · ':''}{sourceLocationLabel(detail)}{detail.locationPrecision==='CONTACT_FOR_LOCATION'?'':'，非現貨所在地'}</Text>
     <NativeProductActions product={{kind:'source',id:detail.id,title:detail.title}} price={sourcePriceLabel(facts)} apiUrl={apiUrl}/>
     <View style={s.interest}><ProductInterest kind="source" id={detail.id}/></View>
     <View style={s.notice}><Ionicons name="information-circle-outline" size={21} color={iosColors.warning}/><Text style={s.noticeText}>這是公開商品線索。現貨、品況與交易方式需向原賣家確認。</Text></View>

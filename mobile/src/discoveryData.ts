@@ -21,6 +21,12 @@ function mediaUrl(v:unknown,apiUrl:string,allowLocal:boolean):string{
  if(!raw||raw.startsWith('//')||u.username||u.password||u.protocol!=='https:'&&!(u.origin===base.origin&&base.protocol==='http:'&&u.protocol==='http:'))throw new DiscoveryDataError();
  return u.href;
 }
+/** The area line of a product. 「沒寫地區」 only of a post somebody read for it; a member listing, or a reference whose text says so, has no original post to send anyone to. */
+export function productArea(p:Pick<DiscoveryProduct,'kind'|'county'|'district'|'description'>):string{
+  if(p.county)return `${p.county} ${p.district??''}`.trim();
+  if(p.kind==='listing'||p.description.includes('地區未提供，能不能寄送'))return '地區未提供';
+  return p.description.includes('看過原貼文，賣家沒寫地區')?'賣家沒寫地區':'地區請看原貼文';
+}
 /** One product of a discovery answer, checked the way the explore list checks it. */
 export function parseNativeDiscoveryProduct(raw:unknown,apiUrl:string,allowLocal=false,mapPresentation=false):DiscoveryProduct{
   const p=object(raw);if(!['listing','source','external'].includes(p.kind as string)||!uuid(p.id)||p.key!==p.kind+':'+p.id||!Array.isArray(p.photos)||p.photos.length>32||typeof p.priceUnitVerified!=='boolean'||p.price!==null&&(typeof p.price!=='number'||!Number.isFinite(p.price)||p.price<0)||!['PUBLISHED','SOURCE_POST_RANGE','COLLECTED'].includes(p.dateBasis as string))throw new DiscoveryDataError();

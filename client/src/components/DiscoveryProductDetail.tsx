@@ -12,6 +12,9 @@ import RetailPriceNote from './RetailPriceNote';
 import ProductSaveShare from './ProductSaveShare';
 const say = (zh: string, en: string) => getDisplayLocale().startsWith('zh') ? zh : en;
 const price = (item: DiscoveryProduct) => productPrice(item, say('價格待詢問', 'Ask for price'));
+// A member's own listing has no original post to send anyone to. Nobody says 「沒寫」 of a post that was not read for it.
+const noArea = (item: DiscoveryProduct) => item.kind === 'listing' || !item.canonicalUrl ? say('地區未提供', 'Area not provided')
+  : item.description.includes('看過原貼文，賣家沒寫地區') ? say('賣家沒寫地區', 'The seller gave no area') : say('地區請看原貼文', 'Check the original post for the area');
 const condition = (item: DiscoveryProduct) => productCondition(item);
 export function DiscoveryPhoto({ src, title }: { src: string | null; title: string }) {
   return <PhotoImage key={src ?? 'no-photo'} src={src} title={title} />;
@@ -50,7 +53,7 @@ export default function DiscoveryProductDetail({ item }: { item: DiscoveryProduc
           <ProductInterest kind={item.kind} id={item.id} />
         </div>
         <section className="space-y-2"><h4 className="font-semibold text-stone-900">{say('商品說明', 'Item description')}</h4><p className="discovery-detail-description">{item.kind === 'source' ? sourceDescription(item.description) : item.description}</p></section>
-        <section className="rounded-2xl border border-stone-200 p-4"><h4 className="mb-2 flex items-center gap-2 font-semibold"><MapPin size={16} aria-hidden="true" />{say('狀況與地點', 'Condition & location')}</h4><p className="text-sm leading-6 text-stone-700">{condition(item)} · {item.county ?? say('賣家沒寫地區', 'Area not stated')}{item.district ? ' ' + item.district : ''}</p>{!onSite && item.county && <p className="mt-1 text-xs leading-5 text-stone-500">{say('這是大概的地區，不是取貨地點。', 'An approximate area, not a pickup point.')}</p>}</section>
+        <section className="rounded-2xl border border-stone-200 p-4"><h4 className="mb-2 flex items-center gap-2 font-semibold"><MapPin size={16} aria-hidden="true" />{say('狀況與地點', 'Condition & location')}</h4><p className="text-sm leading-6 text-stone-700">{condition(item)} · {item.county ?? noArea(item)}{item.district ? ' ' + item.district : ''}</p>{!onSite && item.county && <p className="mt-1 text-xs leading-5 text-stone-500">{say('這是大概的地區，不是取貨地點。', 'An approximate area, not a pickup point.')}</p>}</section>
         <section className="space-y-2 border-t border-stone-100 pt-4"><h4 className="font-semibold">{say('來源與日期', 'Source & date')}</h4><DateLine item={item} /></section>
       </div>
     </div>

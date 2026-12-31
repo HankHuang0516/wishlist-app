@@ -189,3 +189,10 @@ it('choosing a city filters the list to that city only (#1190 return)', async ()
   fireEvent.click(screen.getByRole('button', { name: '看全部地點' }));
   expect(await screen.findByRole('button', { name: '查看 高雄商品' })).toBeTruthy();
 });
+
+it('currentLead tolerates a clock up to five minutes behind the server',()=>{
+ const now=Date.now(),ahead=(ms:number)=>new Date(now+ms).toISOString();
+ for(const ms of [17_000,299_000,300_000])expect(currentLead({...lead(),postedLatestAt:ahead(ms),checkedAt:ahead(ms)},now)).toBe(true);
+ for(const patch of [{checkedAt:ahead(301_000)},{postedLatestAt:ahead(301_000)},{checkedAt:'not-a-date'},{postedEarliestAt:ahead(60_000),postedLatestAt:ahead(0)}])
+  expect(currentLead({...lead(),...patch},now)).toBe(false);
+});

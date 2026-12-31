@@ -51,6 +51,8 @@ export type SourceLead = {
         licenseUrl: string;
     } | null;
 };
+// A phone clock can lag the server; freshly checked leads stay open within this skew (same 5 minutes as external listings).
+export const SOURCE_LEAD_CLOCK_SKEW_MS = 5 * 60_000;
 const obj = (v: unknown): Record<string, any> => { if (!v || typeof v !== 'object' || Array.isArray(v))
     throw new Error('線索格式錯誤'); return v as Record<string, any>; };
 export function sourceLeadCutoff(now = Date.now()) { const [y, m, d] = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Taipei', year: 'numeric', month: '2-digit', day: '2-digit' }).format(now).split('-').map(Number); const first = new Date(Date.UTC(y, m - 3, 1)), end = new Date(Date.UTC(first.getUTCFullYear(), first.getUTCMonth() + 1, 0)).getUTCDate(); return Date.UTC(first.getUTCFullYear(), first.getUTCMonth(), Math.min(d, end)) - 8 * 3600000; }
@@ -77,7 +79,7 @@ export function parseLead(v: unknown): SourceLead { const r = obj(v); const cont
  if (r.dateBasis !== undefined || r.firstObservedAt !== undefined) {
   if (!observed || !contact || u.hostname !== 'shopee.tw' || !(/^\/product\/[1-9][0-9]*\/[1-9][0-9]*$/.test(u.pathname) || /^\/[^/]+-i\.[1-9][0-9]*\.[1-9][0-9]*$/.test(u.pathname)) || r.postedEarliestAt !== null || r.postedLatestAt !== null || typeof r.firstObservedAt !== 'string' || !Number.isFinite(Date.parse(r.firstObservedAt)) || Date.parse(r.firstObservedAt) > Date.parse(r.checkedAt) || r.publicFacts?.originalDateLabel !== '刊登日期未提供；首次查核 ' + r.firstObservedAt) throw new Error('來源查核日期格式錯誤');
  }
- const times = [observed ? r.firstObservedAt : r.postedEarliestAt, observed ? r.firstObservedAt : r.postedLatestAt, r.checkedAt].map(Date.parse); if (times.some(v => !Number.isFinite(v)) || times[0] > times[1] || times[1] > Date.now() || times[2] > Date.now())
+ const times = [observed ? r.firstObservedAt : r.postedEarliestAt, observed ? r.firstObservedAt : r.postedLatestAt, r.checkedAt].map(Date.parse); if (times.some(v => !Number.isFinite(v)) || times[0] > times[1] || times[1] > Date.now() + SOURCE_LEAD_CLOCK_SKEW_MS || times[2] > Date.now() + SOURCE_LEAD_CLOCK_SKEW_MS)
     throw new Error('線索日期失效'); return r as SourceLead; }
 export function parseLeadPage(v: unknown) { const r = obj(v); if (typeof r.enabled !== 'boolean' || !Array.isArray(r.items) || r.items.length > 25 || !(r.nextCursor === null || uuid(r.nextCursor)) || (!r.enabled && (r.items.length || r.nextCursor !== null)))
     throw new Error('線索分頁錯誤'); const items = r.items.map(parseLead); if (new Set(items.map((r: SourceLead) => r.id)).size !== items.length)

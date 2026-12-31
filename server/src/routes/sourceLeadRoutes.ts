@@ -188,7 +188,6 @@ export function createSourceLeadAdmin(getCredential: () => unknown = () => proce
                 if (object(r.lead.sellerRoute).routeKind !== undefined && !serverWritten(r.lead)) throw new LeadError('PUBLIC_COMMENT_IDENTITY_RECHECK_REQUIRED');
                 if (!serverWritten(r.lead) && transferSnapshot(r.lead,r.events as unknown as LeadEvent[]).questions.some(e=>privateContactField({title:e.text??''}))) throw new LeadError('PRIVATE_CONTACT_NOT_FORWARDED');
                 const snapshot = transferSnapshot(r.lead, r.events as unknown as LeadEvent[]), payloadHash = digest(snapshot), prior = r.delivery ? object(r.delivery) : null, outboundQuestions=pendingRoundQuestions(snapshot,r.delivery);
-                if(!outboundQuestions.length)throw new LeadError('NO_NEW_QUESTION_FOR_ROUND');
                 // After Wishlist.AI could not comment on this post, the round goes out as 兩隻小豬 only.
                 if (prior?.fallbackFrom && object(r.lead.sellerRoute).actingPageId === prior.fallbackFrom) throw new LeadError('FALLBACK_IDENTITY_REQUIRED');
                 // Re-prepare (board 1449): only an expired, unsent reservation, only with fresh proof the
@@ -211,6 +210,9 @@ export function createSourceLeadAdmin(getCredential: () => unknown = () => proce
                     if (old.id === b.requestId) throw new LeadError(b.reprepareProof === undefined ? 'TRANSFER_ALREADY_RESERVED_OR_CLOSED' : 'REPREPARE_NEW_REQUEST_ID_REQUIRED');
                     reprepare = { proof: parseNotSentProof(b.reprepareProof, old.id) };
                 } else if (b.reprepareProof !== undefined) throw new LeadError('REPREPARE_NOT_ALLOWED');
+                // After the re-prepare state checks: a cancelled room has no pending question, but a
+                // re-prepare attempt there must still answer REPREPARE_NOT_ALLOWED, not this.
+                if(!outboundQuestions.length)throw new LeadError('NO_NEW_QUESTION_FOR_ROUND');
                 if ((reprepare ? r.consentHash !== payloadHash : r.state !== 'WAITING_ROUTE' || r.consentHash !== payloadHash) || r.leadContentHash !== r.lead.contentHash || !leadCurrent(r.lead) || !routeCurrent(r.lead))
                     throw new LeadError('CURRENT_CONSENT_AND_ROUTE_REQUIRED');
                 if(deliveryHistory(prior).some(r=>r.reservation.id===b.requestId)||supersededReservation(prior,b.requestId))throw new LeadError('OLD_ROUND_RESERVATION');

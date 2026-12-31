@@ -65,6 +65,15 @@ describe('chat inbox scroll and navigation regression', () => {
     expect(props.onSourceChatChange).toHaveBeenCalledWith(props.sourceThreads[24].context);
   });
 
+  it('shows the settled short line for a waiting transfer (board 1459)', () => {
+    const props = fixture();
+    props.sourceThreads = [{ ...thread(0), state: 'TRANSFER_RESERVED' }];
+    const list = ChatInboxList(props) as Element;
+    const ai = list.props.renderItem({ item: list.props.sections[1].data[0] }) as Element;
+    expect(text(ai)).toContain('Wishlist AI · 已收到，正在幫你問賣家');
+    expect(text(ai)).not.toContain('查看問題與下一步');
+  });
+
   it('keeps pagination and refresh actions inside the shared scroll content', () => {
     const props = fixture(), list = ChatInboxList(props) as Element;
     for (const section of list.props.sections) {

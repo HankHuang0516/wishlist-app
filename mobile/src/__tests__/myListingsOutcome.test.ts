@@ -5,6 +5,10 @@ vi.mock('react-native', () => ({
   Text: 'Text', View: 'View',
   StyleSheet: { create: (styles: unknown) => styles },
 }));
+vi.mock('../iosTheme', () => ({
+  iosColors: { white: '#fff' }, iosRadius: { pill: 999 },
+  iosSpacing: { lg: 20, md: 16, xs: 8 }, iosType: { footnote: {} },
+}));
 const { CONNECTION_SLOT_HEIGHT } = await import('../ConnectionBanner');
 
 const INCOMPLETE = '我的商品資料不正確，請重新載入。';

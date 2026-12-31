@@ -58,6 +58,7 @@ import { startMediaErasureWorker, startOldPhotoWorker } from './lib/mediaErasure
 import { startEclawRecognitionWorker } from './lib/eclawRecognitionQueue';
 import { startPublicCatalogWorker } from './lib/publicCatalog';
 import { startGiftWatchWorker } from './lib/giftWatch';
+import { startProductViewCounts } from './lib/productViewCounts';
 
 import helmet from 'helmet';
 import prisma from './lib/prisma';
@@ -276,4 +277,13 @@ const stopEclawRecognitionWorker = startEclawRecognitionWorker();
 const stopExternalCandidateExpiryWorker = startExternalCandidateExpiryWorker();
 const stopPublicCatalogWorker = startPublicCatalogWorker();
 const stopGiftWatchWorker = startGiftWatchWorker();
-server.once('close', () => { stopGiftWatchWorker(); stopPublicCatalogWorker(); stopBillingWorker(); stopPushWorker(); stopMediaErasureWorker(); stopOldPhotoWorker(); stopEclawRecognitionWorker(); stopExternalCandidateExpiryWorker(); });
+const stopProductViewCounts = startProductViewCounts();
+server.once('close', () => { void stopProductViewCounts(); stopGiftWatchWorker(); stopPublicCatalogWorker(); stopBillingWorker(); stopPushWorker(); stopMediaErasureWorker(); stopOldPhotoWorker(); stopEclawRecognitionWorker(); stopExternalCandidateExpiryWorker(); });
+// 商品瀏覽次數 accumulate in memory (board 1447): write what is left before the process goes away.
+// The flush never throws and is given a few seconds at most, so shutdown is not held up by it.
+for (const signal of ['SIGTERM', 'SIGINT'] as const) {
+  process.once(signal, () => {
+    void Promise.race([stopProductViewCounts(), new Promise(resolve => setTimeout(resolve, 5_000))])
+      .finally(() => process.exit(0));
+  });
+}

@@ -9,6 +9,7 @@ import {Search,SlidersHorizontal,MapPin,LayoutGrid,List,ChevronDown,ArrowUpRight
 import {useAuth} from '../context/AuthContext';
 import {api,ApiFailure} from '../lib/marketplaceApi';
 import {publicReadAs} from '../lib/publicRead';
+import {useReportProductView} from '../lib/productView';
 import {useGoBack,useHistoryPanel,useLeftBehind} from '../lib/goBack';
 import {marketplaceOrigin} from '../lib/marketplaceUrl';
 import {productOrigin} from '../lib/sourcePlatform';
@@ -164,6 +165,8 @@ function DiscoverySession(){
     void publicReadAs<unknown>(token,`/discovery/products/${kind}/${id}`,{signal:c.signal}).then(raw=>{const found=parseDiscovery(raw).items[0];if(c.signal.aborted)return;if(found?.key!==openKey)throw Error('Other product');setDetail(found);}).catch(()=>{if(!c.signal.aborted)setOpenRead({key:openKey,failed:true,attempt:openAttempt});});
     return()=>c.abort();},[openKey,openInPage,pageSettled,openAttempt,token]);
   const openFailed=!!openKey&&openRead?.key===openKey&&openRead.failed&&detail?.key!==openKey&&!openInPage;
+  // 商品瀏覽次數: one report when the detail dialog is actually showing this product.
+  useReportProductView(detail?.kind,detail?.id,!!detail&&detail.key===openKey);
   // An opened map stack is a step too: Back collapses it and stays on the map, one more Back leaves the map. Collapsing it any
   // other way takes the same step back. A step whose stack is gone (after a reload, or back from another page) is taken back by itself.
   const [stackOpen,setStackOpen]=useState(false);

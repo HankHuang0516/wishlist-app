@@ -9,6 +9,7 @@ import { parsePublicListing, type PublicListing } from '../lib/listingSearch';
 import { ApiFailure, publicApi, withRequestTimeout } from '../lib/marketplaceApi';
 import { publicListingText as text, publicListingPhotoLabel, publicListingPrice, publicListingTime, type PublicListingCopyKey } from '../lib/publicListingCopy';
 import { marketplaceOrigin } from '../lib/marketplaceUrl';
+import { useReportProductView } from '../lib/productView';
 import ProductActionsWeb from '../components/ProductActionsWeb';
 import ListingReportWeb from '../components/ListingReportWeb';
 import { getDisplayLocale } from '../utils/localization';
@@ -76,6 +77,8 @@ function PublicListingSession({ id, token, userId }: { id?: string; token: strin
     return () => { window.clearInterval(timer); document.removeEventListener('visibilitychange', check); };
   }, []);
 
+  // 商品瀏覽次數: one report once the listing is on screen.
+  useReportProductView('listing', listing?.id, state === 'ready' && !!listing);
   function reloadItem() {
     if (shareGate.current) return;
     setAttempt(value => value + 1);

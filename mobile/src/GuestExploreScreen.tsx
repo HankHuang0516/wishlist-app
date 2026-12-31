@@ -14,6 +14,7 @@ import { SafeAreaModal } from './SafeAreaModal';
 import { parsePublicListing, type PublicListing } from './listingSearch';
 import { discoveryPrice, parseNativeDiscovery, type DiscoveryProduct } from './discoveryData';
 import { ProductRetailPriceInfo } from './ProductRetailPriceInfo';
+import { useReportProductView } from './productView';
 import { ScamLabel } from './ScamLabel';
 import { parseStorefront, type Storefront } from './storefrontData';
 import { iosColors as c } from './iosTheme';
@@ -27,6 +28,9 @@ export function GuestExploreScreen({ apiUrl, active, onSignIn }: { apiUrl: strin
   const generation = useRef(0), alive = useRef(true);
   useEffect(() => { alive.current = true; return () => { alive.current = false; generation.current++; }; }, []);
   const signIn = useCallback(() => onSignIn(), [onSignIn]);
+  // 商品瀏覽次數: the inline source/external detail (a listing reports from ListingDetailContent).
+  useReportProductView(apiUrl, detail && 'kind' in detail ? detail.kind : '', detail?.id ?? '',
+    active && !storefront && !!detail && 'kind' in detail);
   async function open(product: DiscoveryProduct) {
     const seq = ++generation.current;
     const value = product.kind === 'listing'

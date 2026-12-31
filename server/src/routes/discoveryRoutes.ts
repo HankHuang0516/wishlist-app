@@ -8,6 +8,7 @@ import {catalogCounties,catalogDiscoveryPage,catalogProduct,catalogReady} from '
 import {privateStorePreviewProducts} from '../lib/privateStorePreview';
 import {warmThumbnails} from '../lib/mediaWarm';
 import {shownProducts} from '../lib/noAreaCopy';
+import {productViews,shouldCountProductView} from '../lib/productViewCounts';
 
 async function withRetailReferences(products: Awaited<ReturnType<typeof loadDiscovery>>) {
   const references=await retailReferences(products);
@@ -67,17 +68,41 @@ export function createDiscoveryRoutes() {
   });
   router.get('/cp',read);
   // Recheck current public eligibility and the exact model binding, without running AI.
+  const productKeyOf=(req:any)=>{
+    if(Object.keys(req.query).length||!['listing','source','external'].includes(req.params.kind)||
+        !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(req.params.id))
+      throw new DiscoveryError(400,'INVALID_DISCOVERY_QUERY');
+    return req.params.kind+':'+req.params.id.toLowerCase();
+  };
+  const findProduct=async(req:any,key:string)=>{
+    const now=new Date(),viewer=(req as AuthRequest).user?.id;
+    const direct=await privateStorePreviewProducts(viewer,now,false)===null;
+    const product=direct&&await catalogReady(now)?await catalogProduct(key,now,true):(await loadDiscovery(now,false,viewer,direct)).find(p=>p.key===key);
+    return {product,direct};
+  };
   router.get('/products/:kind/:id',async(req,res)=>{
     try {
-      if(Object.keys(req.query).length||!['listing','source','external'].includes(req.params.kind)||
-          !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(req.params.id))
-        throw new DiscoveryError(400,'INVALID_DISCOVERY_QUERY');
-      const key=req.params.kind+':'+req.params.id.toLowerCase(),now=new Date(),viewer=(req as AuthRequest).user?.id;
-      const direct=await privateStorePreviewProducts(viewer,now,false)===null;
-      const product=direct&&await catalogReady(now)?await catalogProduct(key,now,true):(await loadDiscovery(now,false,viewer,direct)).find(p=>p.key===key);
+      const {product}=await findProduct(req,productKeyOf(req));
       if(!product)throw new DiscoveryError(404,'DISCOVERY_PRODUCT_UNAVAILABLE');
       const page=discoveryPage(await withRetailReferences([product]),discoveryQuery({}));
       return res.json({...page,items:shownProducts(page.items)});
+    } catch(e) {return res.status(e instanceof DiscoveryError?e.status:503).json({errorCode:e instanceof DiscoveryError?e.code:'DISCOVERY_UNAVAILABLE'});}
+  });
+  // 商品瀏覽次數 (board 1447): the client sends this once after the detail is on screen. Counting the
+  // GET above instead would double-count one open, because the retail-price note inside the detail
+  // reads the same product again, and the server cannot tell that read from a second open. Only the
+  // count is kept (productViewCounts.ts): no account, IP, device, browser string or referrer is
+  // stored or logged, bots/tools/opted-out visitors are not counted, and a product that is not
+  // publicly there is not counted. The answer is empty, so no client version reads anything new.
+  router.post('/products/:kind/:id/view',async(req,res)=>{
+    try {
+      const key=productKeyOf(req);
+      if(!shouldCountProductView(req.headers))return res.status(204).end();
+      const {product,direct}=await findProduct(req,key);
+      if(!product)throw new DiscoveryError(404,'DISCOVERY_PRODUCT_UNAVAILABLE');
+      // A private store preview is not a public open.
+      if(direct)productViews.record(key);
+      return res.status(204).end();
     } catch(e) {return res.status(e instanceof DiscoveryError?e.status:503).json({errorCode:e instanceof DiscoveryError?e.code:'DISCOVERY_UNAVAILABLE'});}
   });
   router.post('/cp-evaluations',authenticateToken,rateLimit({windowMs:10*60_000,limit:2,keyGenerator:(req:AuthRequest)=>'cp-owner-'+req.user!.id,standardHeaders:true,legacyHeaders:false,message:{errorCode:'CP_RATE_LIMIT'}}),async(req:AuthRequest,res)=>{

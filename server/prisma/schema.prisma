@@ -1489,3 +1489,15 @@ model PublicCatalogState {
   updatedAt   DateTime  @default(now())
 }
 
+
+// 商品瀏覽次數 (board 1447): opens of a public product's detail per Taipei day, for internal
+// ordering only. Only these three columns exist: nothing identifies who viewed. Rows older than
+// 90 days are deleted daily in small batches (server/src/lib/productViewCounts.ts).
+model ProductViewDaily {
+  productKey String
+  day        String
+  views      Int    @default(0)
+
+  @@id([productKey, day])
+  @@index([day])
+}

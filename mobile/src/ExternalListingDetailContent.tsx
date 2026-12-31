@@ -1,5 +1,6 @@
 import {createApi} from './api';
 import {ProductRetailPriceInfo} from './ProductRetailPriceInfo';
+import {useReportProductView} from './productView';
 import React from 'react';
 import {Pressable,ScrollView,StyleSheet,Text,View} from 'react-native';
 import {Ionicons} from '@expo/vector-icons';
@@ -10,6 +11,7 @@ import {NativeDisclosure} from './NativeDisclosure';
 import {externalPrice,type ExternalListing} from './externalListingSearch';
 import {iosColors,iosType} from './iosTheme';
 export function ExternalListingDetailContent({api,apiUrl,detail,photo,opening,error,onBack,onOriginal}:{api:ReturnType<typeof createApi>;apiUrl:string;detail:ExternalListing;photo:React.ReactNode;opening:boolean;error:string;onBack:()=>void;onOriginal:()=>void}){
+ useReportProductView(apiUrl,'external',detail.id);
  return <View style={s.screen}><View style={s.header}><Pressable accessibilityRole="button" accessibilityLabel="返回探索" style={s.back} onPress={onBack}><Ionicons name="chevron-back" size={25} color={iosColors.tint}/></Pressable><Text accessibilityRole="header" style={s.heading}>商品詳情</Text><Text style={s.badge}>合作來源</Text></View>
  <ScrollView contentContainerStyle={s.content}>{photo}<View style={s.body}><Text style={s.badge}>{detail.source.host} · 庫存待確認</Text><Text accessibilityRole="header" style={s.title}>{detail.title}</Text><Text style={s.price}>{externalPrice(detail)}</Text><ProductRetailPriceInfo api={api} apiUrl={apiUrl} kind="external" id={detail.id} title={detail.title} price={detail.priceTwd}/><Text style={s.secondary}>二手 · {detail.county} {detail.district}</Text><NativeProductActions product={{kind:'external',id:detail.id,title:detail.title}} price={externalPrice(detail)} apiUrl={apiUrl}/><ProductInterest kind="external" id={detail.id}/><View style={s.notice}><Text style={s.secondary}>請到原站確認現貨、狀態與交易方式。Wishlist.ai 並非此商品賣家。</Text></View><Text style={s.label}>商品說明</Text><Text style={s.text}>{detail.description}</Text>
  {detail.aiSupplement&&<NativeDisclosure title="AI 補充說明 · 已人工審核"><Text style={s.text}>{detail.aiSupplement}</Text><Text style={s.secondary}>AI 依授權圖片產生的補充資訊，可能有誤；商品現況與售價仍以來源網站為準。</Text></NativeDisclosure>}

@@ -19,6 +19,7 @@ import { ScamLabel } from './ScamLabel';
 import { parseStorefront, type Storefront } from './storefrontData';
 import { iosColors as c } from './iosTheme';
 import type { Get } from './readRetry';
+import { chineseTime, groupedNumber } from '../shared/taiwanFormat';
 
 // Always uses an anonymous API, even if an old session could not be restored.
 // No private operation journals, push registration or personal feeds are mounted.
@@ -60,8 +61,8 @@ export function GuestExploreScreen({ apiUrl, active, onSignIn }: { apiUrl: strin
     </View>
     <SafeAreaModal visible={active && !!detail} animationType="slide" onRequestClose={back}>
       {storefront ? <View style={s.page}><View style={s.header}><Pressable accessibilityRole="button" accessibilityLabel="返回商品詳情" onPress={() => setStorefront(null)} style={s.back}><Ionicons name="chevron-back" size={24} color={c.tint} /></Pressable><Text style={s.title}>{storefront.seller.name || '賣場'}</Text></View>
-        <ScrollView contentContainerStyle={s.content}><Text style={s.note}>加入日期：{new Date(storefront.seller.joinedAt).toLocaleDateString('zh-TW')}</Text><Text style={s.note}>電子郵件：{storefront.seller.emailVerified ? '已驗證' : '尚未驗證'}。不代表身分認證或交易保證。</Text>
-          {storefront.items.map(item => <Pressable key={item.id} accessibilityRole="button" style={s.card} onPress={() => { if (detail) trail.current = [...trail.current, { detail, storefront }]; setStorefront(null); setDetail(item); }}><Text style={s.heading}>{item.title}</Text><Text style={s.price}>NT${item.price.toLocaleString('zh-TW')}</Text></Pressable>)}
+        <ScrollView contentContainerStyle={s.content}><Text style={s.note}>加入日期：{chineseTime(storefront.seller.joinedAt,'date','phone')}</Text><Text style={s.note}>電子郵件：{storefront.seller.emailVerified ? '已驗證' : '尚未驗證'}。不代表身分認證或交易保證。</Text>
+          {storefront.items.map(item => <Pressable key={item.id} accessibilityRole="button" style={s.card} onPress={() => { if (detail) trail.current = [...trail.current, { detail, storefront }]; setStorefront(null); setDetail(item); }}><Text style={s.heading}>{item.title}</Text><Text style={s.price}>NT${groupedNumber(item.price)}</Text></Pressable>)}
           {!storefront.items.length && <Text style={s.note}>目前沒有販售中的商品。</Text>}
           {storefront.nextCursor && <Pressable accessibilityRole="button" style={s.signIn} onPress={() => { const id = storefront.seller.id; const seq = ++generation.current; void api('/users/' + id + '/storefront?cursor=' + encodeURIComponent(storefront.nextCursor!)).then(raw => parseStorefront(raw, id, apiUrl, __DEV__)).then(next => { if (alive.current && seq === generation.current) setStorefront(prior => prior ? { ...next, items: [...new Map([...prior.items, ...next.items].map(item => [item.id, item])).values()] } : next); }).catch(() => { if (alive.current && seq === generation.current) setIssue('更多商品暫時無法讀取，請重試。'); }); }}><Text style={s.link}>載入更多商品</Text></Pressable>}
           {!!issue && <Text accessibilityRole="alert" style={s.note}>{issue}</Text>}

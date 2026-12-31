@@ -19,10 +19,11 @@ import { MeetupRecord, parseMeetup } from './meetupData';
 import { PrivateListingPhoto } from './PrivateListingPhoto';
 import type { PublicListing } from './listingSearch';
 import { iosColors, iosRadius, iosShadow, iosSpacing, iosType, minimumTapSize } from './iosTheme';
+import { chineseTime, groupedNumber } from '../shared/taiwanFormat';
 // The rooms themselves are drawn by App over whatever screen opened them (ChatRoom, SourceChatModal); the inbox only lists them
 // and reads them again when one closes. `visible`: 社交 is the tab on screen (it stays mounted while hidden; no polling then).
 type Props = { api: ReturnType<typeof createApi>; apiUrl: string; token: string; userId: number; visible?: boolean; activeSourceChat?:SourceChatContext|null;onSourceChatChange?:(context:SourceChatContext|null)=>void; activeRoom: string | null; onRoomChange: (id: string | null) => void };
-const listingPrice = (room: ChatRoomRecord) => room.listing.price === null ? '售價未提供' : `NT$${room.listing.price.toLocaleString('zh-TW')}`;
+const listingPrice = (room: ChatRoomRecord) => room.listing.price === null ? '售價未提供' : `NT$${groupedNumber(room.listing.price)}`;
 function ChatListingPhoto({ room, apiUrl, token }: { room: ChatRoomRecord; apiUrl: string; token: string }) {
   return <View style={s.photoShell}>{room.listingAvailable && room.listing.thumbnailUrl && token
     ? <PrivateListingPhoto thumbnailUrl={room.listing.thumbnailUrl} apiUrl={apiUrl} token={token} label="聊天商品照片" style={s.photo} qaStatus={false} />
@@ -204,7 +205,7 @@ export function ChatRoom({ api, apiUrl, token, userId, roomId, onClose, onOpenRo
   const inputDisabled = photoPending || !ready || busy || !!pending || !!room?.blocked || !!room?.archived;
   const compactMeetup = fontScale >= 1.5 && !!meetupPreview;
   const meetupStatus = meetupPreview?.status === 'PROPOSED' ? '提議中' : meetupPreview?.status === 'CONFIRMED' ? '已確認' : meetupPreview?.status === 'COMPLETED' ? '已完成' : '已取消';
-  const meetupDate = meetupPreview ? new Date(meetupPreview.startsAt).toLocaleString('zh-TW', { timeZone: 'Asia/Taipei', month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' }) : '';
+  const meetupDate = meetupPreview ? chineseTime(meetupPreview.startsAt,'monthDayTime') : '';
   const meetupActionLabel = meetupPreview?.status === 'CANCELLED' || meetupPreview?.status === 'COMPLETED' ? '查看面交預約詳情' : '查看面交預約詳情並確認或調整';
   const meetupThread = room && !room.archived ? <View style={s.meetupThread}>
     {!meetupPreview && <Pressable accessibilityRole="button" accessibilityLabel="查看或提議面交預約" style={s.meetupButton} onPress={() => setShowMeetup(true)}><Ionicons name="calendar-outline" color={iosColors.tint} size={20} /><Text style={s.meetupText}>查看或提議面交預約</Text></Pressable>}

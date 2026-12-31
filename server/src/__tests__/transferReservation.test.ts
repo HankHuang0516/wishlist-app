@@ -4,6 +4,7 @@ import {
   reservationExpiresAt,
   reservationExpired,
   parseNotSentProof,
+  cancelledTextUnsendableSince,
   transferExpiredFlag,
   deliveryReviewRequired,
   supersededReservation,
@@ -55,6 +56,14 @@ describe('transfer reservation TTL (board 1449)', () => {
     expect(parseNotSentProof(at(1), oldId, since, now)).toMatchObject({ result: 'NOT_FOUND' });
     // Old or damaged rows without a readable moment keep the previous rule instead of locking the room.
     for (const missing of [undefined, null, 'junk']) expect(parseNotSentProof(proof(), oldId, missing, now)).toMatchObject({ result: 'NOT_FOUND' });
+  });
+
+  test('after a cancel the text stays sendable until it expires: the later moment counts', () => {
+    const early = '2026-12-31T00:00:00.000Z', late = '2026-12-31T00:20:00.000Z';
+    expect(cancelledTextUnsendableSince({ cancelRequestedAt: early, reservation: { expiresAt: late } })).toBe(late);
+    expect(cancelledTextUnsendableSince({ cancelRequestedAt: late, reservation: { expiresAt: early } })).toBe(late);
+    expect(cancelledTextUnsendableSince({ cancelRequestedAt: early, reservation: {} })).toBe(early);
+    expect(cancelledTextUnsendableSince({})).toBeUndefined();
   });
 
   test('admin flag only for an expired, unsent reservation', () => {

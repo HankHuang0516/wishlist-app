@@ -33,7 +33,7 @@ import { isListingId } from '../lib/listingRules';
 import { LeadError, object, exact, parseLead, leadCurrent, leadDTO, digest, transferSnapshot, routeCurrent, contactRoutingDTO, publicUrl, ref, date, LeadEvent, inquiryInboxOrder } from '../lib/sourceLeadRules';
 import { PLATFORM_CHANNELS, platformRoute, platformMessagePayload, platformRelayIdentity, buyerChannel, relayLevel, type RelayLevel } from '../lib/sourcePlatformRelay';
 import { giftPrepare, giftDelivered, giftReplyRoom, giftReplied, giftRoundOf, leadIsGift, testBuyer } from '../lib/giftRound';
-import { reservationExpiresAt, reservationExpired, parseNotSentProof, transferExpiredFlag, deliveryReviewRequired, supersededReservation, reservationHistoryOf } from '../lib/transferReservation';
+import { reservationExpiresAt, reservationExpired, parseNotSentProof, cancelledTextUnsendableSince, transferExpiredFlag, deliveryReviewRequired, supersededReservation, reservationHistoryOf } from '../lib/transferReservation';
 import { giftView } from '../lib/giftNotice';
 import { refreshScamBlacklist, scamCaseUrlFor } from '../lib/scamBlacklist';
 const enabled = () => process.env.SOURCE_LEADS_PUBLIC_ENABLED === '1';
@@ -326,7 +326,7 @@ export function createSourceLeadAdmin(getCredential: () => unknown = () => proce
                 }
                 if (r.state !== 'CANCEL_REQUESTED' || !v || saved.receipt || saved.transferIssue)
                     throw new LeadError('TRANSFER_NOT_SENT_NOT_ALLOWED');
-                const proof = parseNotSentProof(b.proof, v.id, saved.cancelRequestedAt);
+                const proof = parseNotSentProof(b.proof, v.id, cancelledTextUnsendableSince(saved));
                 const next = await tx.sourceLeadInquiry.update({ where: { id: r.id }, data: { state: 'CANCELLED', delivery: { ...saved, notSentClosure: { requestId: b.requestId, proof, closedAt: new Date().toISOString() } } } });
                 return dto(next, r.lead);
             });

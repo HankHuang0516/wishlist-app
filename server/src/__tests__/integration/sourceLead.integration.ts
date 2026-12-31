@@ -219,6 +219,9 @@ run('independent source lead map -> inquiry (synthetic local DB)', () => {
         expect((await notSent({ requestId: uuid(), proof: proofFor(b.reservation.id, 11 * 60000) })).body.errorCode).toBe('REPREPARE_PROOF_STALE');
         // Checked before the buyer cancelled: refused, the room stays waiting.
         expect((await notSent({ requestId: uuid(), proof: proofFor(b.reservation.id) })).body.errorCode).toBe('REPREPARE_PROOF_TOO_EARLY');
+        // Checked after the cancel but before the text expires: whoever holds it could still post it.
+        expect((await notSent({ requestId: uuid(), proof: proofFor(b.reservation.id, 0) })).body.errorCode).toBe('REPREPARE_PROOF_TOO_EARLY');
+        await setWindow(b.rid, 31 * 60000);
         const closure = { requestId: uuid(), proof: proofFor(b.reservation.id, 0) };
         expect((await notSent(closure)).body.state).toBe('CANCELLED');
         expect((await notSent(closure)).body.state).toBe('CANCELLED');

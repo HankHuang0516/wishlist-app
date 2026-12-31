@@ -32,7 +32,7 @@ export function reservationExpired(reservation: any, now = new Date()): boolean 
  * Every field is required; a missing or malformed field is REPREPARE_PROOF_REQUIRED, a proof
  * naming another reservation is REPREPARE_PROOF_RESERVATION_MISMATCH, and a check older than
  * 10 minutes (or in the future) is REPREPARE_PROOF_STALE. The check must also be later than the
- * moment the old text stopped being sendable (its expiry, or the buyer's cancel): someone holding
+ * moment the old text stopped being sendable (its expiry; after a buyer cancel, the later of cancel and expiry): someone holding
  * the old text could still send it after an earlier check, and the post would get two comments.
  * That is REPREPARE_PROOF_TOO_EARLY. An unparseable moment (old or damaged rows) sets no bound.
  */
@@ -51,6 +51,17 @@ export function parseNotSentProof(raw: unknown, expectedReservationId: string, u
   const since = typeof unsendableSince === 'string' ? Date.parse(unsendableSince) : NaN;
   if (Number.isFinite(since) && Date.parse(p.checkedAt) <= since) throw new LeadError('REPREPARE_PROOF_TOO_EARLY');
   return { reservationId: p.reservationId, checkedAt: new Date(p.checkedAt).toISOString(), checkedAs: p.checkedAs, result: 'NOT_FOUND' };
+}
+
+/**
+ * When the prepared text stopped being sendable after a buyer cancel: the later of the cancel and
+ * the expiry. A cancel does not take the text back from whoever is about to post it, so a check
+ * made after the cancel but before the expiry proves nothing yet.
+ */
+export function cancelledTextUnsendableSince(delivery: any): string | undefined {
+  const moments = [delivery?.cancelRequestedAt, delivery?.reservation?.expiresAt]
+    .map(v => typeof v === 'string' ? Date.parse(v) : NaN).filter(Number.isFinite);
+  return moments.length ? new Date(Math.max(...moments)).toISOString() : undefined;
 }
 
 /** Admin todo flag: the reservation expired and nothing was sent yet. Buyer responses never carry it. */

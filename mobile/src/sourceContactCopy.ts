@@ -24,6 +24,7 @@ const copy = {
  introOther: ['Wishlist AI 協助按本商品來源代問，不是原賣家。代問會由我們在商品來源平台的帳號聯絡賣家，附上你寫的問題原文，不含你的帳號資料，請不要寫電話、LINE 或連結。現貨、價格與交易條件尚待確認，不會下訂或付款。','Wishlist AI helps ask about this source item. Our account on the item\u2019s source platform contacts the seller, quoting your question as you wrote it, without your account details, so do not include a phone number, LINE ID or link. Stock, price and transaction terms still need confirmation. No order or payment is created.'],
  review: ['此詢問需要人工核查或正在撤回；已保存的外送回執不代表可以繼續轉交。','This inquiry needs human review or withdrawal is in progress. Saved delivery evidence does not authorize further forwarding.'], cancelled: ['後續代問已取消。','Further inquiries have been cancelled.'],
  unavailable: ['來源商品已失效或變更，後續代問已停止；保留原詢問供核查。','The source item is unavailable or has changed. Further inquiries have stopped; the original inquiry remains available for review.'], waiting: ['已接至 Wishlist AI 收件；','Received by Wishlist AI; '], notSent: ['尚未送給賣家','Not sent to the seller'], delivered: ['已人工轉交','Forwarded by a human'], evidence: ['已保存外送回執，後續待核查','Delivery evidence saved; further review required'],
+ waitingReply: ['已收到你的問題，正在幫你問賣家。不用重送；賣家回覆後會顯示在這裡，但賣家不一定會回。','We\'ve got your question and are asking the seller for you. No need to send it again. If the seller replies, it will show here, but replies aren\'t guaranteed.'], waitingReplyShort: ['已收到，正在幫你問賣家','Received. Asking the seller for you.'],
  deliveredNotice: ['已記錄代轉回執，等待原賣家回覆；不是成交。','Forwarding evidence recorded. Awaiting the original seller’s reply; no transaction completed.'], compose: ['請輸入商品問題，送出即接至 Wishlist AI 代問收件。','Enter your item question. Send submits it to Wishlist AI for inquiry handling.'], empty: ['輸入你想確認的商品問題；送出後由 Wishlist AI 處理，不需要你另外尋找原賣家。','Enter what you want to confirm about the item. Wishlist AI will handle your submitted inquiry.'], receipt: ['詢問編號：','Inquiry ID: '], seller: ['原賣家回覆 · Wishlist AI 代轉：','Original seller reply · forwarded by Wishlist AI: '], consentEvent: ['已同意代問','Consent recorded'], cancelEvent: ['已取消','Withdrawn'],
  login: ['登入後聯絡賣家','Sign in to contact the seller'], read: ['查詢原操作回執','Check original operation receipt'], purchase: ['我想購買，先代問現貨與條件','Ask about stock and purchase terms'], purchaseDraft: ['我有購買意願。請先確認是否仍在售、價格與數量、實際所在地、取貨方式及交易條件。','I am interested in buying. Please confirm availability, price, quantity, actual location, pickup options and transaction terms.'], question: ['詢問內容','Question'],
  consent: ['按送出即同意 Wishlist AI 按此商品來源代轉本對話問題給核實的原賣家，不附加帳號聯絡資料；不下訂或付款。','Sending authorizes Wishlist AI to forward this item’s questions to the verified original seller, without your account contact details. No order or payment is created.'], send: ['送出並委託聯絡賣家','Send and ask Wishlist AI to contact the seller'], consentButton: ['同意只轉交上列問題給核實的原賣家','Consent to forward only the questions above to the verified original seller'], cancel: ['撤回委託','Withdraw inquiry'],
@@ -32,6 +33,25 @@ const copy = {
 } satisfies Record<string, [string, string]>;
 export function sourceContactText(key: keyof typeof copy, values: Record<string, string | number> = {}) {
  return copy[key][0].replace(/\{([a-zA-Z]+)\}/g, (match, field: string) => values[field] === undefined ? match : String(values[field]));
+}
+
+// Board 1459 (Mac wording, 2026-12-31): waiting, expired and re-prepared transfers all reach the
+// buyer as TRANSFER_RESERVED with no input box, so they share one notice that never says expired
+// and never asks for a question. Only a state that really shows the input may say compose.
+export type SourceContactRoomState = { state: string; available: boolean; delivered: boolean; transferIssue?: unknown };
+export function sourceContactCanCompose(room: SourceContactRoomState | null, editing = false) {
+ return !room || room.available && (['INQUIRY', 'DELIVERED'].includes(room.state) || editing && ['WAITING_ROUTE', 'CANCELLED'].includes(room.state));
+}
+export function sourceContactNoticeKey(room: SourceContactRoomState | null): keyof typeof copy {
+ if (room?.transferIssue) return 'facebookRejected';
+ if (!room) return 'empty';
+ if (['DELIVERY_REQUIRES_REVIEW', 'CANCEL_REQUESTED'].includes(room.state)) return 'review';
+ if (room.state === 'CANCELLED') return 'cancelled';
+ if (!room.available) return 'unavailable';
+ if (room.state === 'WAITING_ROUTE') return 'waiting';
+ if (room.state === 'TRANSFER_RESERVED') return 'waitingReply';
+ if (room.state === 'DELIVERED' && room.delivered) return 'deliveredNotice';
+ return 'compose';
 }
 
 // The chat's opening note names how the question reaches this item's seller (2026-11-30: every listed platform relays).

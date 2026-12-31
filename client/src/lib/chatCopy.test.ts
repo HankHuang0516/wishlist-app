@@ -18,7 +18,10 @@ describe('chat display boundaries', () => {
   it('waiting, expired and re-prepared transfers never read as under review (board 1449)', () => {
     localStorage.setItem('user-locale', 'zh-TW');
     // Expiry and re-prepare keep the room in TRANSFER_RESERVED, so all three moments share this text.
-    expect(sourceInquiryStatus('TRANSFER_RESERVED')).toBe('已保留代轉操作，送達尚未確認');
+    expect(sourceInquiryStatus('TRANSFER_RESERVED')).toBe('已收到，正在幫你問賣家');
+    localStorage.setItem('user-locale', 'en-US');
+    expect(sourceInquiryStatus('TRANSFER_RESERVED')).toBe('Received. Asking the seller for you.');
+    localStorage.setItem('user-locale', 'zh-TW');
     expect(sourceInquiryStatus('DELIVERED')).toBe('已記錄代轉，查看原賣家回覆');
     for (const state of ['TRANSFER_RESERVED', 'DELIVERED']) {
       expect(sourceInquiryStatus(state)).not.toContain('核對中');

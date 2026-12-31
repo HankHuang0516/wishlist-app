@@ -11,7 +11,7 @@ const english = {
   "來源對話暫時無法讀取；原內容保留，請重試讀取來源對話。": "Source conversations could not be read. Original content is retained. Retry source conversations.",
   "查看問題與下一步": "Review question and next steps",
   "待核實原賣家，未送出": "Seller verification pending · Not sent",
-  "已保留代轉操作，送達尚未確認": "Forwarding reserved · Delivery unconfirmed",
+  "已收到，正在幫你問賣家": "Received. Asking the seller for you.",
   "已記錄代轉，查看原賣家回覆": "Forwarding recorded · View seller reply",
   "已申請撤回，仍待核查": "Withdrawal requested · Review pending",
   "送達證據仍待核查": "Delivery evidence needs review",
@@ -192,7 +192,7 @@ export function chatMessage(value: string) {
 export function sourceInquiryStatus(state: string) {
   switch (state) {
     case 'WAITING_ROUTE': return chatText('待核實原賣家，未送出');
-    case 'TRANSFER_RESERVED': return chatText('已保留代轉操作，送達尚未確認');
+    case 'TRANSFER_RESERVED': return chatText('已收到，正在幫你問賣家');
     case 'DELIVERED': return chatText('已記錄代轉，查看原賣家回覆');
     case 'CANCEL_REQUESTED': return chatText('已申請撤回，仍待核查');
     case 'DELIVERY_REQUIRES_REVIEW': return chatText('送達證據仍待核查');

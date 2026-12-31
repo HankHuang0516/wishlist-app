@@ -12,6 +12,7 @@ import {SafeAreaModal} from './SafeAreaModal';
 import {SellerReportSheet} from './SellerReportSheet';
 import {iosColors,iosRadius,iosType} from './iosTheme';
 import { chineseTime, groupedNumber } from '../shared/taiwanFormat';
+import { ConnectionBanner } from './ConnectionBanner';
 // onOpenChat gets the product the chat was started from, so back from that chat can reopen it here (initialSelected).
 type Props={api:ReturnType<typeof createApi>;apiUrl:string;userId:number;sellerId:number;onClose:()=>void;onOpenChat:(id:string,from?:PublicListing)=>void;onOpenListing?:(item:PublicListing)=>void;initialSelected?:PublicListing|null};
 export function SellerStorefront({api,apiUrl,userId,sellerId,onClose,onOpenChat,onOpenListing,initialSelected}:Props){
@@ -61,7 +62,7 @@ export function SellerStorefront({api,apiUrl,userId,sellerId,onClose,onOpenChat,
  const name=data?.seller.name||'用戶',joined=data?chineseTime(data.seller.joinedAt,'yearMonth'):'';
  const action=(text:string,run:()=>void,disabled=false,danger=false)=><Pressable accessibilityRole="button" style={[s.action,disabled&&s.disabled]} disabled={disabled} onPress={run}><Text style={[s.link,danger&&s.danger]}>{text}</Text></Pressable>;
  return <View style={s.screen}><View style={s.header}>{action('返回',onClose)}<Text style={s.headerTitle}>{name}的賣場</Text>{action('更新',()=>setReload(n=>n+1),busy)}</View>
- {/* Above the scrolled part: a product far down the shop is tapped there. */}{!!error&&<Text accessibilityRole="alert" style={[s.error,s.errorRow]}>{error}</Text>}
+ {/* Above the scrolled part, in a slot that is always there: appearing never pushes the shop down. */}<ConnectionBanner text={error}/>
  <ScrollView contentContainerStyle={s.body} keyboardShouldPersistTaps="handled">{busy&&<ActivityIndicator/>}
  {data&&<><View style={[s.card,s.row]}><View style={s.avatar}>{data.seller.avatarUrl?<Image source={{uri:data.seller.avatarUrl}} style={s.avatarPhoto} accessibilityLabel={name+'的公開頭像'}/>:<Text style={s.title}>{name.slice(0,1)}</Text>}</View><View style={s.grow}><Text style={s.title}>{name}</Text><Text style={s.small}>{joined}加入</Text><Text style={s.badge}>{data.seller.emailVerified?'電子郵件已驗證':'電子郵件尚未驗證'}</Text></View>{sellerId!==userId&&action(data.isFollowing?'取消追蹤':'追蹤',()=>void follow.change(sellerId,!data.isFollowing),follow.locked||data.blockedByMe||data.blockedByOther||blockUnknown)}</View>
  {(follow.loading||follow.busy)&&<ActivityIndicator/>}{!!follow.notice&&<Text style={s.small}>{follow.notice==='unchanged'?'追蹤狀態已是所選設定。':follow.notice==='cleaned'?'原追蹤操作記錄已清理。':'追蹤操作尚需查核，請使用原回執確認。'}</Text>}

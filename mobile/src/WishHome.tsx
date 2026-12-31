@@ -8,6 +8,7 @@ import { iosColors, iosRadius, iosShadow, iosSpacing, iosType, minimumTapSize } 
 import { keepReading, READ_COPY } from './readRetry';
 import { useNativeWake } from './steadyRead';
 import { groupedNumber } from '../shared/taiwanFormat';
+import { ConnectionBanner } from './ConnectionBanner';
 
 type Actions = { onOpen: (product: DiscoveryProduct) => void; onMore: (wishId: number) => void };
 
@@ -79,7 +80,7 @@ export function WishHome({ api, apiUrl, onOpenProduct, onExplore, onWishes }: { 
     <Text style={s.sectionTitle}>所有願望吻合的商品</Text>
     <Text style={s.small}>站內刊登與公開來源都會自動比對，依願望名稱與預算排序；自己的刊登不列入買家推薦。圖片不直接比對，請核對型號與真偽。</Text>
     {loading && <ActivityIndicator accessibilityLabel="比對所有願望中" />}
-    {!!error && <Text accessibilityRole="alert" style={s.error}>{error}</Text>}
+    <ConnectionBanner text={error} />
     {groups && <HomeWishMatches groups={groups} expanded={expanded} onToggle={id => setExpanded(old => old === id ? null : id)} onOpen={onOpenProduct} onMore={id => onExplore(id)} />}
     {!loading && !error && groups?.length === 0 && <View style={s.card}><Text style={s.heading}>先留下你的第一個願望</Text><Text style={s.body}>只有未完成、未隱藏的本人願望會參與配對。</Text><Pressable accessibilityRole="button" style={s.chip} onPress={onWishes}><Text style={s.body}>前往願望清單</Text></Pressable></View>}
     <Pressable accessibilityRole="button" disabled={loading} style={s.chip} onPress={() => void load()}><Text style={s.body}>重新比對</Text></Pressable>
@@ -96,7 +97,6 @@ const s = StyleSheet.create({
   productMeta: { color: iosColors.secondaryLabel, ...iosType.caption },
   body: { color: iosColors.label, ...iosType.body },
   small: { color: iosColors.secondaryLabel, ...iosType.subheadline },
-  error: { color: iosColors.danger, ...iosType.subheadline },
   card: { backgroundColor: iosColors.surface, borderRadius: iosRadius.card, padding: iosSpacing.md, gap: iosSpacing.sm, ...iosShadow },
   product: { flexDirection: 'row', alignItems: 'center', gap: iosSpacing.sm, minHeight: minimumTapSize },
   matchList: { gap: iosSpacing.sm, borderTopWidth: StyleSheet.hairlineWidth, borderColor: iosColors.separator, paddingTop: iosSpacing.sm },

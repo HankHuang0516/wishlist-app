@@ -16,6 +16,8 @@ import { iosColors, iosRadius, iosShadow, iosSpacing, iosType, minimumTapSize } 
 import { MarketingAssistant } from './MarketingAssistant';
 import { listingShareMessage, listingShareUrl } from './listingShare';
 import { groupedNumber } from '../shared/taiwanFormat';
+import { ConnectionBanner } from './ConnectionBanner';
+import { judgeOutcome, outcomeCopy, outcomeUnknown, UNKNOWN_COPY } from './myListingsOutcome';
 
 const NO_PLACE: ListingLocation = { county: '', district: '', latitude: '', longitude: '' };
 const placeOf = (item: ManagedListing): ListingLocation => item.location ? { county: item.location.county, district: item.location.district,
@@ -64,9 +66,9 @@ export function MyListingsScreen({ api, apiUrl, userId, token, onClose, closeReq
   // Only this read tries again by itself (1, 3, 8 seconds, then every 30 seconds, at once back in
   // front). What is already shown, and where the list is scrolled to, stays. 401 and 429 are the
   // server's answer, not a lost connection, so keepReading reports them once and stops.
-  function load(next?: string) {
+  function load(next?: string, after?: (page: { items: ManagedListing[]; nextCursor: string | null } | null) => void) {
     if (running.current) return;
-    dropRead(); setReading(true); setError('');
+    dropRead(); setReading(true); if (!after) setError('');
     const request = sequence.current, gone = () => !alive.current || request !== sequence.current;
     stopRead.current = keepReading(async get => {
       const page = parseManagedListingPage(await get(signal =>
@@ -74,13 +76,19 @@ export function MyListingsScreen({ api, apiUrl, userId, token, onClose, closeReq
       if (next && page.nextCursor === next) throw new ManagedListingError('商品分頁未前進，請重新載入。');
       return page;
     }, {
-      done: page => { if (gone()) return; stopRead.current = null; setReading(false); setConnection(''); setError('');
-        if (busyScreen.current) held.current = { ...page, next }; else showPage(page, next); },
+      done: page => { if (gone()) return; stopRead.current = null; setReading(false); setConnection(''); if (!after) setError('');
+        if (busyScreen.current) held.current = { ...page, next };
+        else if (after) { // A re-check merges the first page into what is shown; loaded pages stay.
+          const merged = [...new Map([...rowsRef.current, ...page.items].map(item => [item.id, item])).values()];
+          rowsRef.current = merged; setRows(merged);
+        } else showPage(page, next);
+        after?.(page); },
       failed: failure => { if (gone()) return; setReading(false); setConnection('');
+        if (after) { after(null); return; }
         setError(failure instanceof ManagedListingError ? failure.message :
           failure instanceof ApiError && failure.status === 401 ? '登入已失效，請重新登入。' : '無法取得我的商品，請確認連線後重試。'); },
       trouble: () => { if (!gone()) setConnection('trouble'); },
-      down: () => { if (gone()) return; setReading(false); setError(''); setConnection('down'); },
+      down: () => { if (gone()) return; setReading(false); if (!after) setError(''); setConnection('down'); after?.(null); },
     }, wake);
   }
   useEffect(() => { alive.current = true; load();
@@ -96,6 +104,7 @@ export function MyListingsScreen({ api, apiUrl, userId, token, onClose, closeReq
     expectedStatus: ManagedListing['status'] | null, success: string) {
     if (running.current) return;
     dropRead();
+    let recheck = false;
     running.current = true; setLoading(true); setError(''); setNotice('');
     try {
       const updated = parseManagedListing(await api<unknown>(path, { method, body: JSON.stringify(body) }), userId, apiUrl, __DEV__);
@@ -104,9 +113,24 @@ export function MyListingsScreen({ api, apiUrl, userId, token, onClose, closeReq
       if (alive.current) { rowsRef.current = rowsRef.current.map(row => row.id === item.id ? updated : row);
         setRows(rowsRef.current); setEditing(null); setExpiryId(null); setNotice(success); }
     } catch (failure) {
+      // An answer cut off halfway is not the product's fault: it is the same
+      // unknown as a lost connection or a 502, never 資料不正確. 409 and an
+      // explicit server refusal keep their own words.
+      const unknown = outcomeUnknown(failure, new ManagedListingError().message);
       if (alive.current) setError(failure instanceof ApiError && failure.status === 409 ? '商品已被更新；請重新載入後再操作。' :
+        unknown ? UNKNOWN_COPY :
         failure instanceof ManagedListingError ? failure.message : '操作結果尚未確認，請重新載入最新狀態；勿連續重送。');
+      if (unknown) recheck = true;
     } finally { running.current = false; if (alive.current) setLoading(false); }
+    // Sent once, then only read again (GET /listings/mine through load): the
+    // change itself is never resent. Editing keeps its typed words because
+    // the read is held while the editor is open.
+    if (recheck && alive.current) load(undefined, page => {
+      if (!alive.current) return;
+      const verdict = judgeOutcome(item, expectedStatus, page?.items.find(row => row.id === item.id));
+      if (verdict === 'done') { setError(''); setNotice(outcomeCopy(verdict, success)); }
+      else setError(outcomeCopy(verdict, success));
+    });
   }
   function editorDirty() {
     const item=rows.find(row=>row.id===editing);
@@ -187,11 +211,11 @@ export function MyListingsScreen({ api, apiUrl, userId, token, onClose, closeReq
       <Text accessibilityRole="header" style={s.heading}>我的商品</Text><View style={s.headerSpacer} accessibilityElementsHidden importantForAccessibility="no-hide-descendants" /></View>
     <ScrollView horizontal style={s.tabRail} showsHorizontalScrollIndicator={false} contentContainerStyle={s.tabs}>{MANAGEMENT_TABS.map(name => <Pressable key={name} accessibilityRole="tab" accessibilityState={{ selected: tab === name }}
       onPress={() => {if(name!==tab)leaveEditor(() => { setTab(name); setEditing(null); setExpiryId(null); });}} style={[s.tab, tab === name && s.activeTab]}><Text style={[s.tabText, tab === name && s.activeTabText]}>{name} ({rows.filter(item => managementTab(item, now) === name).length})</Text></Pressable>)}</ScrollView>
+    <ConnectionBanner text={!error && connection ? (connection === 'trouble'
+      ? READ_COPY.reconnecting[0] : READ_COPY[rows.length ? 'kept' : 'fresh'][0]) : ''} />
     {!!cursor && <Text style={s.summary}>本頁「{tab}」已載入 {visible.length} 件；全部狀態共已載入 {rows.length} 件，還有更多。</Text>}
     {!!notice && <Text accessibilityLiveRegion="polite" style={s.notice}>{notice}</Text>}
     {!!error && <Text accessibilityRole="alert" style={s.error}>{error}</Text>}
-    {!error && !!connection && <View pointerEvents="none" style={s.connectionRow}><Text accessibilityLiveRegion="polite" style={s.connection}>{connection === 'trouble'
-      ? READ_COPY.reconnecting[0] : READ_COPY[rows.length ? 'kept' : 'fresh'][0]}</Text></View>}
     {menuId&&(()=>{const item=rows.find(row=>row.id===menuId);if(!item)return null;const available=managementTab(item,now)!=='已失效',actions:NativeMenuAction[]=[];
  const add=(label:string,run:()=>void,destructive=false)=>actions.push({label,destructive,onPress:()=>{setMenuId(null);run();}});
  if(listingShareUrl(item,apiUrl,__DEV__))add('分享連結',()=>void share(item));
@@ -287,7 +311,4 @@ const s = StyleSheet.create({
   description: { height: 110, textAlignVertical: 'top' }, footer: { gap: iosSpacing.sm, alignItems: 'center', padding: iosSpacing.md },
   notice: { ...iosType.footnote, color: iosColors.brand, backgroundColor: iosColors.brandSoft, marginHorizontal: iosSpacing.lg, padding: iosSpacing.sm, borderRadius: iosRadius.control },
   error: { ...iosType.footnote, color: iosColors.danger, backgroundColor: iosColors.dangerSoft, marginHorizontal: iosSpacing.lg, padding: iosSpacing.sm, borderRadius: iosRadius.control },
-  // Over the list, not in it: appearing must not move what is shown or where it is scrolled to.
-  connectionRow: { position: 'absolute', top: 108, left: iosSpacing.lg, right: iosSpacing.lg, zIndex: 10, alignItems: 'center' },
-  connection: { ...iosType.footnote, color: iosColors.white, backgroundColor: 'rgba(41,37,36,0.94)', paddingHorizontal: iosSpacing.md, paddingVertical: iosSpacing.xs, borderRadius: iosRadius.pill, overflow: 'hidden', textAlign: 'center' },
 });

@@ -97,3 +97,31 @@ it('the shop next page 404 is read once, says the shop is gone, and keeps what i
 });
 
 it('shop 404 words are settled in Chinese and English', () => { expect(READ_COPY.shopGone).toEqual(['這個賣場已停止公開或連結無效', 'This storefront is no longer public, or the link is invalid']); });
+
+it('leaving the shop stops every next-page retry, even after tapping load more twice offline', async () => {
+  const paged = { ...shop, nextCursor: 'c2' };
+  answer = path => path.includes('cursor=') ? offline() : paged;
+  const view = await enter();
+  tap(/載入更多商品/); await pass(12_000);
+  tap(/載入更多商品/); await pass(12_000);
+  view.unmount();
+  const calls = api.mock.calls.filter(([p]) => p.includes('cursor=')).length;
+  await pass(120_000);
+  expect(api.mock.calls.filter(([p]) => p.includes('cursor=')).length).toBe(calls);
+});
+
+it('blocking while the next page retries in the background sends once and stays locked until it answers', async () => {
+  const paged = { ...shop, nextCursor: 'c2' }, rest = { ...shop, items: [{ ...shelf, id: 'c', title: '藤椅' }], nextCursor: null };
+  let releaseBlock!: (value: unknown) => void;
+  const blockAnswer = new Promise(resolve => { releaseBlock = resolve; });
+  answer = path => path.includes('/chat/blocks/') ? blockAnswer : path.includes('cursor=') ? offline() : paged;
+  await enter();
+  tap(/載入更多商品/); await pass(12_000);
+  tap(/關於/); tap(/封鎖此用戶/); tap(/確認變更/); await pass();
+  expect(api.mock.calls.filter(([p]) => p.includes('/chat/blocks/')).length).toBe(1);
+  answer = path => path.includes('/chat/blocks/') ? blockAnswer : path.includes('cursor=') ? rest : paged;
+  await pass(60_000);
+  expect((screen.getByRole('button', { name: /封鎖此用戶/ }) as HTMLButtonElement).disabled).toBe(true);
+  expect(api.mock.calls.filter(([p]) => p.includes('/chat/blocks/')).length).toBe(1);
+  releaseBlock({}); await pass();
+});

@@ -32,7 +32,8 @@ import { marketplaceAdmin } from '../middleware/marketplaceAdmin';
 import { isListingId } from '../lib/listingRules';
 import { LeadError, object, exact, parseLead, leadCurrent, leadDTO, digest, transferSnapshot, routeCurrent, contactRoutingDTO, publicUrl, ref, date, LeadEvent, inquiryInboxOrder } from '../lib/sourceLeadRules';
 import { PLATFORM_CHANNELS, platformRoute, platformMessagePayload, platformRelayIdentity, buyerChannel, relayLevel, type RelayLevel } from '../lib/sourcePlatformRelay';
-import { giftPrepare, giftDelivered, giftReplyRoom, giftReplied, leadIsGift, testBuyer } from '../lib/giftRound';
+import { giftPrepare, giftDelivered, giftReplyRoom, giftReplied, giftRoundOf, leadIsGift, testBuyer } from '../lib/giftRound';
+import { reservationExpiresAt, reservationExpired, parseNotSentProof, transferExpiredFlag, deliveryReviewRequired, supersededReservation, reservationHistoryOf } from '../lib/transferReservation';
 import { giftView } from '../lib/giftNotice';
 import { refreshScamBlacklist, scamCaseUrlFor } from '../lib/scamBlacklist';
 const enabled = () => process.env.SOURCE_LEADS_PUBLIC_ENABLED === '1';
@@ -168,7 +169,7 @@ export function createSourceLeadAdmin(getCredential: () => unknown = () => proce
         if (Object.keys(req.query).some(k => !['cursor'].includes(k)) || (req.query.cursor && !isListingId(req.query.cursor)))
             throw new LeadError('INVALID_CURSOR');
         const rows = await prisma.sourceLeadInquiry.findMany({ include:{lead:true,buyer:{select:{id:true,email:true,name:true}}}, orderBy: { id: 'asc' }, take: 26, ...(req.query.cursor ? { cursor: { id: String(req.query.cursor) }, skip: 1 } : {}) });
-        return res.json({ items: rows.slice(0, 25).map(({lead,buyer,...room})=>({...room,buyerTest:testBuyer(buyer),source:{id:lead.id,archiveItemId:lead.archiveItemId,canonicalUrl:lead.canonicalUrl,title:lead.title,contactRouting:contactRoutingDTO(lead),contentHash:lead.contentHash,sellerRoute:lead.sellerRoute}})), nextCursor: rows.length > 25 ? rows[24].id : null });
+        return res.json({ items: rows.slice(0, 25).map(({lead,buyer,...room})=>({...room,transferExpired:transferExpiredFlag(room.state,room.delivery),buyerTest:testBuyer(buyer),source:{id:lead.id,archiveItemId:lead.archiveItemId,canonicalUrl:lead.canonicalUrl,title:lead.title,contactRouting:contactRoutingDTO(lead),contentHash:lead.contentHash,sellerRoute:lead.sellerRoute}})), nextCursor: rows.length > 25 ? rows[24].id : null });
     }
     catch (e) {
         return fail(res, e);
@@ -176,7 +177,7 @@ export function createSourceLeadAdmin(getCredential: () => unknown = () => proce
     router.post('/inquiries/:id/prepare-transfer', async (req, res) => {
         try {
             const b = object(req.body);
-            exact(b, ['requestId']);
+            exact(b, ['requestId', 'reprepareProof']);
             if (!enabled() || !isListingId(req.params.id) || !isListingId(b.requestId))
                 throw new LeadError('TRANSFER_DISABLED_OR_INVALID');
             const result = await prisma.$transaction(async (tx) => {
@@ -190,19 +191,42 @@ export function createSourceLeadAdmin(getCredential: () => unknown = () => proce
                 if(!outboundQuestions.length)throw new LeadError('NO_NEW_QUESTION_FOR_ROUND');
                 // After Wishlist.AI could not comment on this post, the round goes out as 兩隻小豬 only.
                 if (prior?.fallbackFrom && object(r.lead.sellerRoute).actingPageId === prior.fallbackFrom) throw new LeadError('FALLBACK_IDENTITY_REQUIRED');
+                // Re-prepare (board 1449): only an expired, unsent reservation, only with fresh proof the
+                // original post carries none of our comments, and never after the buyer cancelled, a
+                // delivery/rejection was recorded, or the room waits for review. The row lock above
+                // serialises two re-prepares: the second sees the new unexpired reservation and stops.
+                let reprepare: { proof: ReturnType<typeof parseNotSentProof> } | null = null;
                 if (prior?.reservation) {
-                    if (prior.reservation?.id !== b.requestId || r.state !== 'TRANSFER_RESERVED')
+                    const old = prior.reservation;
+                    if (r.state !== 'TRANSFER_RESERVED' || prior.receipt || prior.transferIssue) {
+                        if (b.reprepareProof !== undefined) throw new LeadError('REPREPARE_NOT_ALLOWED');
                         throw new LeadError('TRANSFER_ALREADY_RESERVED_OR_CLOSED');
-                    return { reservation: prior.reservation, snapshot, outboundQuestions, route: r.lead.sellerRoute, ...outboundPayload(r.lead,outboundQuestions,prior.reservation.giftQueue), outboundSent: false };
-                }
-                if (r.state !== 'WAITING_ROUTE' || r.consentHash !== payloadHash || r.leadContentHash !== r.lead.contentHash || !leadCurrent(r.lead) || !routeCurrent(r.lead))
+                    }
+                    if (!reservationExpired(old)) {
+                        if (old.id === b.requestId && b.reprepareProof === undefined)
+                            return { reservation: old, snapshot, outboundQuestions, route: r.lead.sellerRoute, ...outboundPayload(r.lead,outboundQuestions,old.giftQueue), outboundSent: false };
+                        if (b.reprepareProof !== undefined) throw new LeadError('REPREPARE_NOT_EXPIRED');
+                        throw new LeadError('TRANSFER_ALREADY_RESERVED_OR_CLOSED');
+                    }
+                    if (old.id === b.requestId) throw new LeadError(b.reprepareProof === undefined ? 'TRANSFER_ALREADY_RESERVED_OR_CLOSED' : 'REPREPARE_NEW_REQUEST_ID_REQUIRED');
+                    reprepare = { proof: parseNotSentProof(b.reprepareProof, old.id) };
+                } else if (b.reprepareProof !== undefined) throw new LeadError('REPREPARE_NOT_ALLOWED');
+                if ((reprepare ? r.consentHash !== payloadHash : r.state !== 'WAITING_ROUTE' || r.consentHash !== payloadHash) || r.leadContentHash !== r.lead.contentHash || !leadCurrent(r.lead) || !routeCurrent(r.lead))
                     throw new LeadError('CURRENT_CONSENT_AND_ROUTE_REQUIRED');
-                if(deliveryHistory(prior).some(r=>r.reservation.id===b.requestId))throw new LeadError('OLD_ROUND_RESERVATION');
+                if(deliveryHistory(prior).some(r=>r.reservation.id===b.requestId)||supersededReservation(prior,b.requestId))throw new LeadError('OLD_ROUND_RESERVATION');
                 // A gift is asked once for everyone: join its delivered round, or count the others waiting now (giftRound.ts).
+                // Re-preparing recounts the waiting rooms; a gift already asked in a delivered round is never asked again.
+                if (reprepare && leadIsGift(r.lead) && await giftRoundOf(tx, r.leadId)) throw new LeadError('GIFT_ROUND_ALREADY_DELIVERED');
                 const gift = leadIsGift(r.lead) ? await giftPrepare(tx, r) : null;
                 if (gift && 'noSend' in gift) return { noSend: gift.noSend, outboundSent: false, room: dto(await tx.sourceLeadInquiry.findUniqueOrThrow({ where: { id: r.id } }), r.lead, true) };
-                const reservation = { questionIds:outboundQuestions.map((q:any)=>q.requestId), roundNumber:deliveryHistory(prior).length+1, id: b.requestId, leadId: r.leadId, sourceUrl: r.lead.canonicalUrl, payloadHash, routeHash: digest(r.lead.sellerRoute), channel: object(r.lead.sellerRoute).channel, sellerBindingHash:sellerBindingHash(r.lead.sellerRoute), preparedAt: new Date().toISOString(), expiresAt: new Date(Date.now() + 120000).toISOString(), ...(gift ? { giftAskers: gift.askers, giftQueue: gift.queue } : {}) };
-                await tx.sourceLeadInquiry.update({ where: { id: r.id }, data: { state: 'TRANSFER_RESERVED', delivery: { ...(prior??{}), reservation } } });
+                const preparedAt = new Date();
+                const reservation = { questionIds:outboundQuestions.map((q:any)=>q.requestId), roundNumber:deliveryHistory(prior).length+1, id: b.requestId, leadId: r.leadId, sourceUrl: r.lead.canonicalUrl, payloadHash, routeHash: digest(r.lead.sellerRoute), channel: object(r.lead.sellerRoute).channel, sellerBindingHash:sellerBindingHash(r.lead.sellerRoute), preparedAt: preparedAt.toISOString(), expiresAt: reservationExpiresAt(preparedAt), ...(gift ? { giftAskers: gift.askers, giftQueue: gift.queue } : {}) };
+                // The superseded reservation moves to history, never deleted, so a late delivery
+                // registration against it can be recognised, blocked and shown to admins.
+                const delivery = reprepare
+                    ? { ...(prior??{}), reservation, reservationHistory: [...reservationHistoryOf(prior), { reservation: prior!.reservation, proof: reprepare.proof, repreparedAt: preparedAt.toISOString(), supersededBy: reservation.id }] }
+                    : { ...(prior??{}), reservation };
+                await tx.sourceLeadInquiry.update({ where: { id: r.id }, data: { state: 'TRANSFER_RESERVED', delivery } });
                 return { reservation, snapshot, outboundQuestions, route: r.lead.sellerRoute, ...outboundPayload(r.lead,outboundQuestions,gift?.queue), outboundSent: false };
             });
             return res.json(result);
@@ -240,6 +264,15 @@ export function createSourceLeadAdmin(getCredential: () => unknown = () => proce
                 await tx.$executeRaw `SELECT id FROM "ExternalSourceLead" WHERE id=${first.leadId} FOR UPDATE`;
                 await tx.$executeRaw `SELECT id FROM "SourceLeadInquiry" WHERE id=${first.id} FOR UPDATE`;
                 const r = await tx.sourceLeadInquiry.findUniqueOrThrow({ where: { id: first.id }, include: { lead: true } }), saved = r.delivery ? object(r.delivery) : {}, v = saved.reservation;
+                // A superseded reservation (re-prepared after expiry) can never be registered as
+                // delivered: record the attempt for admins and block it, committed before the 409.
+                const superseded=supersededReservation(saved,b.reservationId);
+                if(superseded&&b.leadId===superseded.leadId&&b.sourceUrl===superseded.sourceUrl){
+                    const attempts=Array.isArray(saved.supersededDeliveryAttempts)?saved.supersededDeliveryAttempts:[];
+                    if(!attempts.some((a:any)=>a.receipt?.requestId===b.requestId))
+                        await tx.sourceLeadInquiry.update({where:{id:r.id},data:{delivery:{...saved,supersededDeliveryAttempts:[...attempts,{receipt:b,recordedAt:new Date().toISOString(),code:'SUPERSEDED_RESERVATION_DELIVERY'}]}}});
+                    return { supersededDeliveryBlocked: true };
+                }
                 if (saved.transferIssue) throw new LeadError('TRANSFER_ISSUE_REQUIRES_REVIEW');
                 const priorRound=findDeliveredRound(saved,b.reservationId);
                 if(priorRound){if(digest(priorRound.receipt)!==digest(b))throw new LeadError('DELIVERY_ALREADY_RECORDED');return dto(r,r.lead);}
@@ -248,15 +281,52 @@ export function createSourceLeadAdmin(getCredential: () => unknown = () => proce
                         throw new LeadError('DELIVERY_ALREADY_RECORDED');
                     return dto(r, r.lead);
                 }
-                if (!v || !['TRANSFER_RESERVED', 'CANCEL_REQUESTED'].includes(r.state) || b.reservationId !== v.id || b.payloadHash !== v.payloadHash || b.leadId !== v.leadId || b.sourceUrl !== v.sourceUrl || b.routeHash !== v.routeHash || b.channel !== v.channel || sentAt < date(v.preparedAt))
+                if (!v || !(['TRANSFER_RESERVED', 'CANCEL_REQUESTED'].includes(r.state) || (r.state === 'CANCELLED' && saved.notSentClosure)) || b.reservationId !== v.id || b.payloadHash !== v.payloadHash || b.leadId !== v.leadId || b.sourceUrl !== v.sourceUrl || b.routeHash !== v.routeHash || b.channel !== v.channel || sentAt < date(v.preparedAt))
                     throw new LeadError('DELIVERY_BINDING_MISMATCH');
                 // Record actual confirmed receipt even after cancellation/withdrawal or a
                 // kill switch. This is truthful audit, not permission for a new UI send.
-                const afterCancel = saved.cancelRequestedAt && sentAt >= date(saved.cancelRequestedAt), outsideWindow = sentAt > date(v.expiresAt), contextChanged = !enabled() || !leadCurrent(r.lead) || r.leadContentHash !== r.lead.contentHash || !routeCurrent(r.lead) || v.routeHash !== digest(r.lead.sellerRoute);
-                const reviewRequired = !!afterCancel || outsideWindow || contextChanged;
+                // Only-late still counts as delivered (board 1449): sent after the window but not
+                // cancelled, consented content unchanged, lead still public, same route, and never
+                // re-prepared. Cancel-then-send, changed content/route, or late after a re-prepare
+                // stays flagged for review.
+                const afterCancel = saved.cancelRequestedAt && sentAt >= date(saved.cancelRequestedAt), outsideWindow = sentAt > date(v.expiresAt), contextChanged = !enabled() || !leadCurrent(r.lead) || r.leadContentHash !== r.lead.contentHash || !routeCurrent(r.lead) || v.routeHash !== digest(r.lead.sellerRoute) || (r.state==='TRANSFER_RESERVED' && (r.consentHash !== v.payloadHash || digest(transferSnapshot(r.lead, r.events as unknown as LeadEvent[])) !== v.payloadHash));
+                const reviewRequired = deliveryReviewRequired({ afterCancel: !!afterCancel, contextChanged, outsideWindow, reprepared: reservationHistoryOf(saved).length > 0 });
                 const next = await tx.sourceLeadInquiry.update({ where: { id: r.id }, data: { state: reviewRequired ? 'DELIVERY_REQUIRES_REVIEW' : 'DELIVERED', delivery: { ...saved, receipt: b, reviewRequired, principal: 'EXISTING_ADMIN_MANUAL_UI' } } });
                 await giftDelivered(tx, next);
                 return dto(await tx.sourceLeadInquiry.findUniqueOrThrow({ where: { id: r.id } }), r.lead);
+            });
+            if ((result as any).supersededDeliveryBlocked) throw new LeadError('SUPERSEDED_RESERVATION_DELIVERY');
+            return res.json(result);
+        }
+        catch (e) {
+            return fail(res, e);
+        }
+    });
+    // Buyer cancelled while reserved and the original post was checked: no comment of ours is
+    // there, so close as CANCELLED instead of leaving the room waiting for review (board 1449).
+    // Same proof format as re-prepare. If it later turns out it was sent, /delivery still records
+    // the receipt and flags review (cancel-then-send), exactly as before.
+    router.post('/inquiries/:id/transfer-not-sent', async (req, res) => {
+        try {
+            const b = object(req.body);
+            exact(b, ['requestId', 'proof']);
+            if (!isListingId(req.params.id) || !isListingId(b.requestId))
+                throw new LeadError('TRANSFER_NOT_SENT_INVALID');
+            const result = await prisma.$transaction(async (tx: any) => {
+                const first = await tx.sourceLeadInquiry.findUniqueOrThrow({ where: { id: String(req.params.id) } });
+                await tx.$executeRaw `SELECT id FROM "ExternalSourceLead" WHERE id=${first.leadId} FOR UPDATE`;
+                await tx.$executeRaw `SELECT id FROM "SourceLeadInquiry" WHERE id=${first.id} FOR UPDATE`;
+                const r = await tx.sourceLeadInquiry.findUniqueOrThrow({ where: { id: first.id }, include: { lead: true } }), saved = r.delivery ? object(r.delivery) : {}, v = saved.reservation;
+                if (saved.notSentClosure) {
+                    if (saved.notSentClosure.requestId !== b.requestId || digest(saved.notSentClosure.proof) !== digest(b.proof))
+                        throw new LeadError('TRANSFER_NOT_SENT_ALREADY_RECORDED');
+                    return dto(r, r.lead);
+                }
+                if (r.state !== 'CANCEL_REQUESTED' || !v || saved.receipt || saved.transferIssue)
+                    throw new LeadError('TRANSFER_NOT_SENT_NOT_ALLOWED');
+                const proof = parseNotSentProof(b.proof, v.id);
+                const next = await tx.sourceLeadInquiry.update({ where: { id: r.id }, data: { state: 'CANCELLED', delivery: { ...saved, notSentClosure: { requestId: b.requestId, proof, closedAt: new Date().toISOString() } } } });
+                return dto(next, r.lead);
             });
             return res.json(result);
         }

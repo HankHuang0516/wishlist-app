@@ -9,9 +9,9 @@ import { iosColors, iosRadius, iosSpacing, iosType } from './iosTheme';
  *  Screen readers still hear it through the live region. */
 export const CONNECTION_SLOT_HEIGHT = 48;
 
-export function ConnectionBanner({ text }: { text: string }) {
+export function ConnectionBanner({ text, alert = true }: { text: string; alert?: boolean }) {
   return <View pointerEvents="none" style={s.slot}>
-    {!!text && <Text accessibilityRole="alert" accessibilityLiveRegion="polite" numberOfLines={2} style={s.pill}>{text}</Text>}
+    {!!text && <Text accessibilityRole={alert ? "alert" : undefined} accessibilityLiveRegion="polite" numberOfLines={2} style={s.pill}>{text}</Text>}
   </View>;
 }
 

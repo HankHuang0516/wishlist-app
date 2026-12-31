@@ -174,7 +174,7 @@ run('independent source lead map -> inquiry (synthetic local DB)', () => {
         // Admin inbox pages 25 at a time; walk the cursor until this room shows.
         let inboxRow: any = null, cursor: string | null = null;
         for (let page = 0; page < 40 && !inboxRow; page++) {
-            const inbox = await request(server).get('/admin/inquiries' + (cursor ? '?cursor=' + cursor : '')).set('x-admin-key', admin);
+            const inbox: any = await request(server).get('/admin/inquiries' + (cursor ? '?cursor=' + cursor : '')).set('x-admin-key', admin);
             inboxRow = inbox.body.items.find((r: any) => r.id === a.rid) ?? null;
             cursor = inbox.body.nextCursor;
             if (!cursor) break;

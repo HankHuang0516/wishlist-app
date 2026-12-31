@@ -30,7 +30,7 @@ const run = randomUUID().slice(0, 8), flags = { source: process.env.SOURCE_LEADS
 const leadIds: string[] = [], listingIds: string[] = [];
 let userId: number;
 
-const OLD_SUMMARY = '二手社團出售商品，賣家標價700元。未提供地區，面交地點需聯絡賣家；寄送不受影響。', NEW_SUMMARY = '二手社團出售商品，賣家標價700元。賣家沒寫地區，能不能寄送、在哪面交請先問賣家。';
+const OLD_SUMMARY = '二手社團出售商品，賣家標價700元。未提供地區，面交地點需聯絡賣家；寄送不受影響。', NEW_SUMMARY = '二手社團出售商品，賣家標價700元。地區請看原貼文，能不能寄送、在哪面交請先問賣家。';
 const names: Array<[string, number]> = [['BenQ GW2270 二手電腦螢幕', 900], ['Apple MacBook Air 筆電', 18500], ['Sony 無線耳機', 4200], ['兒童繪本套書', 600], ['IKEA 書桌', 0], ['登山背包', 1300]];
 const counties = ['臺北市', '新北市', '臺南市'];
 function lead(index: number, now: Date, extra: { title?: string; contact?: boolean; unitStated?: boolean; summary?: string; relation?: string } = {}) {
@@ -581,7 +581,7 @@ it('tells buyers to ask first wherever a tool had promised shipping, and leaves 
       }
       const one = (await http.get('/source-leads/' + tool.id + '?' + flags)).body;
       expect(JSON.stringify(one)).not.toContain('寄送不受影響');
-      expect(one.publicFacts).toMatchObject({ locationRelation: '社團名稱與介紹都沒有單一地區，貼文也沒寫；不放上地圖，能不能寄送、在哪面交請先問賣家。', priceText: (tool.evidence as any).publicFacts.priceText });
+      expect(one.publicFacts).toMatchObject({ locationRelation: '沒有核對到賣家寫的地區，請看原貼文；不放上地圖，能不能寄送、在哪面交請先問賣家。', priceText: (tool.evidence as any).publicFacts.priceText });
       expect((await http.get('/source-leads/' + own.id + '?' + flags)).body.publicFacts.locationRelation).toBe('賣家說：寄送不受影響。');
     }
     expect((await http.get('/source-leads/map')).text).not.toContain('寄送不受影響');

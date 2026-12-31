@@ -68,6 +68,7 @@ const english = {
   '查看 {title}': 'View {title}',
   '選擇商品': 'Choose an item',
   '概略位置，非取貨點': 'Approximate location, not a pickup point',
+  '地區請看原貼文，能不能寄送、在哪面交請先問賣家': 'Check the original post for the area. Ask the seller first about shipping and where to meet',
   '賣家沒寫地區，能不能寄送、在哪面交請先問賣家': 'The seller gave no area. Ask the seller first about shipping and where to meet',
   '公共面交點': 'Public meetup point',
   '，非現貨所在地': ', not the stock location',

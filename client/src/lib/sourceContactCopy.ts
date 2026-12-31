@@ -10,7 +10,7 @@ const copy = {
  sendRevision: ['送出更正並重新委託','Send correction and authorize forwarding'], sendReopen: ['送出新詢問並重新委託','Send new inquiry and authorize forwarding'],
  cancelEdit: ['取消編輯','Cancel editing'], revisedEvent: ['更正詢問：','Corrected question: '], reopenedEvent: ['再次發問：','New inquiry: '],
  withdrawalPending: ['撤回仍在確認中，確認完成後可再次發問。','Withdrawal is still being confirmed. You can ask again once it is complete.'],
- contactLocation: ['賣家沒寫地區，能不能寄送、在哪面交請先問賣家。','The seller gave no area. Ask the seller first about shipping and where to meet.'],
+ contactLocation: ['地區請看原貼文，能不能寄送、在哪面交請先問賣家。','Check the original post for the area. Ask the seller first about shipping and where to meet.'],
  approximateLocation: ['概略位置，非取貨點；實際所在地與取貨方式仍待原賣家確認。','Approximate location, not a pickup point. Confirm the actual location and pickup options with the original seller.'],
  title: ['Wishlist AI 聊聊','Wishlist AI chat'], back: ['返回','Back'], update: ['更新','Refresh'], price: ['售價待詢問','Ask about price'], item: ['商品ID：','Item ID: '], external: ['外部來源','External source'], original: ['查看原始來源','View original source'],
  intro: ['Wishlist AI 協助按本商品來源代問，不是原賣家。代問會由我們的 Facebook 粉絲專頁在原貼文公開留言，附上你寫的問題原文，不含你的帳號資料，請不要寫電話、LINE 或連結。現貨、價格與交易條件尚待確認，不會下訂或付款。','Wishlist AI helps ask about this source item. Our Facebook page asks in a public comment on the original post, quoting your question as you wrote it, without your account details, so do not include a phone number, LINE ID or link. Stock, price and transaction terms still need confirmation. No order or payment is created.'],

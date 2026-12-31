@@ -1,5 +1,5 @@
 import {describe,expect,it} from 'vitest';
-import {defaultDiscovery,discoveryPrice,mergeDiscoveryPage,nativeDiscoveryPath,parseNativeDiscovery} from '../discoveryData';
+import {productArea,defaultDiscovery,discoveryPrice,mergeDiscoveryPage,nativeDiscoveryPath,parseNativeDiscovery} from '../discoveryData';
 import {registerVisualQaRuntimeApplicationId} from '../api';
 const api='https://wishlist.example/api',id='12345678-1234-4234-8234-123456789abc';
 const product=()=>({kind:'listing',id,key:'listing:'+id,title:'二手螢幕',description:'實際商品說明',mainId:'electronics',subId:'monitors',price:750,priceText:'750',currency:'TWD',priceUnitVerified:true,thumbnailUrl:'/api/listings/photo',photos:[],county:'臺南市',district:'永康區',condition:'USED',sourceLabel:'Wishlist',stockStatus:'ACTIVE',date:'2026-10-25T00:00:00Z',dateBasis:'PUBLISHED',dateEarliest:null});
@@ -58,4 +58,15 @@ it('retains a validated scam case link and rejects any other destination',()=>{
  expect(parseNativeDiscovery(page(),api).items[0].scamCaseUrl).toBeNull();
  for(const url of ['http://eclawbot.com/scam-records/','https://eclawbot.com.evil.example/scam-records/','https://eclawbot.com/other/','javascript:alert(1)',42])
   expect(()=>read(url)).toThrow();
+});
+
+it('says what is known about the area, and sends nobody to a post that is not there or claims a silence nobody checked', () => {
+  const none={county:null,district:null},tool='二手社團出售商品，賣家標價700元。';
+  expect(productArea({kind:'source',county:'新北市',district:'板橋區',description:''})).toBe('新北市 板橋區');
+  expect(productArea({kind:'source',county:'新北市',district:null,description:''})).toBe('新北市');
+  expect(productArea({kind:'source',...none,description:tool+'地區請看原貼文，能不能寄送、在哪面交請先問賣家。'})).toBe('地區請看原貼文');
+  expect(productArea({kind:'external',...none,description:'合作商店的木椅'})).toBe('地區請看原貼文');
+  expect(productArea({kind:'source',...none,description:tool+'看過原貼文，賣家沒寫地區；能不能寄送、在哪面交請先問賣家。'})).toBe('賣家沒寫地區');
+  expect(productArea({kind:'source',...none,description:tool+'地區未提供，能不能寄送、在哪面交請先問賣家。'})).toBe('地區未提供');
+  expect(productArea({kind:'listing',...none,description:'自己刊登的木椅'})).toBe('地區未提供');
 });

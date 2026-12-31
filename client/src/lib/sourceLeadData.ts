@@ -134,6 +134,7 @@ export function parseLeadRoom(v: unknown, leadId: string): LeadRoom { const r = 
         throw new Error('贈物排隊紀錄錯誤');
 } return r as LeadRoom; }
 
-export const sourceLocationLabel=(lead:Pick<SourceLead,'locationPrecision'>)=>lead.locationPrecision==='COUNTY_ILLUSTRATION'?'概略位置，非取貨點':lead.locationPrecision==='CONTACT_FOR_LOCATION'?'賣家沒寫地區，能不能寄送、在哪面交請先問賣家':'公共面交點';
+// 「沒寫地區」 is said only of a post somebody read for it; the server leaves 「看過原貼文」 in that description and in no other.
+export const sourceLocationLabel=(lead:Pick<SourceLead,'locationPrecision'>&{summary?:string})=>lead.locationPrecision==='COUNTY_ILLUSTRATION'?'概略位置，非取貨點':lead.locationPrecision==='CONTACT_FOR_LOCATION'?lead.summary?.includes('看過原貼文，賣家沒寫地區')?'賣家沒寫地區，能不能寄送、在哪面交請先問賣家':'地區請看原貼文，能不能寄送、在哪面交請先問賣家':'公共面交點';
 export type LocatedSourceLead = SourceLead & { county: string; district: string; publicPlaceName: string; publicAddress: string; latitude: number; longitude: number; coordinateSourceUrl: string };
 export const isLocatedLead = (lead: SourceLead): lead is LocatedSourceLead => lead.locationPrecision !== 'CONTACT_FOR_LOCATION';

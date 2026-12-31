@@ -59,3 +59,28 @@ it('看原文 opens after a short trouble, says why otherwise, and never opens l
   void openOriginal(one(new ApiError(404)), new AbortController().signal, say); await pass(); expect(said.at(-1)).toBe('這件商品已下架或不再公開');
   const left = new AbortController(); void openOriginal(one(offline(), url), left.signal, say); await pass(500); left.abort(); const count = said.length; await pass(60_000); expect(said).toHaveLength(count); expect(openURL).not.toHaveBeenCalled();
 });
+it('the shop itself offline is not called taken down and loads by itself when back', async () => {
+  answer = offline; await enter(); expect(screen.getByRole('alert').textContent).toBe('連線不穩，正在重新連線');
+  await pass(12_000); expect(screen.getByRole('alert').textContent).toBe('現在連不上，連線恢復後會自動載入');
+  answer = path => path.endsWith('/storefront') ? shop : lamp; await pass(30_000);
+  expect(screen.getByRole('button', { name: /藍色檯燈/ })).toBeTruthy(); expect(screen.queryByRole('alert')).toBeNull();
+});
+it.each([[404, '賣場暫時無法讀取，請重新讀取。'], [401, '登入已失效，請重新登入。']])('the shop itself says why after %i and is not retried', async (code, words) => {
+  answer = () => new ApiError(code); await enter(); expect(screen.getByRole('alert').textContent).toBe(words);
+  const calls = api.mock.calls.length; await pass(120_000); expect(api.mock.calls.length).toBe(calls);
+});
+it('the shop itself recovers from a 502 and from a 500', async () => {
+  let tries = 0; answer = () => ++tries === 1 ? new ApiError(502) : shop; await enter(); await pass(1_000);
+  expect(screen.getByRole('button', { name: /藍色檯燈/ })).toBeTruthy();
+  cleanup(); tries = 0; answer = () => ++tries === 1 ? new ApiError(500) : shop; await enter();
+  expect(screen.getByRole('alert').textContent).toBe('賣場暫時無法讀取，請重新讀取。');
+  await pass(1_000); expect(screen.getByRole('button', { name: /藍色檯燈/ })).toBeTruthy(); expect(screen.queryByRole('alert')).toBeNull();
+});
+it('the shop next page offline keeps what is shown and merges when back', async () => {
+  const paged = { ...shop, nextCursor: 'c2' }, rest = { ...shop, items: [{ ...shelf, id: 'c', title: '藤椅' }], nextCursor: null };
+  answer = path => path.includes('cursor=') ? offline() : paged; await enter();
+  tap(/載入更多商品/); await pass(12_000);
+  expect(screen.getByRole('alert').textContent).toBe('現在連不上，商品還在。連線恢復後會自動更新');
+  expect(screen.getByRole('button', { name: /藍色檯燈/ })).toBeTruthy();
+  answer = () => rest; await pass(30_000); expect(screen.getByRole('button', { name: /藤椅/ })).toBeTruthy(); expect(screen.queryByRole('alert')).toBeNull();
+});

@@ -5,6 +5,8 @@ import { discoveryPrice, type DiscoveryProduct } from './discoveryData';
 import { ScamLabel } from './ScamLabel';
 import { parseHomeWishMatches, type HomeWishGroup } from './homeWishMatches';
 import { iosColors, iosRadius, iosShadow, iosSpacing, iosType, minimumTapSize } from './iosTheme';
+import { keepReading, READ_COPY } from './readRetry';
+import { useNativeWake } from './steadyRead';
 
 type Actions = { onOpen: (product: DiscoveryProduct) => void; onMore: (wishId: number) => void };
 
@@ -52,21 +54,24 @@ export function HomeWishMatches({ groups, expanded, onToggle, onOpen, onMore }: 
 export function WishHome({ api, apiUrl, onOpenProduct, onExplore, onWishes }: { api: ReturnType<typeof createApi>; apiUrl: string; userId?: number; onOpenProduct: (product: DiscoveryProduct) => void; onExplore: (wishId?: number) => void; onWishes: () => void }) {
   const [groups, setGroups] = useState<HomeWishGroup[] | null>(null), [expanded, setExpanded] = useState<number | null>(null);
   const [loading, setLoading] = useState(false), [error, setError] = useState('');
-  const alive = useRef(true), seq = useRef(0);
-  async function load() {
-    const request = ++seq.current; setLoading(true); setError('');
-    try {
-      const next = parseHomeWishMatches(await api<unknown>('/discovery/wish-matches'), apiUrl, __DEV__);
-      if (alive.current && request === seq.current) setGroups(next);
-    } catch (failure) {
-      if (alive.current && request === seq.current) { setGroups(null); setError(failure instanceof ApiError && failure.status === 429 ? failure.message : '目前無法比對願望，請確認網路或登入後重新比對；這不代表沒有商品。'); }
-    } finally { if (alive.current && request === seq.current) setLoading(false); }
+  const stopRead = useRef<(() => void) | null>(null), shown = useRef<HomeWishGroup[] | null>(null), wake = useNativeWake(true);
+  // Stays with the matches until the connection is back; what is shown stays, and leaving (or another account,
+  // which remounts this screen) drops the read, so a late answer cannot replace the new screen.
+  function load() {
+    stopRead.current?.(); setLoading(true); setError('');
+    stopRead.current = keepReading(async get => parseHomeWishMatches(await get(signal => api<unknown>('/discovery/wish-matches', { signal })), apiUrl, __DEV__), {
+      done: next => { shown.current = next; setGroups(next); setError(''); setLoading(false); },
+      failed: failure => { setLoading(false); setError(failure instanceof ApiError && failure.status === 429 ? failure.message : '目前無法比對願望，請確認網路或登入後重新比對；這不代表沒有商品。'); },
+      trouble: () => { setLoading(false); setError(READ_COPY.reconnecting[0]); },
+      down: () => { setLoading(false); setError(shown.current ? READ_COPY.kept[0] : READ_COPY.fresh[0]); },
+    }, wake);
   }
   useEffect(() => {
-    alive.current = true; void load();
+    load();
     // Coming back to the app matches again, so a product listed meanwhile shows up.
-    const subscription = AppState.addEventListener('change', state => { if (state === 'active') void load(); });
-    return () => { alive.current = false; seq.current++; subscription.remove(); };
+    const subscription = AppState.addEventListener('change', state => { if (state === 'active') load(); });
+    return () => { stopRead.current?.(); subscription.remove(); };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
   return <ScrollView contentContainerStyle={s.content}>
     <Text style={s.title}>讓願望更靠近。</Text><Text style={s.body}>每個願望都已幫你比對所有商品。</Text>

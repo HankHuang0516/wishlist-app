@@ -90,7 +90,20 @@ it('guest shop 404 is not retried and never says taken down', async () => {
   render(<GuestExploreScreen apiUrl="https://wishlist.example" active onSignIn={() => {}} />);
   fireEvent.click(screen.getByRole('button', { name: '開啟商品' })); await pass();
   fireEvent.click(screen.getByRole('button', { name: '看賣場' })); await pass();
-  expect(screen.getByRole('alert').textContent).toBe('公開賣場暫時無法讀取，請稍後重試。');
+  expect(screen.getByRole('alert').textContent).toBe('這個賣場已停止公開或連結無效');
   const calls = api.mock.calls.filter(([p]) => p.includes('storefront')).length;
   await pass(120_000); expect(api.mock.calls.filter(([p]) => p.includes('storefront')).length).toBe(calls);
+});
+
+it('guest shop next page 404 is read once, says the shop is gone, and keeps what is shown', async () => {
+  answer = path => path.startsWith('/listings/') ? listing : path.includes('cursor=') ? new ApiError(404) : shop;
+  render(<GuestExploreScreen apiUrl="https://wishlist.example" active onSignIn={() => {}} />);
+  fireEvent.click(screen.getByRole('button', { name: '開啟商品' })); await pass();
+  fireEvent.click(screen.getByRole('button', { name: '看賣場' })); await pass();
+  expect(screen.getByText('藍色檯燈')).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', { name: '載入更多商品' })); await pass();
+  expect(screen.getByRole('alert').textContent).toBe('這個賣場已停止公開或連結無效');
+  expect(screen.getByText('藍色檯燈')).toBeTruthy();
+  const calls = api.mock.calls.filter(([p]) => p.includes('cursor=')).length;
+  await pass(120_000); expect(api.mock.calls.filter(([p]) => p.includes('cursor=')).length).toBe(calls);
 });

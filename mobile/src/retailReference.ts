@@ -1,3 +1,4 @@
+import { groupedNumber } from '../shared/taiwanFormat';
 export type RetailReference = {
   price: number;
   priceType: 'MANUFACTURER_MSRP' | 'RETAIL_REGULAR';
@@ -37,7 +38,7 @@ export function retailRatio(price: number | null, currency: string | null, unitV
 }
 
 export function retailLabel(ratio: number) {
-  const number = (n: number) => new Intl.NumberFormat('zh-TW', { maximumFractionDigits: 1 }).format(n);
+  const number = (n: number) => groupedNumber(n, 1);
   if (ratio === 0) return '免費贈送 · 查看原價參考';
   if (ratio < 0.1) return '低於參考原價的 0.1 折';
   if (ratio >= 10) return ratio === 10 ? '與參考原價相同' : '高於參考原價';

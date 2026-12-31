@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { sourceDescription } from '../shared/sourceDescription';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import { createApi } from './api';
+import { ApiError, createApi } from './api';
 import { guestReadApi } from './guestAccess';
 import { NativeDiscovery } from './NativeDiscovery';
 import { NativeProductActions } from './NativeProductActions';
@@ -20,6 +20,7 @@ import { parseStorefront, type Storefront } from './storefrontData';
 import { iosColors as c } from './iosTheme';
 import { keepReading, READ_COPY, type Get } from './readRetry';
 import { useNativeWake } from './steadyRead';
+import { chineseTime, groupedNumber } from '../shared/taiwanFormat';
 
 // Always uses an anonymous API, even if an old session could not be restored.
 // No private operation journals, push registration or personal feeds are mounted.
@@ -44,14 +45,14 @@ export function GuestExploreScreen({ apiUrl, active, onSignIn }: { apiUrl: strin
     return () => { if (alive.current && generation.current === seq) { setStorefront(null); setIssue(''); setDetail(value); } };
   }
   // Stays with the shop until the connection is back; going back or opening something else drops the read.
-  // A shop that is not there (404) is not retried and is never called a taken-down product; its words stay
-  // the ones already on this screen until the duty desk settles new ones (board card 1470).
+  // A shop that is not there (404) is not retried, is never called a taken-down product, and says the
+  // shop itself is no longer public or the link is invalid (board card 1470).
   function openStorefront(id: number) {
     dropStorefront(); const seq = ++generation.current; setIssue('');
     const mine = () => alive.current && generation.current === seq;
     stopStorefront.current = keepReading(async get => parseStorefront(await get(signal => api('/users/' + id + '/storefront', { signal })), id, apiUrl, __DEV__), {
       done: value => { if (mine()) { setStorefront(value); setIssue(''); } },
-      failed: () => { if (mine()) setIssue('公開賣場暫時無法讀取，請稍後重試。'); },
+      failed: e => { if (mine()) setIssue(e instanceof ApiError && e.status === 404 ? READ_COPY.shopGone[0] : '公開賣場暫時無法讀取，請稍後重試。'); },
       trouble: () => { if (mine()) setIssue(READ_COPY.reconnecting[0]); },
       down: () => { if (mine()) setIssue(READ_COPY.fresh[0]); },
     }, wake);
@@ -62,7 +63,7 @@ export function GuestExploreScreen({ apiUrl, active, onSignIn }: { apiUrl: strin
     const mine = () => alive.current && generation.current === seq;
     stopStorefront.current = keepReading(async get => parseStorefront(await get(signal => api('/users/' + id + '/storefront?cursor=' + encodeURIComponent(cursor), { signal })), id, apiUrl, __DEV__), {
       done: next => { if (mine()) { setStorefront(prior => prior && prior.seller.id === id ? { ...next, items: [...new Map([...prior.items, ...next.items].map(item => [item.id, item])).values()] } : next); setIssue(''); } },
-      failed: () => { if (mine()) setIssue('更多商品暫時無法讀取，請重試。'); },
+      failed: e => { if (mine()) setIssue(e instanceof ApiError && e.status === 404 ? READ_COPY.shopGone[0] : '更多商品暫時無法讀取，請重試。'); },
       trouble: () => { if (mine()) setIssue(READ_COPY.reconnecting[0]); },
       down: () => { if (mine()) setIssue(READ_COPY.kept[0]); },
     }, wake);
@@ -80,8 +81,8 @@ export function GuestExploreScreen({ apiUrl, active, onSignIn }: { apiUrl: strin
     </View>
     <SafeAreaModal visible={active && !!detail} animationType="slide" onRequestClose={back}>
       {storefront ? <View style={s.page}><View style={s.header}><Pressable accessibilityRole="button" accessibilityLabel="返回商品詳情" onPress={() => { dropStorefront(); generation.current++; setStorefront(null); setIssue(''); }} style={s.back}><Ionicons name="chevron-back" size={24} color={c.tint} /></Pressable><Text style={s.title}>{storefront.seller.name || '賣場'}</Text></View>
-        <ScrollView contentContainerStyle={s.content}><Text style={s.note}>加入日期：{new Date(storefront.seller.joinedAt).toLocaleDateString('zh-TW')}</Text><Text style={s.note}>電子郵件：{storefront.seller.emailVerified ? '已驗證' : '尚未驗證'}。不代表身分認證或交易保證。</Text>
-          {storefront.items.map(item => <Pressable key={item.id} accessibilityRole="button" style={s.card} onPress={() => { dropStorefront(); generation.current++; if (detail) trail.current = [...trail.current, { detail, storefront }]; setStorefront(null); setDetail(item); }}><Text style={s.heading}>{item.title}</Text><Text style={s.price}>NT${item.price.toLocaleString('zh-TW')}</Text></Pressable>)}
+        <ScrollView contentContainerStyle={s.content}><Text style={s.note}>加入日期：{chineseTime(storefront.seller.joinedAt,'date','phone')}</Text><Text style={s.note}>電子郵件：{storefront.seller.emailVerified ? '已驗證' : '尚未驗證'}。不代表身分認證或交易保證。</Text>
+          {storefront.items.map(item => <Pressable key={item.id} accessibilityRole="button" style={s.card} onPress={() => { dropStorefront(); generation.current++; if (detail) trail.current = [...trail.current, { detail, storefront }]; setStorefront(null); setDetail(item); }}><Text style={s.heading}>{item.title}</Text><Text style={s.price}>NT${groupedNumber(item.price)}</Text></Pressable>)}
           {!storefront.items.length && <Text style={s.note}>目前沒有販售中的商品。</Text>}
           {storefront.nextCursor && <Pressable accessibilityRole="button" style={s.signIn} onPress={moreStorefront}><Text style={s.link}>載入更多商品</Text></Pressable>}
           {!!issue && <Text accessibilityRole="alert" style={s.note}>{issue}</Text>}

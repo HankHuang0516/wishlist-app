@@ -9,6 +9,7 @@ import { pendingRequestKey, privatePendingStore } from './nativePendingStore';
 import { PendingStoreError } from './pendingStore';
 import { abandonReport, buildReportRequest, lookupReport, parseReportPage, parseReportRequest, REPORT_REASONS, REPORT_STATUS_LABELS, reportPagePath, ReportInputError, submitReport, type ListingReport, type ReportReason, type ReportRequest, type ReportResult } from './listingReports';
 import { iosColors, iosRadius, iosShadow, iosSpacing, iosType, minimumTapSize } from './iosTheme';
+import { chineseTime } from '../shared/taiwanFormat';
 
 const digest = (value: string) => Crypto.digestStringAsync(Crypto.CryptoDigestAlgorithm.SHA256, value);
 
@@ -106,7 +107,7 @@ export function ListingReportSheet({ api, apiUrl, userId, listing, onClose, onBu
         </View>}
         <NativeDisclosure title="本人檢舉紀錄" initiallyOpen={!listing}><Pressable accessibilityRole="button" disabled={busy} style={s.chip} onPress={() => void run(() => fetchPage())}><Text style={s.text}>重新查詢審核狀態</Text></Pressable>
         {loaded && !items.length && <Text style={s.text}>目前沒有已確認的本人商品檢舉。</Text>}
-        {items.map(report => <View key={report.id} style={s.card}><Text style={s.title}>{REPORT_STATUS_LABELS[report.status]}</Text><Text style={s.small}>商品識別碼：{report.listingId}</Text><Text style={s.text}>{REPORT_REASONS.find(([value]) => value === report.reason)?.[1]}</Text>{report.details && <Text style={s.text}>{report.details}</Text>}<Text style={s.small}>更新於 {new Date(report.updatedAt).toLocaleString('zh-TW', { timeZone: 'Asia/Taipei' })}</Text></View>)}
+        {items.map(report => <View key={report.id} style={s.card}><Text style={s.title}>{REPORT_STATUS_LABELS[report.status]}</Text><Text style={s.small}>商品識別碼：{report.listingId}</Text><Text style={s.text}>{REPORT_REASONS.find(([value]) => value === report.reason)?.[1]}</Text>{report.details && <Text style={s.text}>{report.details}</Text>}<Text style={s.small}>更新於 {chineseTime(report.updatedAt,'full')}</Text></View>)}
         {cursor && <Pressable accessibilityRole="button" disabled={busy} style={s.chip} onPress={() => void run(() => fetchPage(cursor))}><Text style={s.text}>載入更多本人檢舉</Text></Pressable>}
         </NativeDisclosure>
     </ScrollView></KeyboardAvoidingView></SafeAreaView>;

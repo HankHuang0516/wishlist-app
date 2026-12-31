@@ -2,6 +2,7 @@ import { validateApiUrl } from './api';
 import { uuid } from './listingForm';
 import type { ManagedListing } from './managedListing';
 import { productShareLines, productSharePath, withShareUrl, type ShareProductKind } from './shareText';
+import { groupedNumber } from '../shared/taiwanFormat';
 
 /** The version changes when listing details change and gives link-preview caches a fresh URL. */
 export function listingShareUrl(item: Pick<ManagedListing, 'id' | 'publishedAt' | 'version'>, apiUrl: string, local = false): string | null {
@@ -12,7 +13,7 @@ export function listingShareUrl(item: Pick<ManagedListing, 'id' | 'publishedAt' 
 
 export function listingShareMessage(item: Pick<ManagedListing, 'title' | 'price'>, url: string): string {
   const price = item.price === null ? '價格洽詢' : item.price === 0 ? '免費贈送' :
-    `NT$ ${new Intl.NumberFormat('zh-TW', { maximumFractionDigits: 2 }).format(item.price)}`;
+    `NT$ ${groupedNumber(item.price, 2)}`;
   return withShareUrl(productShareLines(item.title, price), url);
 }
 

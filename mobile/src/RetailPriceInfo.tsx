@@ -4,6 +4,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { SafeAreaModal } from './SafeAreaModal';
 import { iosColors, iosType } from './iosTheme';
 import { retailLabel, retailRatio, type RetailReference } from './retailReference';
+import { chineseTime, groupedNumber } from '../shared/taiwanFormat';
 
 export function RetailPriceInfo({ price, currency, unitVerified, reference }: {
   price: number | null; currency: string | null; unitVerified: boolean; reference?: RetailReference;
@@ -25,8 +26,8 @@ export function RetailPriceInfo({ price, currency, unitVerified, reference }: {
         <Pressable accessibilityRole="button" accessibilityLabel="關閉原價參考" style={s.close} onPress={close}><Ionicons name="close" size={26} color={iosColors.label}/></Pressable></View>
       <ScrollView contentContainerStyle={s.content}>
         <Text style={s.label}>{retailLabel(ratio)}</Text>
-        <Text style={s.text}>商品價格：NT$ {price!.toLocaleString('zh-TW', { maximumFractionDigits: 2 })}</Text>
-        <Text style={s.price}>參考原價：NT$ {reference.price.toLocaleString('zh-TW', { maximumFractionDigits: 2 })}</Text>
+        <Text style={s.text}>商品價格：NT$ {groupedNumber(price!, 2)}</Text>
+        <Text style={s.price}>參考原價：NT$ {groupedNumber(reference.price, 2)}</Text>
         <Text style={s.text}>{reference.priceType === 'MANUFACTURER_MSRP' ? '原廠建議售價' : '新品一般售價'}</Text>
         {reference.sourceProductTitle && <Text style={s.text}>參考型號／規格：{reference.sourceProductTitle}</Text>}
         <Text style={s.label}>參考來源</Text><Text style={s.text}>{reference.sourceTitle}</Text>
@@ -34,7 +35,7 @@ export function RetailPriceInfo({ price, currency, unitVerified, reference }: {
           void Linking.openURL(reference.sourceUrl).catch(() => { if (visible.current) setIssue('暫時無法開啟來源，請稍後再試。'); });
         }}><Text style={s.linkText}>查看原價來源 · {new URL(reference.sourceUrl).hostname}</Text><Ionicons name="open-outline" size={18} color={iosColors.tint}/></Pressable>
         {reference.sourcePeriod && <Text style={s.text}>原價資料期間：{reference.sourcePeriod}</Text>}
-        <Text style={s.text}>來源查核：{new Date(reference.checkedAt).toLocaleDateString('zh-TW')}</Text>
+        <Text style={s.text}>來源查核：{chineseTime(reference.checkedAt,'date','phone')}</Text>
         <Text style={s.note}>以同型號／規格的參考原價比較。原價可能為上市建議售價，不代表目前最低新品價格，也不保證商品品況、庫存或成交。</Text>
         {!!issue && <Text accessibilityRole="alert" style={s.issue}>{issue}</Text>}
       </ScrollView>

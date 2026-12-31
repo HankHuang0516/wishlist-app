@@ -28,6 +28,7 @@ vi.stubGlobal('__DEV__', false);
 const { SellerStorefront } = await import('../SellerStorefront');
 const { openOriginal } = await import('../steadyRead');
 const { ApiError } = await import('../api');
+const { READ_COPY } = await import('../readRetry');
 
 const later = new Date(Date.now() + 9e8).toISOString(), lamp = { id: 'a', title: '藍色檯燈', price: 350, media: [], location: { county: '臺北市', district: '中正區' }, condition: 'USED', status: 'ACTIVE', expiresAt: later }, shelf = { ...lamp, id: 'b', title: '木頭書架' };
 const shop = { seller: { name: '小明', joinedAt: '2026-01-01T00:00:00Z', avatarUrl: null, emailVerified: true }, items: [lamp, shelf], nextCursor: null };
@@ -65,7 +66,7 @@ it('the shop itself offline is not called taken down and loads by itself when ba
   answer = path => path.endsWith('/storefront') ? shop : lamp; await pass(30_000);
   expect(screen.getByRole('button', { name: /藍色檯燈/ })).toBeTruthy(); expect(screen.queryByRole('alert')).toBeNull();
 });
-it.each([[404, '賣場暫時無法讀取，請重新讀取。'], [401, '登入已失效，請重新登入。']])('the shop itself says why after %i and is not retried', async (code, words) => {
+it.each([[404, '這個賣場已停止公開或連結無效'], [401, '登入已失效，請重新登入。']])('the shop itself says why after %i and is not retried', async (code, words) => {
   answer = () => new ApiError(code); await enter(); expect(screen.getByRole('alert').textContent).toBe(words);
   const calls = api.mock.calls.length; await pass(120_000); expect(api.mock.calls.length).toBe(calls);
 });
@@ -84,3 +85,15 @@ it('the shop next page offline keeps what is shown and merges when back', async 
   expect(screen.getByRole('button', { name: /藍色檯燈/ })).toBeTruthy();
   answer = () => rest; await pass(30_000); expect(screen.getByRole('button', { name: /藤椅/ })).toBeTruthy(); expect(screen.queryByRole('alert')).toBeNull();
 });
+
+it('the shop next page 404 is read once, says the shop is gone, and keeps what is shown', async () => {
+  const paged = { ...shop, nextCursor: 'c2' };
+  answer = path => path.includes('cursor=') ? new ApiError(404) : paged; await enter();
+  tap(/載入更多商品/); await pass();
+  expect(screen.getByRole('alert').textContent).toBe('這個賣場已停止公開或連結無效');
+  expect(screen.getByRole('button', { name: /藍色檯燈/ })).toBeTruthy();
+  const calls = api.mock.calls.filter(([p]) => p.includes('cursor=')).length;
+  await pass(120_000); expect(api.mock.calls.filter(([p]) => p.includes('cursor=')).length).toBe(calls);
+});
+
+it('shop 404 words are settled in Chinese and English', () => { expect(READ_COPY.shopGone).toEqual(['這個賣場已停止公開或連結無效', 'This storefront is no longer public, or the link is invalid']); });

@@ -1,6 +1,7 @@
 import { validateApiUrl } from './api';
 import { CATEGORIES, uuid } from './listingForm';
 import type { FeatureCollection, Point } from 'geojson';
+import { groupedNumber } from '../shared/taiwanFormat';
 
 export type Bounds = [west: number, south: number, east: number, north: number];
 export const TAIWAN_BOUNDS: Bounds = [117, 20, 123.8, 26.6];
@@ -96,4 +97,4 @@ export function listingGeoJSON(items: PublicListing[]): FeatureCollection<Point>
     geometry: { type: 'Point', coordinates: [item.location.publicLongitude, item.location.publicLatitude] },
     properties: { listingId: item.id, icon: 'photo-' + item.media[0].id, title: item.title } })) };
 }
-export const listingPrice = (item: PublicListing) => item.price === 0 ? '免費贈送' : 'NT$ ' + new Intl.NumberFormat('zh-TW', { maximumFractionDigits: 2 }).format(item.price);
+export const listingPrice = (item: PublicListing) => item.price === 0 ? '免費贈送' : 'NT$ ' + groupedNumber(item.price, 2);

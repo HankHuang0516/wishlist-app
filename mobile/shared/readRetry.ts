@@ -98,5 +98,6 @@ export const READ_COPY={
  keptLine:['現在連不上，商品還在。連線恢復後會自動更新','Can’t connect. Will update when you’re back online'],
  fresh:['現在連不上，連線恢復後會自動載入','Can’t connect. This will load when you’re back online'],
  gone:['這件商品已下架或不再公開','This item has been taken down or is no longer public'],
+ shopGone:['這個賣場已停止公開或連結無效','This storefront is no longer public, or the link is invalid'],
  unreadable:['這件商品現在讀不到','This item can’t be read right now'],
 } as const;

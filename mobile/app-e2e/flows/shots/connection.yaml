@@ -25,15 +25,15 @@ appId: ${APP}
 - scrollUntilVisible:
     element: '重新比對'
 - tapOn: '重新比對'
+- swipe:
+    start: 50%, 30%
+    end: 50%, 85%
+- swipe:
+    start: 50%, 30%
+    end: 50%, 85%
 - extendedWaitUntil:
     visible: '連線不穩，正在重新連線'
     timeout: 30000
-- swipe:
-    start: 50%, 30%
-    end: 50%, 85%
-- swipe:
-    start: 50%, 30%
-    end: 50%, 85%
 - takeScreenshot: ${PREFIX}-home-offline
 - runScript:
     file: ../shared/ask.js
@@ -110,15 +110,15 @@ appId: ${APP}
 - scrollUntilVisible:
     element: '重新載入'
 - tapOn: '重新載入'
+- swipe:
+    start: 50%, 30%
+    end: 50%, 85%
+- swipe:
+    start: 50%, 30%
+    end: 50%, 85%
 - extendedWaitUntil:
     visible: '連線不穩，正在重新連線'
     timeout: 30000
-- swipe:
-    start: 50%, 30%
-    end: 50%, 85%
-- swipe:
-    start: 50%, 30%
-    end: 50%, 85%
 - takeScreenshot: ${PREFIX}-my-offline
 - runScript:
     file: ../shared/ask.js

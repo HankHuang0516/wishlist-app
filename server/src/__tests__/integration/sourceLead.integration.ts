@@ -171,8 +171,15 @@ run('independent source lead map -> inquiry (synthetic local DB)', () => {
         await setWindow(a.rid, 31 * 60000);
         const stopped = await request(server).get('/admin/inquiries/' + a.rid + '/transfer-preflight').set('x-admin-key', admin);
         expect({ status: stopped.status, code: stopped.body.errorCode }).toEqual({ status: 409, code: 'TRANSFER_STOP_REQUIRED' });
-        const inbox = await request(server).get('/admin/inquiries').set('x-admin-key', admin);
-        expect(inbox.body.items.find((r: any) => r.id === a.rid).transferExpired).toBe(true);
+        // Admin inbox pages 25 at a time; walk the cursor until this room shows.
+        let inboxRow: any = null, cursor: string | null = null;
+        for (let page = 0; page < 40 && !inboxRow; page++) {
+            const inbox = await request(server).get('/admin/inquiries' + (cursor ? '?cursor=' + cursor : '')).set('x-admin-key', admin);
+            inboxRow = inbox.body.items.find((r: any) => r.id === a.rid) ?? null;
+            cursor = inbox.body.nextCursor;
+            if (!cursor) break;
+        }
+        expect(inboxRow?.transferExpired).toBe(true);
         // Buyer view during the wait is unchanged and carries no new fields.
         const buyerView = await request(server).get('/leads/' + a.id + '/inquiry').set('x-api-key', key);
         expect(buyerView.body.state).toBe('TRANSFER_RESERVED'); expect(buyerView.body).not.toHaveProperty('transferExpired');

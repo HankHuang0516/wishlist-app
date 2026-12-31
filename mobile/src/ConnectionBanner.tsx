@@ -11,7 +11,7 @@ export const CONNECTION_SLOT_HEIGHT = 48;
 
 export function ConnectionBanner({ text }: { text: string }) {
   return <View pointerEvents="none" style={s.slot}>
-    {!!text && <Text accessibilityLiveRegion="polite" numberOfLines={2} style={s.pill}>{text}</Text>}
+    {!!text && <Text accessibilityRole="alert" accessibilityLiveRegion="polite" numberOfLines={2} style={s.pill}>{text}</Text>}
   </View>;
 }
 

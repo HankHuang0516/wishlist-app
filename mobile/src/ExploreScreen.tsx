@@ -29,7 +29,7 @@ import { clusterLeafIds, expandedSearchBounds, resultCamera, type ResultCamera }
 import { externalPhotoPresentation, type ExternalPhotoLoadState } from './externalPhotoState';
 import { libertyZhHantStyle } from './libertyZhHantStyle';
 import { isGone, keepReading, READ_COPY, type Get } from './readRetry';
-import { ListingEnded, openProblem, useNativeWake } from './steadyRead';
+import { ListingEnded, openProblem, useNativeWake, useOriginal } from './steadyRead';
 
 const MAX_LOADED = 500;
 type Props = { /** This tab is the one in front. */ visible: boolean; api: ReturnType<typeof createApi>; apiUrl: string; userId: number; onOpenChat: (id: string, restore?: () => void) => void; onOpenSourceChat:(context:SourceChatContext,restore?:()=>void)=>void; returnLabel?: string; onReturn?: () => void; wishItemId?: number; onClearWish?: () => void; initialSourceId?:string|null;onInitialSourceHandled?:()=>void;initialListing?: PublicListing | null; onInitialListingHandled?: () => void; initialProduct?: DiscoveryProduct | null; onInitialProductHandled?: () => void; initialGiftType?: string | null; onInitialGiftTypeHandled?: () => void; onGiftWatch?: () => void ; giftWatchEpoch?: number };
@@ -313,6 +313,7 @@ export function ExploreScreen({ visible: onScreen, api, apiUrl, userId, onOpenCh
   }
   // One product being opened from here at a time. It stays with it until the connection is back or the person moves on.
   const stopOpening = useRef<(() => void) | null>(null), wake = useNativeWake(onScreen);
+  const openSource = useOriginal(externalDetail?.id);
   function openAndStay(read: (get: Get) => Promise<() => void>, say: (text: string) => void, failed: (error: unknown) => void, done = () => {}) {
     stopOpening.current?.();
     stopOpening.current = keepReading(read, { done: show => { say(''); show(); done(); },
@@ -380,14 +381,9 @@ export function ExploreScreen({ visible: onScreen, api, apiUrl, userId, onOpenCh
   }
   async function openExternalSource(item: ExternalListing) {
     if (externalOpening) return;
-    setExternalOpening(true);const request=detailSequence.current;
-    try {
-      const fresh = parseExternalListing(await api<unknown>('/external-listings/' + item.id));
-      if (fresh.id !== item.id) throw new ListingSearchError('外部商品識別不符');
-      if(!mounted.current||request!==detailSequence.current)return;
-      await Linking.openURL(fresh.canonicalUrl);
-    } catch { if (mounted.current) { setExternalError('無法開啟來源商品。'); } }
-    finally { if (mounted.current) setExternalOpening(false); }
+    setExternalOpening(true);
+    await openSource(async signal => (await readExternal(item.id, read => read(signal))).canonicalUrl, text => { if (mounted.current) setExternalError(text); });
+    if (mounted.current) setExternalOpening(false);
   }
   const card = (item: PublicListing, compact = false) => <Pressable accessibilityRole="button" accessibilityLabel={`${wishItemId && item.owner.id === userId ? '我的商品配對預覽，' : ''}${item.title}，${listingPrice(item)}，${item.location.county}${item.location.district}`} onPress={() => void openDetail(item)} style={[s.card, compact && s.floatingCard, compact && narrowMapCard && s.narrowFloatingCard]}>
     <ListingPhoto uri={item.media[0].thumbnailUrl} label="商品縮圖" style={[s.thumbnail, compact && narrowMapCard && s.narrowFloatingThumbnail]} />

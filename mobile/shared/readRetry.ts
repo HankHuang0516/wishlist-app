@@ -93,7 +93,8 @@ export function keepReading<T>(run:(get:Get)=>Promise<T>,on:{done:(value:T)=>voi
 export const READ_COPY={
  reconnecting:['連線不穩，正在重新連線','Connection is unstable. Reconnecting…'],
  kept:['現在連不上，商品還在。連線恢復後會自動更新','Can’t connect. Items are still here and will update when you’re back online'],
- keptOne:['現在連不上，商品還在。連線恢復後會自動更新','Can’t connect. This item is still here and will update when you’re back online'],
+ /** The same on the website's one small line. */
+ keptLine:['現在連不上，商品還在。連線恢復後會自動更新','Can’t connect. Will update when you’re back online'],
  fresh:['現在連不上，連線恢復後會自動載入','Can’t connect. This will load when you’re back online'],
  gone:['這件商品已下架或不再公開','This item has been taken down or is no longer public'],
  unreadable:['這件商品現在讀不到','This item can’t be read right now'],

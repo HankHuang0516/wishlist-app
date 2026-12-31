@@ -1,0 +1,59 @@
+// @vitest-environment jsdom
+import React from 'react';
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { afterEach, beforeEach, expect, it, vi, type Mock } from 'vitest';
+
+const appState = vi.hoisted(() => ({ currentState: 'active', heard: new Set<(s: string) => void>() }));
+const openURL = vi.hoisted(() => vi.fn(async (_url: string) => undefined));
+vi.mock('react-native', async () => {
+  const { createElement: h, Fragment } = await import('react');
+  const box = ({ children, accessibilityRole, testID }: any) => h('div', { role: accessibilityRole === 'alert' ? 'alert' : undefined, 'data-testid': testID }, children);
+  return {
+    View: box, Text: box, ScrollView: box, ActivityIndicator: () => h('i'), TextInput: ({ accessibilityLabel, value, onChangeText, onSubmitEditing }: any) => h('input', { 'aria-label': accessibilityLabel, value, onChange: (e: any) => onChangeText(e.target.value), onKeyDown: (e: any) => e.key === 'Enter' && onSubmitEditing?.() }),
+    Pressable: ({ children, onPress, disabled, accessibilityLabel }: any) => h('button', { onClick: onPress, disabled: !!disabled, 'aria-label': accessibilityLabel }, typeof children === 'function' ? null : children),
+    FlatList: ({ data, renderItem, keyExtractor, ListHeaderComponent, ListEmptyComponent, ListFooterComponent, onRefresh }: any) => h('div', {}, h('button', { onClick: onRefresh }, '下拉更新'), ListHeaderComponent, data.length ? data.map((item: any) => h(Fragment, { key: keyExtractor(item) }, renderItem({ item }))) : ListEmptyComponent, ListFooterComponent),
+    StyleSheet: { create: (s: unknown) => s, hairlineWidth: 1 }, useWindowDimensions: () => ({ width: 390, height: 844, fontScale: 1 }),
+    AppState: { get currentState() { return appState.currentState; }, addEventListener: (_: string, f: (s: string) => void) => { appState.heard.add(f); return { remove: () => appState.heard.delete(f) }; } },
+    Linking: { openURL }, Image: () => null, BackHandler: { addEventListener: () => ({ remove() {} }) }, Platform: { OS: 'ios', select: (o: any) => o.ios },
+  };
+});
+vi.mock('../ProductInterestView', () => ({ ProductInterest: () => null }));
+vi.mock('../SafeAreaModal', () => ({ SafeAreaModal: ({ visible, children }: any) => visible ? children : null }));
+vi.mock('../SellerReportSheet', () => ({ SellerReportSheet: () => null }));
+vi.mock('../useNativeFollowOperation', () => ({ useNativeFollowOperation: () => ({ locked: false, change: vi.fn() }) }));
+vi.mock('../storefrontData', () => ({ parseStorefront: (v: unknown) => v }));
+vi.mock('../listingSearch', () => ({ parsePublicListing: (v: any) => v }));
+vi.stubGlobal('__DEV__', false);
+const { SellerStorefront } = await import('../SellerStorefront');
+const { openOriginal } = await import('../steadyRead');
+const { ApiError } = await import('../api');
+
+const later = new Date(Date.now() + 9e8).toISOString(), lamp = { id: 'a', title: '藍色檯燈', price: 350, media: [], location: { county: '臺北市', district: '中正區' }, condition: 'USED', status: 'ACTIVE', expiresAt: later }, shelf = { ...lamp, id: 'b', title: '木頭書架' };
+const shop = { seller: { name: '小明', joinedAt: '2026-01-01T00:00:00Z', avatarUrl: null, emailVerified: true }, items: [lamp, shelf], nextCursor: null };
+const offline = () => new TypeError('Network request failed');
+let answer: (path: string) => unknown, api: Mock<(path: string, options?: unknown) => Promise<unknown>>, opened: Mock<(value: unknown) => void>;
+const pass = (ms = 0) => act(async () => { await vi.advanceTimersByTimeAsync(ms); });
+const tap = (name: RegExp) => fireEvent.click(screen.getByRole('button', { name }));
+beforeEach(() => { vi.useFakeTimers(); openURL.mockClear(); opened = vi.fn(); answer = path => path.endsWith('/storefront') ? shop : path.endsWith('/a') ? lamp : shelf; api = vi.fn(async path => { const value = answer(path); if (value instanceof Error) throw value; return value; }); });
+afterEach(() => { cleanup(); vi.useRealTimers(); });
+const enter = async () => { const view = render(<SellerStorefront api={api as never} apiUrl="https://wishlist.example" userId={42} sellerId={7} onClose={() => {}} onOpenChat={() => {}} onOpenListing={opened} />); await pass(); return view; };
+
+it('a shop product tapped while offline is not called taken down and opens once the connection is back', async () => {
+  await enter(); answer = offline; tap(/藍色檯燈/); await pass(); expect(screen.getByRole('alert').textContent).toBe('連線不穩，正在重新連線');
+  await pass(12_000); expect(screen.getByRole('alert').textContent).toBe('現在連不上，商品還在。連線恢復後會自動更新');
+  answer = () => lamp; await pass(30_000); expect(opened).toHaveBeenCalledWith(lamp); expect(screen.queryByRole('alert')).toBeNull();
+});
+it('another shop product takes the place of the waiting one, and leaving drops it', async () => {
+  const view = await enter(); answer = offline; tap(/藍色檯燈/); await pass(12_000); answer = path => path.endsWith('/a') ? lamp : shelf; tap(/木頭書架/); await pass(60_000); expect(opened.mock.calls).toEqual([[shelf]]);
+  answer = offline; tap(/藍色檯燈/); await pass(12_000); view.unmount(); answer = () => lamp; await pass(60_000); expect(opened).toHaveBeenCalledTimes(1);
+});
+it.each([[404, '這件商品已下架或不再公開'], [500, '這件商品現在讀不到']])('a shop product says why after %i', async (code, words) => {
+  await enter(); answer = () => new ApiError(code); tap(/藍色檯燈/); await pass(); expect(screen.getByRole('alert').textContent).toBe(words);
+});
+it('看原文 opens after a short trouble, says why otherwise, and never opens long after the tap', async () => {
+  const url = 'https://example.com/a', said: string[] = [], say = (text: string) => said.push(text), one = (...list: unknown[]) => async () => { const v = list.length > 1 ? list.shift() : list[0]; if (v instanceof Error) throw v; return v as string; };
+  void openOriginal(one(offline(), url), new AbortController().signal, say); await pass(1_000); expect(openURL).toHaveBeenCalledWith(url); expect(said).toEqual(['', '連線不穩，正在重新連線', '']);
+  openURL.mockClear(); void openOriginal(one(offline()), new AbortController().signal, say); await pass(120_000); expect(said.at(-1)).toBe('現在連不上，還沒打開原文');
+  void openOriginal(one(new ApiError(404)), new AbortController().signal, say); await pass(); expect(said.at(-1)).toBe('這件商品已下架或不再公開');
+  const left = new AbortController(); void openOriginal(one(offline(), url), left.signal, say); await pass(500); left.abort(); const count = said.length; await pass(60_000); expect(said).toHaveLength(count); expect(openURL).not.toHaveBeenCalled();
+});

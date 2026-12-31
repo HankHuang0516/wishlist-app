@@ -127,7 +127,7 @@ function PublicListingSession({ id, token, userId }: { id?: string; token: strin
     <button type="button" disabled={sharing} onClick={reloadItem} className="mt-6 min-h-11 rounded-xl border px-4 disabled:opacity-50">{text('重新載入商品')}</button>
     <Link className="mt-6 inline-block text-blue-700 underline" to="/">{text('回首頁')}</Link></div>;
 
-  const line = connection === 'trouble' ? readText('reconnecting') : connection === 'down' ? readText('keptOne') : connection === 'limited' ? text('請求暫時受限，請稍後再讀取；不代表商品已停止刊登。') : connection ? readText('unreadable') : '';
+  const line = connection === 'trouble' ? readText('reconnecting') : connection === 'down' ? readText('keptLine') : connection === 'limited' ? text('請求暫時受限，請稍後再讀取；不代表商品已停止刊登。') : connection ? readText('unreadable') : '';
   return <><ConnectionLine text={line}/><article className="mx-auto max-w-3xl overflow-hidden rounded-3xl border border-stone-200 bg-white pb-24 shadow-sm">
     <PublicListingGallery key={`${listing.id}:${listing.version}`} listing={listing}/>
     <div className="space-y-5 p-5 sm:p-8">

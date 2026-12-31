@@ -6,6 +6,7 @@ import ExploreDiscoveryPage from './ExploreDiscoveryPage';
 import PublicProductPage from './PublicProductPage';
 import PublicListingPage from './PublicListingPage';
 import {makeListing} from '../__tests__/fixtures/marketplace';
+import {OfflineLine} from '../components/ConnectionLine';
 import {api as send} from '../lib/marketplaceApi';
 
 // The real request code runs here; only the network itself is replaced.
@@ -76,6 +77,12 @@ it('a listing being read again stays on the page while the connection is down, a
  network=offline;again();await pass(12_000);expect(screen.getByRole('heading',{name:'二手檯燈'})).toBeInTheDocument();expect(screen.getByText(kept)).toBeInTheDocument();
  network=()=>say(500);await pass(30_000);expect(screen.getByRole('heading',{name:'二手檯燈'})).toBeInTheDocument();expect(screen.getByText(unreadable)).toBeInTheDocument();
  network=()=>say(404);again();await pass();expect(screen.getByRole('heading',{name:gone})).toBeInTheDocument();expect(screen.queryByText('二手檯燈')).toBeNull();
+});
+it('any page says it is offline in one small line, and leaves it to a page that says more',async()=>{
+ const net=vi.spyOn(navigator,'onLine','get').mockReturnValue(true),go=(on:boolean)=>act(async()=>{net.mockReturnValue(on);window.dispatchEvent(new Event(on?'online':'offline'));await vi.advanceTimersByTimeAsync(0);});
+ const page=render(<OfflineLine/>);expect(screen.queryByRole('status')).toBeNull();await go(false);expect(screen.getByText('現在沒有網路')).toBeInTheDocument();await go(true);expect(screen.queryByText('現在沒有網路')).toBeNull();page.unmount();
+ network=()=>say(200,listing());render(<><OfflineLine/>{view('/listings/'+uuid)}</>);await pass();network=offline;await go(false);expect(screen.getByText('現在沒有網路')).toBeInTheDocument();
+ fireEvent.click(screen.getByRole('button',{name:'重新載入商品'}));await pass(12_000);expect(screen.getByText(kept)).toBeInTheDocument();expect(screen.queryByText('現在沒有網路')).toBeNull();net.mockRestore();
 });
 it('a change is sent once, whatever happens to it',async()=>{
  const sent=vi.fn();vi.stubGlobal('fetch',async()=>{sent();return offline();});

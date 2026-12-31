@@ -20,7 +20,7 @@ import * as Crypto from 'expo-crypto';
 import type { FeatureCollection, Point } from 'geojson';
 import { createApi, ApiError } from './api';
 import { keepReading, READ_COPY, type Get } from './readRetry';
-import { openProblem, useNativeWake } from './steadyRead';
+import { openProblem, useNativeWake, useOriginal } from './steadyRead';
 import type { Bounds } from './listingSearch';
 import { uuid } from './listingForm';
 import { pendingRequestKey, privatePendingStore } from './nativePendingStore';
@@ -97,7 +97,7 @@ export function useSourceLeads({ api, apiUrl, userId, bounds, q, hidden, onScree
             throw new Error();
         return () => { if (alive.current && seq === detailGeneration.current) setDetail(r); };
     }
-    const stopOpen = useRef<(() => void) | null>(null), wake = useNativeWake(onScreen);
+    const stopOpen = useRef<(() => void) | null>(null), wake = useNativeWake(onScreen), openSource = useOriginal(detail?.id);
     const dropOpening = () => { stopOpen.current?.(); stopOpen.current = null; };
     useEffect(() => { if (!onScreen) dropOpening(); }, [onScreen]);
     /** The same, for a source opened here: it stays with it until the connection is back. */
@@ -132,7 +132,7 @@ export function useSourceLeads({ api, apiUrl, userId, bounds, q, hidden, onScree
     const modal = <SafeAreaModal onDismiss={()=>{const route=pendingSourceRoute.current;pendingSourceRoute.current=null;if(route){if(alive.current)onOpenSourceChat(route.context,route.reopen);}else onDetailClosed?.();}} visible={!!detail || groupIds.length > 0} animationType="slide" onRequestClose={closeDetail}>
       {detail?<SourceLeadDetailContent api={api} apiUrl={apiUrl} key={detail.id} detail={detail} error={error} onBack={closeDetail}
         onAttribution={()=>{if(detail.coordinateAttribution)void Linking.openURL(detail.coordinateAttribution.url);}}
-        onOriginal={async()=>{const request=detailGeneration.current;try{const fresh=parseLead(await api<unknown>('/source-leads/'+detail.id+'?approximate=1&unlocated=1'));if(fresh.id!==detail.id)throw new Error();if(!alive.current||request!==detailGeneration.current)return;await Linking.openURL(fresh.canonicalUrl);}catch{setError('來源已失效或無法開啟，請稍後重試。');}}}
+        onOriginal={()=>openSource(async signal=>{const fresh=parseLead(await api<unknown>('/source-leads/'+detail.id+'?approximate=1&unlocated=1',{signal}));if(fresh.id!==detail.id)throw new Error();return fresh.canonicalUrl;},setError)}
         onContact={()=>{const context=sourceChatContext(detail),id=detail.id,reopen=()=>{if(alive.current)void openHere(id);};setDetail(null);setGroupIds([]);if(Platform.OS==='ios')pendingSourceRoute.current={context,reopen};else onOpenSourceChat(context,reopen);}}/>
        :<ScrollView contentContainerStyle={{padding:24,gap:16}}><Pressable accessibilityRole="button" style={{minHeight:48,justifyContent:'center'}} onPress={closeDetail}><Text>返回探索</Text></Pressable><Text>同一公共／概略位置的來源線索，非現貨位置</Text>{items.filter(r=>groupIds.includes(r.id)).map(r=><Pressable key={r.id} accessibilityRole="button" onPress={()=>void openHere(r.id)} style={listingPresentation.card}><ListingPhoto uri={r.media?.[0]?.thumbnailUrl} label={r.media?.[0]?.alt??r.title}/><View style={listingPresentation.cardText}><Text numberOfLines={2} style={listingPresentation.title}>{r.title}</Text><Text style={listingPresentation.price}>{sourcePriceLabel(r.publicFacts)}</Text><Text style={listingPresentation.small}>{sourceLocationLabel(r)} · 庫存待確認</Text></View></Pressable>)}</ScrollView>}
     </SafeAreaModal>;

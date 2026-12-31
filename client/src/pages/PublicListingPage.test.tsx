@@ -46,7 +46,7 @@ describe('public listing share destination', () => {
   it('keeps incomplete map/public listing projections rejected even when metadata can describe absent photos', async () => {
     vi.stubGlobal('fetch', vi.fn(async () => responseOk({ ...listing(), media: [], location: null, deliveryMethods: [] })));
     mount('/listings/' + id);
-    await screen.findByRole('heading', { name: '暫時無法載入商品' });
+    await screen.findByRole('heading', { name: '這件商品現在讀不到' });
     expect(screen.queryByRole('button', { name: '分享商品' })).not.toBeInTheDocument();
     expect(screen.queryByRole('img')).not.toBeInTheDocument();
   });
@@ -92,7 +92,7 @@ describe('public listing share destination', () => {
     const fetch = vi.fn(async () => new Response('{"errorCode":"NOT_FOUND"}', { status: 404 }));
     vi.stubGlobal('fetch', fetch);
     mount(`/listings/${id}`);
-    expect(await screen.findByRole('heading', { name: '商品已停止刊登或連結無效' })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: '這件商品已下架或不再公開' })).toBeInTheDocument();
     expect(screen.queryByRole('img')).not.toBeInTheDocument();
     mount('/listings/invalid');
     expect(fetch).toHaveBeenCalledTimes(1);
@@ -104,15 +104,15 @@ describe('public listing share destination', () => {
   ])('rejects malformed or untrusted public projections without displaying wrong information: %j', async change => {
     vi.stubGlobal('fetch', vi.fn(async () => responseOk({ ...listing(), ...change })));
     mount('/listings/' + id);
-    await screen.findByRole('heading', { name: '暫時無法載入商品' });
+    await screen.findByRole('heading', { name: '這件商品現在讀不到' });
     expect(screen.queryByRole('button', { name: '分享商品' })).not.toBeInTheDocument();
     expect(screen.queryByRole('img')).not.toBeInTheDocument();
-    expect(screen.queryByRole('heading', { name: '商品已停止刊登或連結無效' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: '這件商品已下架或不再公開' })).not.toBeInTheDocument();
   });
   it('allows retry after a read failure, without reporting unavailable or making a private request', async () => {
     const fetch = vi.fn().mockRejectedValueOnce(new Error('offline')).mockResolvedValue(responseOk(listing()));
     vi.stubGlobal('fetch', fetch); mount('/listings/' + id);
-    await screen.findByRole('heading', { name: '暫時無法載入商品' });
+    await screen.findByRole('heading', { name: '這件商品現在讀不到' });
     fireEvent.click(screen.getByRole('button', { name: '重新載入商品' }));
     await screen.findByRole('heading', { name: '二手檯燈' }); expect(fetch).toHaveBeenCalledTimes(2);
   });
@@ -181,18 +181,19 @@ describe('public listing share destination', () => {
     expect(fetch).toHaveBeenCalledTimes(2);
     for (const call of fetch.mock.calls) expect(call[1]).toMatchObject({ credentials:'omit', cache:'no-store', redirect:'error' });
   });
-  it('hides old share text and product actions after a read fails or returns unavailable', async () => {
-    const fetch = vi.fn().mockResolvedValueOnce(responseOk(listing())).mockResolvedValueOnce(new Response('{}', { status: 503 })).mockResolvedValueOnce(new Response('{}', { status: 404 }));
+  it('keeps the item while a read cannot be answered, and removes it once the server says it is gone', async () => {
+    const fetch = vi.fn().mockResolvedValueOnce(responseOk(listing())).mockResolvedValueOnce(new Response('{}', { status: 500 })).mockResolvedValueOnce(new Response('{}', { status: 404 }));
     vi.stubGlobal('fetch', fetch);
     mount('/listings/' + id); await screen.findByRole('heading', { name: '二手檯燈' });
     fireEvent.click(screen.getByRole('button', { name: '顯示分享文字與連結' }));
     fireEvent.click(screen.getByRole('button', { name: '重新載入商品' }));
-    await screen.findByRole('heading', { name: '暫時無法載入商品' });
+    await screen.findByText('這件商品現在讀不到');
+    expect(screen.queryByRole('textbox')).not.toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: '二手檯燈' })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: '重新載入商品' }));
+    await screen.findByRole('heading', { name: '這件商品已下架或不再公開' });
     expect(screen.queryByRole('textbox')).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: '分享商品' })).not.toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: '重新載入商品' }));
-    await screen.findByRole('heading', { name: '商品已停止刊登或連結無效' });
-    expect(screen.queryByRole('textbox')).not.toBeInTheDocument();
     expect(screen.queryByRole('link', { name: '登入以聯絡賣家或檢舉商品' })).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: '重新載入商品' }));
     expect(fetch).toHaveBeenCalledTimes(4);
@@ -233,7 +234,7 @@ describe('public listing share destination', () => {
     expect(screen.queryByRole('textbox')).not.toBeInTheDocument();
     expect(screen.getByText('商品已失效，請重新載入核對。')).toBeInTheDocument();
     fireEvent(document,new Event('visibilitychange'));
-    await screen.findByRole('heading',{name:'商品已停止刊登或連結無效'});
+    await screen.findByRole('heading',{name:'這件商品已下架或不再公開'});
     expect(screen.queryByRole('button',{name:'顯示分享文字與連結'})).not.toBeInTheDocument();
   });
   it('removes an already visible sharing textarea when the public item expires in the background', async () => {
@@ -244,7 +245,7 @@ describe('public listing share destination', () => {
     expect(screen.getByRole('textbox')).toBeInTheDocument();
     vi.spyOn(Date,'now').mockReturnValue(Date.parse(row.expiresAt));
     fireEvent(document,new Event('visibilitychange'));
-    await screen.findByRole('heading',{name:'商品已停止刊登或連結無效'});
+    await screen.findByRole('heading',{name:'這件商品已下架或不再公開'});
     expect(screen.queryByRole('textbox')).not.toBeInTheDocument();
   });
   it('does not expose a late old-session sharing failure or manual text in the new session', async () => {
@@ -271,7 +272,7 @@ describe('public listing share destination', () => {
     vi.stubGlobal('fetch', vi.fn(async () => responseOk(item))); mount('/listings/' + id);
     await screen.findByRole('heading', { name: '二手檯燈' }); vi.spyOn(Date, 'now').mockReturnValue(Date.parse(item.expiresAt));
     fireEvent(document, new Event('visibilitychange'));
-    await screen.findByRole('heading', { name: '商品已停止刊登或連結無效' });
+    await screen.findByRole('heading', { name: '這件商品已下架或不再公開' });
     expect(screen.queryByRole('button', { name: '分享商品' })).not.toBeInTheDocument();
     expect(screen.queryByRole('link', { name: '登入以聯絡賣家或檢舉商品' })).not.toBeInTheDocument();
     expect(screen.queryByRole('link', { name: '在探索地圖定位此商品' })).not.toBeInTheDocument();
@@ -320,9 +321,9 @@ describe('public listing share destination', () => {
   });
   it('uses bounded English failure notices when saved locale cannot be read', async () => {
     vi.spyOn(window.localStorage, 'getItem').mockImplementation(() => { throw new Error('PRIVATE_STORAGE_DETAIL'); });
-    vi.stubGlobal('fetch', vi.fn(async () => new Response('{"error":"PRIVATE_PROVIDER_DETAIL"}', { status: 503 })));
+    vi.stubGlobal('fetch', vi.fn(async () => new Response('{"error":"PRIVATE_PROVIDER_DETAIL"}', { status: 500 })));
     mount('/listings/' + id);
-    await screen.findByRole('heading', { name: 'The item could not be loaded' });
+    await screen.findByRole('heading', { name: 'This item can’t be read right now' });
     expect(screen.getByRole('button', { name: 'Reload item' })).toBeInTheDocument();
     expect(document.body.textContent).not.toContain('PRIVATE_PROVIDER_DETAIL');
     expect(document.body.textContent).not.toContain('PRIVATE_STORAGE_DETAIL');

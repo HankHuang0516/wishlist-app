@@ -18,6 +18,7 @@ import { useReportProductView } from './productView';
 import { ScamLabel } from './ScamLabel';
 import { parseStorefront, type Storefront } from './storefrontData';
 import { iosColors as c } from './iosTheme';
+import type { Get } from './readRetry';
 
 // Always uses an anonymous API, even if an old session could not be restored.
 // No private operation journals, push registration or personal feeds are mounted.
@@ -31,13 +32,13 @@ export function GuestExploreScreen({ apiUrl, active, onSignIn }: { apiUrl: strin
   // 商品瀏覽次數: the inline source/external detail (a listing reports from ListingDetailContent).
   useReportProductView(apiUrl, detail && 'kind' in detail ? detail.kind : '', detail?.id ?? '',
     active && !storefront && !!detail && 'kind' in detail);
-  async function open(product: DiscoveryProduct) {
+  async function open(product: DiscoveryProduct, get: Get) {
     const seq = ++generation.current;
     const value = product.kind === 'listing'
-      ? parsePublicListing(await api('/listings/' + product.id), apiUrl, __DEV__, true)
-      : parseNativeDiscovery(await api('/discovery/products/' + product.kind + '/' + product.id), apiUrl, __DEV__).items[0];
-    if (!value || value.id !== product.id) throw Error('Public product unavailable');
-    if (alive.current && generation.current === seq) { setStorefront(null); setIssue(''); setDetail(value); }
+      ? parsePublicListing(await get(signal => api('/listings/' + product.id, { signal })), apiUrl, __DEV__, true)
+      : parseNativeDiscovery(await get(signal => api('/discovery/products/' + product.kind + '/' + product.id, { signal })), apiUrl, __DEV__).items[0];
+    if (!value || value.id !== product.id) throw Error('Other product');
+    return () => { if (alive.current && generation.current === seq) { setStorefront(null); setIssue(''); setDetail(value); } };
   }
   async function openStorefront(id: number) {
     const seq = ++generation.current; setIssue('');

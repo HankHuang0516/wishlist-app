@@ -19,19 +19,22 @@ import { GeoJSONSource, Layer } from '@maplibre/maplibre-react-native';
 import * as Crypto from 'expo-crypto';
 import type { FeatureCollection, Point } from 'geojson';
 import { createApi, ApiError } from './api';
+import { keepReading, READ_COPY, type Get } from './readRetry';
+import { openProblem, useNativeWake } from './steadyRead';
 import type { Bounds } from './listingSearch';
 import { uuid } from './listingForm';
 import { pendingRequestKey, privatePendingStore } from './nativePendingStore';
 import { sourceLocationLabel, isLocatedLead, type LocatedSourceLead, parseLeadPage, parseLead, parseLeadRoom, giftRoundText, type SourceLead, type LeadRoom, type ContactRouting } from './sourceLeadData';
 export type SourceChatContext = {id:string;title:string;canonicalUrl:string;county:string;district:string;priceText:string;publicFacts?:{priceText:string;currencyStatus?:string};thumbnailUrl?:string;contactRouting?:ContactRouting;locationPrecision?:'COUNTY_ILLUSTRATION'|'CONTACT_FOR_LOCATION'};
 export const sourceChatContext=(r:SourceLead):SourceChatContext=>({id:r.id,title:r.title,canonicalUrl:r.canonicalUrl,county:r.county??'',district:r.district??'',locationPrecision:r.locationPrecision,priceText:sourcePriceLabel(r.publicFacts),thumbnailUrl:r.media?.[0]?.thumbnailUrl,contactRouting:r.contactRouting});
-export function useSourceLeads({ api, apiUrl, userId, bounds, q, hidden, onOpenSourceChat,initialSourceId,onInitialSourceHandled,onDetailClosed }: {
+export function useSourceLeads({ api, apiUrl, userId, bounds, q, hidden, onScreen, onOpenSourceChat,initialSourceId,onInitialSourceHandled,onDetailClosed }: {
     api: ReturnType<typeof createApi>;
     apiUrl: string;
     userId: number;
     bounds: Bounds | null;
     q: string;
     hidden: boolean;
+    onScreen: boolean;
     // reopen: back from the 代問 room opens this source's details again (返回是回到上一步, Hank 2026-12-03).
     onOpenSourceChat:(context:SourceChatContext,reopen?:()=>void)=>void;
     initialSourceId?:string|null;onInitialSourceHandled?:()=>void;
@@ -87,19 +90,25 @@ export function useSourceLeads({ api, apiUrl, userId, bounds, q, hidden, onOpenS
         expire();
         void load();
     } }); return () => { clearInterval(timer); sub.remove(); }; }, [path, api]);
-    async function open(id: string) { const seq = ++detailGeneration.current; setGroupIds([]); setError(''); try {
-        const r = parseLead(await api<unknown>('/source-leads/' + id + '?presentation=1&photos=2&approximate=1&unlocated=1'));
+    /** Reads one source and gives back how to show it; the caller says why it could not be read. */
+    async function open(id: string, get: Get) { const seq = ++detailGeneration.current; setGroupIds([]); setError('');
+        const r = parseLead(await get(signal => api<unknown>('/source-leads/' + id + '?presentation=1&photos=2&approximate=1&unlocated=1', { signal })));
         if (r.id !== id)
             throw new Error();
-        if (alive.current && seq === detailGeneration.current) { setDetail(r); return true; }
+        return () => { if (alive.current && seq === detailGeneration.current) setDetail(r); };
     }
-    catch {
-        if (alive.current && seq === detailGeneration.current) {
-            setDetail(null);
-            setError('線索已撤回或超過日期範圍，請重新搜尋。');
-        }
-    } return false; }
-    useEffect(()=>{if(initialSourceId&&uuid(initialSourceId))void open(initialSourceId).finally(()=>onInitialSourceHandled?.());},[initialSourceId,api]);
+    const stopOpen = useRef<(() => void) | null>(null), wake = useNativeWake(onScreen);
+    const dropOpening = () => { stopOpen.current?.(); stopOpen.current = null; };
+    useEffect(() => { if (!onScreen) dropOpening(); }, [onScreen]);
+    /** The same, for a source opened here: it stays with it until the connection is back. */
+    function openHere(id: string) { dropOpening(); setDetail(null); return new Promise<void>(settled => {
+        stopOpen.current = keepReading(get => open(id, get), {
+            done: show => { setError(''); show(); settled(); },
+            failed: (failure, trying) => { setError(openProblem(failure)); if (!trying) settled(); },
+            trouble: () => setError(READ_COPY.reconnecting[0]), down: () => setError(READ_COPY.kept[0]),
+        }, wake); }); }
+    useEffect(() => dropOpening, []);
+    useEffect(()=>{if(initialSourceId&&uuid(initialSourceId))void openHere(initialSourceId).finally(()=>onInitialSourceHandled?.());},[initialSourceId,api]);
     const groups = new Map<string, LocatedSourceLead[]>();
     for (const r of items.filter(isLocatedLead)) {
         const key = r.longitude + ',' + r.latitude;
@@ -113,21 +122,21 @@ export function useSourceLeads({ api, apiUrl, userId, bounds, q, hidden, onOpenS
             setGroupIds(same.map(r => r.id));
         }
         else
-            void open(id);
+            void openHere(id);
     } }}>
   <Layer id="source-lead-points" type="circle" paint={{ 'circle-color': ['case',['get','approximate'],'#A36B17','#5269B0'], 'circle-radius': 16, 'circle-stroke-color': '#FFFFFF', 'circle-stroke-width': 3 }}/>
   <Layer id="source-lead-point-counts" type="symbol" layout={{ 'text-field': ['to-string', ['get', 'count']], 'text-font': ['Noto Sans Regular'], 'text-size': 12, 'text-allow-overlap': true }} paint={{ 'text-color': '#FFFFFF' }}/>
  </GeoJSONSource>;
-    const list = <View><Text>外部來源線索 {items.length} 筆 · 不是在售件數</Text><Text>公共面交點不是賣家或商品所在地；概略位置，非取貨點。庫存與交易待確認。</Text>{items.map(r => <View key={r.id} style={[listingPresentation.card,{flexDirection:'column'}]}><Pressable accessibilityRole="button" accessibilityLabel={r.title+(r.scamCaseUrl?'，疑似詐騙警示':'')} onPress={() => void open(r.id)} style={{flexDirection:'row',gap:iosSpacing.sm}}><ListingPhoto uri={r.media?.[0]?.thumbnailUrl} label={r.media?.[0]?.alt ?? r.title}/><View style={listingPresentation.cardText}><Text style={listingPresentation.badge}>外部來源 · 庫存待確認</Text><Text numberOfLines={2} style={listingPresentation.title}>{r.title}</Text><Text style={listingPresentation.price}>{sourcePriceLabel(r.publicFacts)}</Text><ProductInterest kind="source" id={r.id} compact readOnly/><Text style={listingPresentation.small}>{r.county}{r.district} · {sourceLocationLabel(r)}</Text><Text style={listingPresentation.small}>{r.publicPlaceName}</Text></View></Pressable><ScamLabel url={r.scamCaseUrl}/></View>)}{cursor && items.length < 500 && <Pressable disabled={busy} onPress={() => void load(cursor)}><Text>載入更多來源線索</Text></Pressable>}{items.length >= 500 && <Text>請縮小範圍再搜尋。</Text>}{!!error && <><Text accessibilityRole="alert">{error}</Text><Pressable disabled={busy} onPress={() => void load()}><Text>重新讀取來源線索</Text></Pressable></>}</View>;
+    const list = <View><Text>外部來源線索 {items.length} 筆 · 不是在售件數</Text><Text>公共面交點不是賣家或商品所在地；概略位置，非取貨點。庫存與交易待確認。</Text>{items.map(r => <View key={r.id} style={[listingPresentation.card,{flexDirection:'column'}]}><Pressable accessibilityRole="button" accessibilityLabel={r.title+(r.scamCaseUrl?'，疑似詐騙警示':'')} onPress={() => void openHere(r.id)} style={{flexDirection:'row',gap:iosSpacing.sm}}><ListingPhoto uri={r.media?.[0]?.thumbnailUrl} label={r.media?.[0]?.alt ?? r.title}/><View style={listingPresentation.cardText}><Text style={listingPresentation.badge}>外部來源 · 庫存待確認</Text><Text numberOfLines={2} style={listingPresentation.title}>{r.title}</Text><Text style={listingPresentation.price}>{sourcePriceLabel(r.publicFacts)}</Text><ProductInterest kind="source" id={r.id} compact readOnly/><Text style={listingPresentation.small}>{r.county}{r.district} · {sourceLocationLabel(r)}</Text><Text style={listingPresentation.small}>{r.publicPlaceName}</Text></View></Pressable><ScamLabel url={r.scamCaseUrl}/></View>)}{cursor && items.length < 500 && <Pressable disabled={busy} onPress={() => void load(cursor)}><Text>載入更多來源線索</Text></Pressable>}{items.length >= 500 && <Text>請縮小範圍再搜尋。</Text>}{!!error && <><Text accessibilityRole="alert">{error}</Text><Pressable disabled={busy} onPress={() => void load()}><Text>重新讀取來源線索</Text></Pressable></>}</View>;
     const closeDetail=()=>{detailGeneration.current++;setDetail(null);setGroupIds([]);if(Platform.OS!=='ios')onDetailClosed?.();};
     const modal = <SafeAreaModal onDismiss={()=>{const route=pendingSourceRoute.current;pendingSourceRoute.current=null;if(route){if(alive.current)onOpenSourceChat(route.context,route.reopen);}else onDetailClosed?.();}} visible={!!detail || groupIds.length > 0} animationType="slide" onRequestClose={closeDetail}>
       {detail?<SourceLeadDetailContent api={api} apiUrl={apiUrl} key={detail.id} detail={detail} error={error} onBack={closeDetail}
         onAttribution={()=>{if(detail.coordinateAttribution)void Linking.openURL(detail.coordinateAttribution.url);}}
         onOriginal={async()=>{const request=detailGeneration.current;try{const fresh=parseLead(await api<unknown>('/source-leads/'+detail.id+'?approximate=1&unlocated=1'));if(fresh.id!==detail.id)throw new Error();if(!alive.current||request!==detailGeneration.current)return;await Linking.openURL(fresh.canonicalUrl);}catch{setError('來源已失效或無法開啟，請稍後重試。');}}}
-        onContact={()=>{const context=sourceChatContext(detail),id=detail.id,reopen=()=>{if(alive.current)void open(id);};setDetail(null);setGroupIds([]);if(Platform.OS==='ios')pendingSourceRoute.current={context,reopen};else onOpenSourceChat(context,reopen);}}/>
-       :<ScrollView contentContainerStyle={{padding:24,gap:16}}><Pressable accessibilityRole="button" style={{minHeight:48,justifyContent:'center'}} onPress={closeDetail}><Text>返回探索</Text></Pressable><Text>同一公共／概略位置的來源線索，非現貨位置</Text>{items.filter(r=>groupIds.includes(r.id)).map(r=><Pressable key={r.id} accessibilityRole="button" onPress={()=>void open(r.id)} style={listingPresentation.card}><ListingPhoto uri={r.media?.[0]?.thumbnailUrl} label={r.media?.[0]?.alt??r.title}/><View style={listingPresentation.cardText}><Text numberOfLines={2} style={listingPresentation.title}>{r.title}</Text><Text style={listingPresentation.price}>{sourcePriceLabel(r.publicFacts)}</Text><Text style={listingPresentation.small}>{sourceLocationLabel(r)} · 庫存待確認</Text></View></Pressable>)}</ScrollView>}
+        onContact={()=>{const context=sourceChatContext(detail),id=detail.id,reopen=()=>{if(alive.current)void openHere(id);};setDetail(null);setGroupIds([]);if(Platform.OS==='ios')pendingSourceRoute.current={context,reopen};else onOpenSourceChat(context,reopen);}}/>
+       :<ScrollView contentContainerStyle={{padding:24,gap:16}}><Pressable accessibilityRole="button" style={{minHeight:48,justifyContent:'center'}} onPress={closeDetail}><Text>返回探索</Text></Pressable><Text>同一公共／概略位置的來源線索，非現貨位置</Text>{items.filter(r=>groupIds.includes(r.id)).map(r=><Pressable key={r.id} accessibilityRole="button" onPress={()=>void openHere(r.id)} style={listingPresentation.card}><ListingPhoto uri={r.media?.[0]?.thumbnailUrl} label={r.media?.[0]?.alt??r.title}/><View style={listingPresentation.cardText}><Text numberOfLines={2} style={listingPresentation.title}>{r.title}</Text><Text style={listingPresentation.price}>{sourcePriceLabel(r.publicFacts)}</Text><Text style={listingPresentation.small}>{sourceLocationLabel(r)} · 庫存待確認</Text></View></Pressable>)}</ScrollView>}
     </SafeAreaModal>;
-    return { open, layers, list, modal, count: items.filter(isLocatedLead).length, ready: !path || ready, points: items.filter(isLocatedLead).map(r => ({ longitude: r.longitude, latitude: r.latitude })) };
+    return { open, dropOpening, layers, list, modal, count: items.filter(isLocatedLead).length, ready: !path || ready, points: items.filter(isLocatedLead).map(r => ({ longitude: r.longitude, latitude: r.latitude })) };
 }
 // backLabel: where back goes when it is not the product (opened from the 代問 list or a notification).
 export function SourceLeadInquiry({api,apiUrl,userId,context,onBack,backLabel}:{api:ReturnType<typeof createApi>;apiUrl:string;userId:number;context:SourceChatContext;onBack:()=>void;backLabel?:string}) {

@@ -6,12 +6,14 @@ import { Link, useParams } from 'react-router-dom';
 import { MapPin, Share2, ChevronDown, ChevronLeft, ChevronRight } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { parsePublicListing, type PublicListing } from '../lib/listingSearch';
-import { ApiFailure, publicApi, withRequestTimeout } from '../lib/marketplaceApi';
+import { ApiFailure, publicApi } from '../lib/marketplaceApi';
 import { publicListingText as text, publicListingPhotoLabel, publicListingPrice, publicListingTime, type PublicListingCopyKey } from '../lib/publicListingCopy';
 import { marketplaceOrigin } from '../lib/marketplaceUrl';
 import { useReportProductView } from '../lib/productView';
+import { isGone, keepReading, pageWake, readText } from '../lib/steadyRead';
 import ProductActionsWeb from '../components/ProductActionsWeb';
 import ListingReportWeb from '../components/ListingReportWeb';
+import ConnectionLine from '../components/ConnectionLine';
 import { getDisplayLocale } from '../utils/localization';
 import ProductWishButton, { ProductWishProvider, ProductWishStatus } from '../components/ProductWishButton';
 import { shareLocale } from '../lib/useShareText';
@@ -39,6 +41,8 @@ function PublicListingSession({ id, token, userId }: { id?: string; token: strin
   listingRef.current = listing;
   const [state, setState] = useState<'loading' | 'ready' | 'unavailable' | 'error'>('loading');
   const [shareNotice, setShareNotice] = useState<PublicListingCopyKey | ''>(''), [report, setReport] = useState(false), [attempt, setAttempt] = useState(0);
+  // The connection while this item is being read; what is already shown stays until the server answers.
+  const [connection, setConnection] = useState<'' | 'trouble' | 'down' | 'limited' | 'unreadable'>('');
   const [readLimited, setReadLimited] = useState(false), [sharing, setSharing] = useState(false);
   const [manualShareVisible, setManualShareVisible] = useState(false);
   const shareGate = useRef(false);
@@ -49,23 +53,31 @@ function PublicListingSession({ id, token, userId }: { id?: string; token: strin
   const shareText = withShareUrl(shareLines, shareUrl);
   useEffect(() => {
     if (!id || !listingId.test(id)) { setState('unavailable'); return; }
-    const controller = new AbortController();
-    setState('loading'); setReadLimited(false); setManualShareVisible(false); setShareNotice(''); setReport(false); setListing(null);
-    void withRequestTimeout(controller.signal, signal => publicApi<unknown>(`/listings/${id}`, { signal }))
-      .then(row => {
-        if (controller.signal.aborted) return;
-        const item = parsePublicListing(row, marketplaceOrigin(), import.meta.env.DEV);
-        const version = (row as { version?: unknown }).version;
-        if (item.id !== id || typeof version !== 'number' || !Number.isSafeInteger(version) || version < 1 || version > 2147483647) throw new Error('LISTING_DATA_INVALID');
-        if (controller.signal.aborted) return;
-        if (Date.parse(item.expiresAt) <= Date.now()) { setState('unavailable'); return; }
-        setListing({ ...item, version }); setState('ready');
-      })
-      .catch(failure => { if (!controller.signal.aborted) {
-        setReadLimited(failure instanceof ApiFailure && failure.status === 429);
-        setState(failure instanceof ApiFailure && failure.status === 404 ? 'unavailable' : 'error');
-      } });
-    return () => controller.abort();
+    const kept = listingRef.current?.id === id;
+    setConnection(''); setReadLimited(false); setManualShareVisible(false); setShareNotice('');
+    if (!kept) { setState('loading'); setReport(false); setListing(null); }
+    const lost = (how: 'trouble' | 'down') => { setConnection(how); setState(shown => shown === 'error' ? 'loading' : shown); };
+    return keepReading(async get => {
+      const row = await get(signal => publicApi<unknown>(`/listings/${id}`, { signal }));
+      const item = parsePublicListing(row, marketplaceOrigin(), import.meta.env.DEV);
+      const version = (row as { version?: unknown }).version;
+      if (item.id !== id || typeof version !== 'number' || !Number.isSafeInteger(version) || version < 1 || version > 2147483647) throw new Error('LISTING_DATA_INVALID');
+      return { ...item, version };
+    }, {
+      done: item => {
+        setConnection('');
+        if (Date.parse(item.expiresAt) <= Date.now()) { setReport(false); setListing(null); setState('unavailable'); return; }
+        setListing(item); setState('ready');
+      },
+      failed: failure => {
+        const limited = failure instanceof ApiFailure && failure.status === 429;
+        if (listingRef.current && !isGone(failure)) { setConnection(limited ? 'limited' : 'unreadable'); return; }
+        setConnection(''); setReport(false); setListing(null); setReadLimited(limited);
+        setState(isGone(failure) ? 'unavailable' : 'error');
+      },
+      trouble: () => lost('trouble'),
+      down: () => lost('down'),
+    }, pageWake);
   }, [id, attempt]);
   useEffect(() => {
     // Keep one foreground listener from mount. Reading the current render via
@@ -102,16 +114,21 @@ function PublicListingSession({ id, token, userId }: { id?: string; token: strin
     } finally { shareGate.current = false; setSharing(false); }
   }
 
+  const takenDown = !!id && listingId.test(id);
+  if (state === 'loading' && connection === 'down') return <div role="alert" className="mx-auto max-w-xl rounded-2xl bg-white p-8 text-center">
+    <h1 className="text-xl font-bold">{readText('fresh')}</h1><button className="mt-3 min-h-11 rounded-xl border px-4" onClick={reloadItem}>{text('重新載入商品')}</button></div>;
+  if (state === 'loading' && connection) return <p role="status" className="py-16 text-center text-stone-600">{readText('reconnecting')}</p>;
   if (state === 'loading') return <p role="status" className="py-16 text-center text-stone-600">{text('正在載入商品…')}</p>;
   if (state === 'error') return <div role="alert" className="mx-auto max-w-xl rounded-2xl bg-white p-8 text-center">
-    <h1 className="text-xl font-bold">{text('暫時無法載入商品')}</h1><p className="mt-3 text-stone-600">{text(readLimited ? '請求暫時受限，請稍後再讀取；不代表商品已停止刊登。' : '請稍後再試。')}</p><button disabled={sharing} className="mt-3 min-h-11 rounded-xl border px-4 disabled:opacity-50" onClick={reloadItem}>{text('重新載入商品')}</button></div>;
+    <h1 className="text-xl font-bold">{readLimited ? text('暫時無法載入商品') : readText('unreadable')}</h1>{readLimited && <p className="mt-3 text-stone-600">{text('請求暫時受限，請稍後再讀取；不代表商品已停止刊登。')}</p>}<button disabled={sharing} className="mt-3 min-h-11 rounded-xl border px-4 disabled:opacity-50" onClick={reloadItem}>{text('重新載入商品')}</button></div>;
   if (state === 'unavailable' || !listing) return <div className="mx-auto max-w-xl rounded-2xl bg-white p-8 text-center">
-    <h1 className="text-xl font-bold">{text('商品已停止刊登或連結無效')}</h1>
+    <h1 className="text-xl font-bold">{takenDown ? readText('gone') : text('商品已停止刊登或連結無效')}</h1>
     <p className="mt-3 text-stone-600">{text('這件商品目前不對外公開；如需確認，請聯絡原刊登者。')}</p>
     <button type="button" disabled={sharing} onClick={reloadItem} className="mt-6 min-h-11 rounded-xl border px-4 disabled:opacity-50">{text('重新載入商品')}</button>
     <Link className="mt-6 inline-block text-blue-700 underline" to="/">{text('回首頁')}</Link></div>;
 
-  return <><article className="mx-auto max-w-3xl overflow-hidden rounded-3xl border border-stone-200 bg-white pb-24 shadow-sm">
+  const line = connection === 'trouble' ? readText('reconnecting') : connection === 'down' ? readText('keptOne') : connection === 'limited' ? text('請求暫時受限，請稍後再讀取；不代表商品已停止刊登。') : connection ? readText('unreadable') : '';
+  return <><ConnectionLine text={line}/><article className="mx-auto max-w-3xl overflow-hidden rounded-3xl border border-stone-200 bg-white pb-24 shadow-sm">
     <PublicListingGallery key={`${listing.id}:${listing.version}`} listing={listing}/>
     <div className="space-y-5 p-5 sm:p-8">
       <div className="flex flex-wrap items-center gap-2 text-sm text-stone-600">

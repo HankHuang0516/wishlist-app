@@ -52,7 +52,7 @@ function NativeDiscoverySession({api,apiUrl,userId,onRequireLogin,hideIdentityHe
    done:merged=>{if(gone())return;loadedRange.current.count=Math.max(loadedRange.current.count,merged.items.length);pageRef.current=merged;pagePath.current=path;setPage(merged);setIssue('');setMoreIssue('');setConnection('');settle();},
    failed:error=>{if(gone())return;if(error instanceof ApiError&&error.status===429){const until=Date.now()+(error.retryAfterSeconds||60)*1000;retryRef.current=until;setRetryUntil(until);setClock(Date.now());}setConnection('');(cursor?setMoreIssue:setIssue)(error instanceof ApiError&&error.status===400?'搜尋或篩選條件有誤，請調整後再試。':error instanceof ApiError&&error.status===401?'登入狀態已變更，請重新登入後查看推薦。':error instanceof ApiError&&error.status===429?error.message:error instanceof ApiError&&error.status===409||discoveryChanged(error)?'商品一直在更新，還沒讀到更多商品，請再按一次。':error instanceof ApiError&&error.status===404&&selectedWish?'此願望目前無法配對，可先瀏覽全部商品。':'商品現在讀不到，這不代表沒有商品。');settle();},
    trouble:()=>{if(!gone())setConnection('trouble');},
-   down:()=>{if(gone())return;if(cursor){setConnection('');setMoreIssue(READ_COPY.kept[0]);}else{setIssue('');setConnection('down');}settle();},
+   down:()=>{if(gone())return;setIssue('');setConnection('down');settle();},
   },wake,mapMode?30000:undefined);
  },[api,apiUrl,path,active,wake]);
  useEffect(()=>{alive.current=true;return()=>{alive.current=false;generation.current++;stopRead.current?.();stopOpen.current?.();};},[]);

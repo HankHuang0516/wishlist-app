@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { FetchError } from 'expo/src/winter/fetch/FetchErrors';
 import React from 'react';
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi, type Mock } from 'vitest';
@@ -26,7 +27,8 @@ const { ApiError } = await import('../api');
 const site = 'https://wishlist.example', id = (n: number) => '12345678-1234-4234-8234-' + String(n).padStart(12, '0');
 const item = (n: number, title: string) => ({ kind: 'source', id: id(n), key: 'source:' + id(n), title, description: '', mainId: 'electronics', subId: 'monitors', price: 900, priceText: 'NT$900', currency: 'TWD', priceUnitVerified: true, thumbnailUrl: null, photos: [], county: '臺南市', district: '', condition: 'USED', sourceLabel: '公開來源', stockStatus: 'UNCONFIRMED', date: '2026-11-11T00:00:00Z', dateBasis: 'PUBLISHED', dateEarliest: null, canonicalUrl: 'https://example.com/a' });
 const list = (...items: unknown[]) => ({ items, total: items.length, nextCursor: null, snapshot: 'a'.repeat(64), complete: true, generatedAt: '2026-11-11T00:00:00Z', unknownPriceExcluded: false, counts: { listing: 0, source: items.length, external: 0 }, categories: [], counties: ['臺南市'] });
-const offline = () => new TypeError('Network request failed');
+// What the App's own fetch (Expo) really throws without a connection; a browser throws a TypeError.
+const offline = () => new FetchError('The network connection was lost.');
 let answer: (path: string) => unknown, opened: Mock<(value: unknown) => void>, api: Mock<(path: string, options?: unknown) => Promise<unknown>>;
 const show = (extra = {}) => <NativeDiscovery api={api as never} apiUrl={site} userId={42} active onMap={() => {}} onReports={() => {}} onOpen={async (p, get) => { const value = await get(signal => api('/open/' + p.id, { signal })); return () => opened(value); }} {...extra} />;
 const pass = (ms = 0) => act(async () => { await vi.advanceTimersByTimeAsync(ms); });

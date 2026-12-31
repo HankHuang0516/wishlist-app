@@ -20,10 +20,11 @@ const status=(e:unknown)=>typeof (e as {status?:unknown}|null)?.status==='number
 export const isGone=(e:unknown)=>[404,410].includes(status(e));
 /** The servers answered with their own trouble: it may pass by itself. */
 const stumbled=(e:unknown)=>status(e)>=500;
-/** No answer at all, or the servers in front of ours could not reach it. */
+/** No answer at all, or the servers in front of ours could not reach it. A browser throws a TypeError then; the App's fetch
+ *  (Expo) throws a plain Error that only its message tells apart. */
 export function cannotConnect(e:unknown):boolean{
  if(status(e))return [502,503,504].includes(status(e));
- return e instanceof TypeError||e instanceof CannotConnect||['TimeoutError','AbortError','NetworkError'].includes((e as {name?:string}|null)?.name??'');
+ return e instanceof TypeError||e instanceof Error&&e.message.startsWith('fetch failed')||e instanceof CannotConnect||['TimeoutError','AbortError','NetworkError'].includes((e as {name?:string}|null)?.name??'');
 }
 
 /** One try. It ends when it is answered, takes too long or is no longer wanted, whatever the request underneath does. */

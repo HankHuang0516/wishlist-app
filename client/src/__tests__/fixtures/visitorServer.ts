@@ -41,3 +41,9 @@ export function visitorRead(path: string): { body: unknown } | undefined {
   for (const [pattern, answer] of reads) { const found = pattern.exec(path); if (found) return { body: answer(found) }; }
   return undefined;
 }
+
+/** The one write a visitor may make: discoveryRoutes POST /products/:kind/:id/view takes no sign-in,
+ *  counts the open anonymously and answers 204 with nothing. Anything else a visitor sends is refused. */
+export function visitorView(row: { method: string; path: string }): boolean {
+  return row.method === 'POST' && new RegExp(`^/discovery/products/(listing|source|external)/${uuid}/view$`).test(row.path);
+}

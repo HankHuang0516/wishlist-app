@@ -1,5 +1,6 @@
 import {createApi} from './api';
 import {ProductRetailPriceInfo} from './ProductRetailPriceInfo';
+import {useReportProductView} from './productView';
 import React, {useRef, useState} from 'react';
 import {Pressable, ScrollView, StyleSheet, Text, View, useWindowDimensions} from 'react-native';
 import {Ionicons} from '@expo/vector-icons';
@@ -28,6 +29,7 @@ export function ListingDetailContent({api,apiUrl,listing, userId, error, reasons
   const [page, setPage] = useState(0), [contacting, setContacting] = useState(false);
   const contactLock = useRef(false);
   const own = listing.owner.id === userId;
+  useReportProductView(apiUrl,'listing',listing.id);
   async function contact() {
     if (contactLock.current) return;
     contactLock.current = true;

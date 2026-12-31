@@ -9,6 +9,9 @@ import { makeListing, responseOk } from '../__tests__/fixtures/marketplace';
 // These cases isolate public-product/share requests; price evidence has its own
 // stale-response, current-price and public-API tests in ProductRetailPriceNote.
 vi.mock('../components/ProductRetailPriceNote',()=>({default:()=>null}));
+// The view-count report (board 1447) has its own tests in lib/productView.test.ts; here it would
+// only add a fetch these request-count cases are not about.
+vi.mock('../lib/productView',()=>({useReportProductView:()=>{}}));
 
 const id = 'b5abf861-a66d-4072-876b-4f0ab3172dac';
 const anonymous = { token: null, user: null, login: vi.fn(), logout: vi.fn(), refreshUser: vi.fn(), isAuthenticated: false };

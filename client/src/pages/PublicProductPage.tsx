@@ -6,6 +6,7 @@ import { useAuth } from '../context/AuthContext';
 import { parseDiscovery, type DiscoveryProduct } from '../lib/discovery';
 import { ApiFailure, withRequestTimeout } from '../lib/marketplaceApi';
 import { publicReadAs } from '../lib/publicRead';
+import { useReportProductView } from '../lib/productView';
 import { getDisplayLocale } from '../utils/localization';
 import './exploreDiscovery.css';
 
@@ -48,6 +49,8 @@ function ProductSession({ kind, id, token }: { kind: 'source' | 'external'; id: 
     return () => controller.abort();
   }, [kind, id, token, attempt]);
   const reload = () => setAttempt(value => value + 1);
+  // 商品瀏覽次數: one report once the product is on screen.
+  useReportProductView(kind, id, state === 'ready' && !!item);
 
   if (state === 'loading') return <p role="status" className="py-16 text-center text-stone-600">{say('正在載入商品…', 'Loading item…')}</p>;
   if (state === 'error') return <div role="alert" className="mx-auto max-w-xl rounded-2xl bg-white p-8 text-center">

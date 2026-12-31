@@ -46,8 +46,14 @@ appId: ${APP}
     timeout: 30000
 - tapOn:
     id: 'wishlist-tab-explore'
+# The list may keep an old scroll position; the toolbar is at the very top.
+- scrollUntilVisible:
+    element: '篩選商品'
+    direction: UP
+    speed: 20
+    optional: true
 - extendedWaitUntil:
-    visible: '篩選'
+    visible: '篩選商品'
     timeout: 30000
 - runScript:
     file: ../shared/pause.js
@@ -57,7 +63,7 @@ appId: ${APP}
 - runScript:
     file: ../shared/ask.js
     env: { ASK: '/cut?on=1' }
-- tapOn: '篩選'
+- tapOn: '篩選商品'
 - extendedWaitUntil:
     visible: '套用篩選'
     timeout: 10000
@@ -69,7 +75,7 @@ appId: ${APP}
 - runScript:
     file: ../shared/ask.js
     env: { ASK: '/cut?on=0' }
-- tapOn: '篩選'
+- tapOn: '篩選商品'
 - extendedWaitUntil:
     visible: '套用篩選'
     timeout: 10000
@@ -83,8 +89,20 @@ appId: ${APP}
 - runScript:
     file: ../shared/pause.js
     env: { SECONDS: 2 }
+# Changing the size may restart the App on its first tab.
+- runFlow:
+    when:
+      visible: '讓願望更靠近。'
+    commands:
+      - tapOn:
+          id: 'wishlist-tab-explore'
+- scrollUntilVisible:
+    element: '篩選商品'
+    direction: UP
+    speed: 20
+    optional: true
 - extendedWaitUntil:
-    visible: '篩選'
+    visible: '篩選商品'
     timeout: 30000
 - runScript:
     file: ../shared/pause.js

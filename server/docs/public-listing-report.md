@@ -1,6 +1,6 @@
 # Public listing report
 
-`GET https://wishlist-app-production.up.railway.app/api/public/listing-report`
+`GET https://wishlist.eclawbot.com/api/public/listing-report`
 
 Key-free, read-only aggregates of actual listing results, for dashboards and
 cloud agents. The optional `hours` parameter (1–2160, default 168) sets how many

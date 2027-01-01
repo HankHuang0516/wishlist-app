@@ -19,8 +19,8 @@ import { outsideEnv } from './outside.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url)), root = path.join(here, '../..');
 const versions = JSON.parse(readFileSync(path.join(here, 'versions.json'), 'utf8'));
-// Every address an installed App may use. The first was built into the Apps made before the move.
-const PUBLIC = ['https://wishlist-app-production.up.railway.app', 'https://wishlist.eclawbot.com'];
+// Every address that must answer. The one built into Apps up to 2.0.27 was switched off on 2027-01-01.
+const PUBLIC = ['https://wishlist.eclawbot.com'];
 const mode = process.argv[2], results = [], screenshots = [], untested = [];
 if (!['signed-in', 'public', 'web', 'daily'].includes(mode)) { console.error('用法：node tools/regress/run.mjs signed-in|public|web|daily'); process.exit(2); }
 const shots = path.resolve(process.env.REGRESS_SCREENSHOTS ?? 'regress-screenshots');
@@ -92,12 +92,12 @@ async function publicSite() {
   if (!store) console.log('  略過  App Store 沒有回應');
   else { const ok = versions.some(each => each.version === store); results.push({ step: '商店版 ' + store + ' 有在測試名單', ok, at: '商店裡的版本', why: ok ? undefined : '把這一版加進 versions.json' }); console.log((ok ? '  過  ' : '  壞  ') + 'App Store 目前是 ' + store); }
 }
-function website() { mkdirSync(shots, { recursive: true }); check('web.mjs', '網頁 ' + PUBLIC[1], [PUBLIC[1], shots], { env: outsideEnv(), again: true }); }
+function website() { mkdirSync(shots, { recursive: true }); check('web.mjs', '網頁 ' + PUBLIC[0], [PUBLIC[0], shots], { env: outsideEnv(), again: true }); }
 try {
   if (mode === 'signed-in') await signedIn();
   const online = mode === 'signed-in' || possible(mode === 'web' ? '網頁' : mode === 'public' ? '公開回應' : '整套', 'net', PUBLIC);
   if (online && (mode === 'public' || mode === 'daily')) await publicSite();
-  if (online && (mode === 'web' || mode === 'daily') && possible('網頁', 'browser', [PUBLIC[1]])) website();
+  if (online && (mode === 'web' || mode === 'daily') && possible('網頁', 'browser', [PUBLIC[0]])) website();
 }
 catch (error) { console.error(error.message); results.push({ step: '開始測試', ok: false, at: mode, why: String(error.message).split('\n')[0] }); }
 finally { rmSync(work, { recursive: true, force: true }); }

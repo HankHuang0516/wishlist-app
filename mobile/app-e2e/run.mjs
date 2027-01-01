@@ -50,10 +50,10 @@ const helper = createServer(async (request, answer) => {
 });
 await new Promise(done => helper.listen(HELPER, '127.0.0.1', done));
 
-const site = mode === 'public' ? await startCounted({ certificate: path.resolve(process.env.E2E_CERTIFICATE), hosts: [PUBLIC, MOVED], port: PROXY, log: path.join(output, 'requests.log') }) : undefined;
+const site = mode === 'public' ? await startCounted({ certificate: path.resolve(process.env.E2E_CERTIFICATE), hosts: [MOVED], port: PROXY, log: path.join(output, 'requests.log') }) : undefined;
 async function published(source) {
   await site.take();
-  const answer = await fetch(`https://${PUBLIC}/api/discovery?source=${source}&sort=newest&limit=24`);
+  const answer = await fetch(`https://${MOVED}/api/discovery?source=${source}&sort=newest&limit=24`);
   if (!answer.ok) throw new Error('正式站的探索清單回應 ' + answer.status);
   return (await answer.json()).items;
 }

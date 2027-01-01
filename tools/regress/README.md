@@ -5,7 +5,7 @@
 | 指令 | 測什麼 | 什麼時候跑 |
 | --- | --- | --- |
 | `node tools/regress/run.mjs signed-in` | 隔離的伺服器＋測試資料庫＋假帳號：登入、上傳照片、刊登、我的刊登、賣家頁、探索、外部商品、聊天文字和照片、願望與配對 | 每個 PR（CI） |
-| `node tools/regress/run.mjs public` | 正式站的公開回應，舊網址和新網址各讀一遍 | 每天 |
+| `node tools/regress/run.mjs public` | 正式站的公開回應（舊網址 2027-01-01 停用，只讀 `wishlist.eclawbot.com`） | 每天 |
 | `node tools/regress/run.mjs web` | 真的瀏覽器走一遍：首頁、探索、搜尋、點商品、圖片、返回 | 每天 |
 | `node tools/regress/run.mjs daily` | `public` 加 `web` | 每天，以及部署或搬家之後 |
 

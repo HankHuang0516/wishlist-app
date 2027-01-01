@@ -1,3 +1,4 @@
+import { AppModal } from './AppModal';
 import { EXTERNAL_OBSERVATION_MAX_AGE_MS } from './externalListingSearch';
 import {ExternalListingDetailContent} from './ExternalListingDetailContent';
 import {NativeDiscovery} from './NativeDiscovery';
@@ -12,7 +13,7 @@ import { ListingPhoto, listingPresentation } from './ListingPhoto';
 import { useSourceLeads, type SourceChatContext } from './SourceLeadExplorer';
 import { NativeProductWishProvider } from './NativeProductWishes';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ActivityIndicator, AppState, FlatList, Image, Linking, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, useWindowDimensions, View } from 'react-native';
+import { ActivityIndicator, AppState, FlatList, Image, Linking, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, useWindowDimensions, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Camera, CameraRef, GeoJSONSource, GeoJSONSourceRef, Images, Layer, Map as NativeMap } from '@maplibre/maplibre-react-native';
 import type { Feature } from 'geojson';
@@ -471,7 +472,7 @@ export function ExploreScreen({ visible: onScreen, api, apiUrl, userId, onOpenCh
       <ScrollView contentContainerStyle={s.list}><Text style={s.text}>商品地區示意，不顯示使用者即時位置。站內商品須由賣家同意才會顯示，最長到刊登結束；來源圖釘是公開地區示意。</Text><Text style={s.text}>{listSummary}</Text><Text style={s.small}>件數只計算這次搜尋已載入的商品，不代表全站總數；移動地圖後請重新搜尋。</Text>{!!wishItemId&&<Text style={s.text}>自己刊登的商品會標為配對預覽，不是買家推薦；圖片不直接比對。站內本頁評分排序；外部來源依文字及可比較的台幣預算篩出候選，請到來源核對型號、庫存與真偽。</Text>}</ScrollView>
     </SafeAreaModal>
     {leads.modal}
-    <Modal visible={filtering} animationType="slide" onRequestClose={() => setFiltering(false)}><View style={[s.screen, { paddingTop: insets.top, paddingBottom: insets.bottom }]}><ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={s.list}>
+    <AppModal visible={filtering} animationType="slide" onRequestClose={() => setFiltering(false)}><View style={[s.screen, { paddingTop: insets.top, paddingBottom: insets.bottom }]}><ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={s.list}>
       <Text style={s.heading}>篩選好物</Text><Text style={s.text}>名稱／品牌／分類與價格；地圖與清單共用目前視野。</Text>
       <Text style={s.fieldLabel}>搜尋文字</Text><TextInput placeholderTextColor={iosColors.secondaryLabel} accessibilityLabel="搜尋文字" placeholder="例如：三國演義漫畫" value={filters.q} onChangeText={q => setFilters(old => ({ ...old, q }))} style={s.input} />
       <Text style={s.fieldLabel}>品牌（選填，須完整相同）</Text><TextInput placeholderTextColor={iosColors.secondaryLabel} accessibilityLabel="品牌" placeholder="品牌完整名稱" value={filters.brand} onChangeText={brand => setFilters(old => ({ ...old, brand }))} style={s.input} />
@@ -483,17 +484,17 @@ export function ExploreScreen({ visible: onScreen, api, apiUrl, userId, onOpenCh
       {wishItemId && <><Text style={s.small}>願望距離以地圖視野的約2公里格點中心計算，不是精確GPS或面交地點。移動地圖後，按「套用條件」才會依新視野重新比對。</Text><Text style={s.fieldLabel}>願望配對距離（公里，選填）</Text><TextInput placeholderTextColor={iosColors.secondaryLabel} accessibilityLabel="願望配對距離（公里，選填）" placeholder="0.5 至 200 公里" keyboardType="decimal-pad" value={radiusInput} onChangeText={setRadiusInput} style={s.input} /><Pressable accessibilityRole="button" style={s.chip} onPress={() => setRadiusInput('')}><Text style={s.text}>清除距離偏好</Text></Pressable></>}
       {!!error && <Text accessibilityRole="alert" style={s.error}>{error}</Text>}
       <Pressable accessibilityRole="button" style={s.button} onPress={apply}><Text style={s.white}>套用條件</Text></Pressable><Pressable accessibilityRole="button" style={s.chip} onPress={() => { setFilters({ ...emptySearchFilters }); setRadiusInput(''); }}><Text style={s.text}>清除條件</Text></Pressable><Pressable accessibilityRole="button" style={s.chip} onPress={() => setFiltering(false)}><Text style={s.text}>返回探索</Text></Pressable>
-    </ScrollView></View></Modal>
-    <Modal visible={!!detail || reporting || sellerId!==null} onDismiss={finishChatRoute} animationType="slide" onRequestClose={() => { if(sellerId!==null)setSellerId(null);else if (reporting) closeReport(); else closeDetail(); }}>
+    </ScrollView></View></AppModal>
+    <AppModal visible={!!detail || reporting || sellerId!==null} onDismiss={finishChatRoute} animationType="slide" onRequestClose={() => { if(sellerId!==null)setSellerId(null);else if (reporting) closeReport(); else closeDetail(); }}>
       {sellerId!==null ? <View style={[s.screen,{paddingTop:insets.top,paddingBottom:insets.bottom}]}><SellerStorefront key={sellerId} api={api} apiUrl={apiUrl} userId={userId} sellerId={sellerId} onClose={()=>setSellerId(null)} onOpenChat={openChatAfterDismiss} onOpenListing={item=>{detailTrail.current=[...detailTrail.current,{detail,sellerId}];setSellerId(null);setDetail(item);}}/></View> : reporting ? <ListingReportSheet api={api} apiUrl={apiUrl} userId={userId} listing={reportTarget} onClose={closeReport} onBusyChange={value => { reportBusy.current = value; }} /> : <View style={[s.screen, { paddingTop: insets.top, paddingBottom: insets.bottom }]}>
         {detail && <ListingDetailContent api={api} apiUrl={apiUrl} key={detail.id} listing={detail} userId={userId} error={error} reasons={matchReasons[detail.id]??[]}
           onBack={closeDetail} onStorefront={()=>setSellerId(detail.owner.id)}
           onReport={()=>openReport(detail)} onContact={()=>contactSeller(detail)}/>}
       </View>}
-    </Modal>
-    <Modal visible={!!externalDetail} onDismiss={finishExternal} animationType="slide" onRequestClose={() => { detailSequence.current++; setExternalDetail(null); if (Platform.OS !== 'ios') finishExternal(); }}>
+    </AppModal>
+    <AppModal visible={!!externalDetail} onDismiss={finishExternal} animationType="slide" onRequestClose={() => { detailSequence.current++; setExternalDetail(null); if (Platform.OS !== 'ios') finishExternal(); }}>
       <View style={[s.screen,{paddingTop:insets.top,paddingBottom:insets.bottom}]}>{externalDetail&&<ExternalListingDetailContent api={api} apiUrl={apiUrl} key={externalDetail.id} detail={externalDetail} opening={externalOpening} error={externalError} photo={<ExternalDetailPhoto imageUrl={externalDetail.imageUrl} thumbnailUrl={externalDetail.thumbnailUrl}/>} onBack={()=>{detailSequence.current++;setExternalDetail(null);if(Platform.OS!=='ios')finishExternal();}} onOriginal={()=>void openExternalSource(externalDetail)}/>}</View>
-    </Modal>
+    </AppModal>
 
   </View></NativeProductWishProvider>;
 }

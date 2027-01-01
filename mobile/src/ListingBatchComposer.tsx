@@ -1,7 +1,8 @@
+import { AppModal } from './AppModal';
 import {batchRemovalJournal,parseBatchRemoval,readBatchRemoval,sendBatchRemoval,type BatchRemovalResult} from './batchDraftRemoval';
 import { ListingLocationPicker } from './ListingLocationPicker';
 import React, { useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, Alert, KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View, useWindowDimensions } from 'react-native';
+import { ActivityIndicator, Alert, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View, useWindowDimensions } from 'react-native';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import * as Crypto from 'expo-crypto';
 import * as ImagePicker from 'expo-image-picker';
@@ -475,7 +476,7 @@ export function ListingBatchComposer({ api, apiUrl, userId, token, onClose, onAd
         keyboardType={numeric ? 'decimal-pad' : 'default'} multiline={multiline}
         style={[s.input, multiline && s.multiline, highlightKey === targetKey && s.highlight]} />
     </View>;
-  return <Modal visible={!leaving} onDismiss={()=>{const action=exitAction.current;exitAction.current=null;action?.();}} animationType="slide" onRequestClose={() => { if (expiryPicker) { setExpiryPicker(false); return; } void leave(onClose); }}><SafeAreaProvider><SafeAreaView style={s.screen}><KeyboardAvoidingView style={s.flex} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+  return <AppModal visible={!leaving} onDismiss={()=>{const action=exitAction.current;exitAction.current=null;action?.();}} animationType="slide" onRequestClose={() => { if (expiryPicker) { setExpiryPicker(false); return; } void leave(onClose); }}><SafeAreaProvider><SafeAreaView style={s.screen}><KeyboardAvoidingView style={s.flex} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
     <View style={[s.header,stackedControls&&s.stackedHeader]}><Text accessibilityRole="header" testID="listing-batch-title" style={[s.title,s.headerTitle]}>連續拍照刊登</Text><Pressable accessibilityRole="button" disabled={busy} onPress={() => void leave(onClose)} style={[s.chip,stackedControls&&s.stackedClose]}><Text style={s.text}>稍後繼續</Text></Pressable></View>
     <ScrollView ref={scrollRef} keyboardShouldPersistTaps="handled" keyboardDismissMode={Platform.OS === 'ios' ? 'on-drag' : 'none'} contentContainerStyle={s.content}>
       <View style={s.modeCurrent}><Text style={s.modeLabel}>目前模式 · 快速刊登</Text><Text style={s.small}>每張照片建立一件商品，AI 分別補齊資訊；刊登前仍要逐件確認。</Text></View>
@@ -559,7 +560,7 @@ export function ListingBatchComposer({ api, apiUrl, userId, token, onClose, onAd
       {cards.some(card => !card.published) && <Pressable accessibilityRole="button" disabled={busy || !ready || !!pending||!!removalRaw || confirmedBatchCandidates(cards).length === 0} onPress={() => void publishAll()} style={s.button}><Text style={s.white}>刊登已逐件確認的商品（{confirmedBatchCandidates(cards).length}）</Text></Pressable>}
       <Text style={s.small}>AI 參考價不是已驗證行情；無法可靠估價的商品仍須由賣家決定售價。未刊登照片只對本人可見，稍後可恢復或刪除。</Text>
     </ScrollView>
-  </KeyboardAvoidingView></SafeAreaView></SafeAreaProvider></Modal>;
+  </KeyboardAvoidingView></SafeAreaView></SafeAreaProvider></AppModal>;
 }
 
 const s = StyleSheet.create({ screen: { flex: 1, backgroundColor: iosColors.background }, flex: { flex: 1 },

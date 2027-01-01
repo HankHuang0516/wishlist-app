@@ -12,6 +12,7 @@ vi.mock('react-native', () => ({
 }));
 vi.mock('react-native-safe-area-context', () => ({ SafeAreaProvider: 'SafeAreaProvider', SafeAreaView: 'SafeAreaView' }));
 vi.mock('@expo/vector-icons', () => ({ Ionicons: 'Ionicons' }));
+vi.mock('expo-status-bar', () => ({ StatusBar: 'StatusBar' }));
 vi.mock('../PrivateListingPhoto', () => ({ PrivateListingPhoto: 'PrivateListingPhoto' }));
 
 type Element = ReactElement<Record<string, any>>;
@@ -100,7 +101,7 @@ describe('full-screen modal safe-area regression', () => {
   it('measures top, bottom and side safe areas in the modal window before its header and controls', () => {
     const onClose = vi.fn();
     const modal = SafeAreaModal({ visible: true, animationType: 'slide', onRequestClose: onClose, children: <TextContent /> }) as Element;
-    const provider = modal.props.children as Element, safe = provider.props.children as Element;
+    const provider = (modal.props.children as Element[]).find(node => node.type === 'SafeAreaProvider') as Element, safe = provider.props.children as Element;
     expect(modal.type).toBe('Modal'); expect(modal.props.presentationStyle).toBe('fullScreen');
     expect(provider.type).toBe('SafeAreaProvider'); expect(safe.type).toBe('SafeAreaView');
     expect(safe.props.edges).toEqual(expect.arrayContaining(['top', 'bottom', 'left', 'right']));

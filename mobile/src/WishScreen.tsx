@@ -1,8 +1,9 @@
+import { AppModal } from './AppModal';
 import { NativeActionMenu } from './NativeActionMenu';
 import { NativeDisclosure } from './NativeDisclosure';
 import React, { useEffect, useRef, useState } from 'react';
 import { Ionicons } from '@expo/vector-icons';
-import { ActivityIndicator, Alert, Image, Keyboard, KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, Share, StyleSheet, Text, TextInput, View, useWindowDimensions } from 'react-native';
+import { ActivityIndicator, Alert, Image, Keyboard, KeyboardAvoidingView, Platform, Pressable, ScrollView, Share, StyleSheet, Text, TextInput, View, useWindowDimensions } from 'react-native';
 import { wishShareMessage, wishShareUrl } from './wishShare';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import * as Crypto from 'expo-crypto';
@@ -254,7 +255,7 @@ export function WishScreen({ api, apiUrl, userId, onExplore }: { api: ReturnType
  {label:w.isHidden?'取消隱藏':'隱藏願望',disabled:blocked,onPress:()=>{setMenuWishId(null);void mutate('/items/'+w.id,{isHidden:!w.isHidden});}},
  {label:w.isPurchased?'取消完成':'標記完成',disabled:blocked,onPress:()=>{setMenuWishId(null);void mutate('/items/'+w.id,{isPurchased:!w.isPurchased});}},
  {label:'刪除願望',disabled:blocked,destructive:true,onPress:()=>{setMenuWishId(null);Alert.alert('刪除願望',`確定刪除「${w.name}」？無法復原。`,[{text:'取消',style:'cancel'},{text:'刪除',style:'destructive',onPress:()=>void mutate('/items/'+w.id)}]);}}
- ]}/>:null;})()}<Modal visible={editor !== null} animationType="slide" onShow={() => { Keyboard.dismiss(); editorScroll.current?.scrollTo({y:0,animated:false}); }} onRequestClose={() => void closeEditor()}><SafeAreaProvider><SafeAreaView style={s.flex}><KeyboardAvoidingView style={s.flex} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+ ]}/>:null;})()}<AppModal visible={editor !== null} animationType="slide" onShow={() => { Keyboard.dismiss(); editorScroll.current?.scrollTo({y:0,animated:false}); }} onRequestClose={() => void closeEditor()}><SafeAreaProvider><SafeAreaView style={s.flex}><KeyboardAvoidingView style={s.flex} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
     <View style={s.editorHeader}><Pressable accessibilityRole="button" accessibilityLabel="關閉編輯" disabled={busy} onPress={() => void closeEditor()} style={s.editorClose}><Ionicons name="close" size={25} color={iosColors.label} /></Pressable><Text style={s.editorTitle}>{editor?.kind === 'LIST' ? '願望清單' : editor?.wish ? '編輯願望' : '新增願望'}</Text><View style={s.editorClose} /></View><ScrollView ref={editorScroll} keyboardShouldPersistTaps="handled" contentContainerStyle={s.content}>{status}
     {editor?.kind === 'LIST' ? <><View style={s.fieldGroup}><Text style={s.fieldLabel}>清單名稱</Text><TextInput placeholderTextColor={iosColors.secondaryLabel} style={s.input} accessibilityLabel="清單名稱" placeholder="為清單命名" value={title} onChangeText={setTitle} editable={!blocked} maxLength={200} /></View><View style={s.fieldGroup}><Text style={s.fieldLabel}>清單說明（選填）</Text><TextInput placeholderTextColor={iosColors.secondaryLabel} style={s.input} accessibilityLabel="清單說明" placeholder="公開清單會顯示" value={description} onChangeText={setDescription} editable={!blocked} multiline maxLength={1000} /></View><Pressable accessibilityRole="switch" accessibilityState={{ checked: isPublic, disabled: blocked }} disabled={blocked} style={s.button} onPress={() => setPublic(v => !v)}><Text style={s.buttonText}>{isPublic ? '公開清單' : '私人清單（預設）'} · 點擊切換</Text></Pressable></> : <>
       {!editor?.wish&&<View style={{flexDirection:'row',backgroundColor:iosColors.surfaceSecondary,borderRadius:12,padding:3}}>{(['PHOTO','MANUAL'] as const).map(mode=><Pressable key={mode} accessibilityRole="tab" accessibilityState={{selected:editorMode===mode,disabled:blocked}} disabled={blocked} style={{flex:1,minHeight:44,padding:10,alignItems:'center',justifyContent:'center',borderRadius:10,backgroundColor:editorMode===mode?iosColors.surface:'transparent'}} onPress={()=>{if(mode==='MANUAL'&&(photo||draft.imageUrl)){Alert.alert('先移除圖片','請先移除已選照片或圖片網址，再切換手動建立。');return;}setEditorMode(mode);}}><Text style={s.buttonText}>{mode==='PHOTO'?'照片辨識':'手動輸入'}</Text></Pressable>)}</View>}
@@ -278,7 +279,7 @@ export function WishScreen({ api, apiUrl, userId, onExplore }: { api: ReturnType
   </ScrollView><View style={s.editorFooter}>
     {/* Beside the save button: wish photo recognition is overloaded, and the wish is still saved. */}
     {editor?.kind === 'ITEM' && !editor.wish && (photo || draft.imageUrl) && !!aiStatus.wishPhoto && <Text accessibilityRole="alert" style={s.overload}>{aiNoticeText('wishPhoto', aiStatus.wishPhoto)}</Text>}
-    {button(editor?.kind === 'ITEM' && !editor.wish && (photo || draft.imageUrl) ? '儲存後開始 AI 辨識' : '儲存', () => void save(), blocked || editor?.kind === 'ITEM' && !editor.wish && !!(photo || draft.imageUrl) && !aiStatus.loaded, 'primary')}{pending && button('稍後確認', () => void closeEditor(), busy)}</View></KeyboardAvoidingView></SafeAreaView></SafeAreaProvider></Modal></View>;
+    {button(editor?.kind === 'ITEM' && !editor.wish && (photo || draft.imageUrl) ? '儲存後開始 AI 辨識' : '儲存', () => void save(), blocked || editor?.kind === 'ITEM' && !editor.wish && !!(photo || draft.imageUrl) && !aiStatus.loaded, 'primary')}{pending && button('稍後確認', () => void closeEditor(), busy)}</View></KeyboardAvoidingView></SafeAreaView></SafeAreaProvider></AppModal></View>;
 }
 const s = StyleSheet.create({
   flex: { flex: 1, backgroundColor: iosColors.background },

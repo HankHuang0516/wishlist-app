@@ -1,3 +1,4 @@
+import { AppModal } from './src/AppModal';
 import { GuestEntryScreen } from './src/GuestEntryScreen';
 import {ProductInterestProvider} from './src/ProductInterestView';
 import { SafeAreaModal } from './src/SafeAreaModal';
@@ -7,7 +8,7 @@ import { NotificationSettingsScreen } from './src/NotificationSettingsScreen';
 import { useNativeUnreadCount } from './src/useNativeUnreadCount';
 import { type SourceChatContext } from './src/SourceLeadExplorer';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { ActivityIndicator, Alert, AppState, Linking, Modal, Pressable, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, Alert, AppState, Linking, Pressable, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import { StatusBar } from 'expo-status-bar';
 import Constants from 'expo-constants';
@@ -317,8 +318,8 @@ function NativeApp({ apiUrl }: { apiUrl: string }) {
     {composing === 'batch' && token && <ListingBatchComposer api={api} apiUrl={apiUrl} userId={user.id} token={token} onClose={() => setComposing(null)} onAdvanced={() => { composerFromBatch.current = true; setComposing('manual'); }} onPublished={count => { setComposing(null); setExploreWishId(undefined); setFocusListing(null); setTab('我的'); setManagingListings(true); saidOnListings.current = () => Alert.alert('商品已刊登', `已確認 ${count} 件商品。可在我的商品分享連結，或手動同意本次地圖顯示。`, [{ text: '稍後', style: 'cancel' }, { text: '查看我的商品', onPress: () => { setTab('我的'); setManagingListings(true); } }]); }} />}
     {notificationSettingsOpen&&<SafeAreaModal visible animationType="slide" onRequestClose={closeNotificationSettings} contentStyle={styles.screen}><NotificationSettingsScreen api={api} apiUrl={apiUrl} userId={user.id} runtime={notificationRuntime} backLabel={tab === '探索' ? '返回探索' : undefined} onClose={closeNotificationSettings}/></SafeAreaModal>}
     {composing === 'manual' && <ListingComposer api={api} apiUrl={apiUrl} userId={user.id} onClose={() => { const back = composerFromBatch.current; composerFromBatch.current = false; setComposing(back ? 'batch' : null); }} onSaved={status => { composerFromBatch.current = false; setComposing(null); if (['ACTIVE', 'RESERVED'].includes(status)) { setExploreWishId(undefined); setFocusListing(null); setTab('我的'); setManagingListings(true); } const say = () => Alert.alert(status === 'DRAFT' ? '草稿已儲存' : ['ACTIVE', 'RESERVED'].includes(status) ? '已確認商品刊登' : '已確認上次商品紀錄', status === 'DRAFT' ? '商品尚未公開。' : ['ACTIVE', 'RESERVED'].includes(status) ? '可在我的商品分享連結，或手動同意本次地圖顯示。' : '商品目前已停止公開刊登。', [{ text: '稍後', style: 'cancel' }, { text: '查看我的商品', onPress: () => { setTab('我的'); setManagingListings(true); } }]); if (['ACTIVE', 'RESERVED'].includes(status)) saidOnListings.current = say; else say(); }} />}
-    {managingListings && token && <Modal visible animationType="slide" onShow={() => { const say = saidOnListings.current; saidOnListings.current = null; say?.(); }} onRequestClose={() => listingCloseRequest.current?.()}><SafeAreaProvider><MyListingsScreen key={user.id} api={api} apiUrl={apiUrl} userId={user.id} token={token} closeRequestRef={listingCloseRequest} onClose={() => setManagingListings(false)} /></SafeAreaProvider></Modal>}
-    {!!authLink && <Modal visible animationType="slide" onRequestClose={closeRecovery}><SafeAreaView style={styles.screen}><AuthScreen onTermsAccepted={() => setTermsAccepted(true)} apiUrl={apiUrl} initialLink={authLink} operationGate={recoveryOperation} onAuthenticated={authenticate} onClose={closeRecovery} onResetConfirmed={resetConfirmed} /></SafeAreaView></Modal>}
+    {managingListings && token && <AppModal visible animationType="slide" onShow={() => { const say = saidOnListings.current; saidOnListings.current = null; say?.(); }} onRequestClose={() => listingCloseRequest.current?.()}><SafeAreaProvider><MyListingsScreen key={user.id} api={api} apiUrl={apiUrl} userId={user.id} token={token} closeRequestRef={listingCloseRequest} onClose={() => setManagingListings(false)} /></SafeAreaProvider></AppModal>}
+    {!!authLink && <AppModal visible animationType="slide" onRequestClose={closeRecovery}><SafeAreaView style={styles.screen}><AuthScreen onTermsAccepted={() => setTermsAccepted(true)} apiUrl={apiUrl} initialLink={authLink} operationGate={recoveryOperation} onAuthenticated={authenticate} onClose={closeRecovery} onResetConfirmed={resetConfirmed} /></SafeAreaView></AppModal>}
   </SafeAreaView></BackLayers></ProductInterestProvider>;
 }
 

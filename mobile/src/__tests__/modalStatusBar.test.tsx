@@ -60,7 +60,7 @@ describe('full-screen modal status bar', () => {
   it('leaves no full-screen page on a bare Modal without the shared status bar', () => {
     // The only files allowed to render Modal directly are the two shared
     // full-screen wrappers above and the translucent wish chooser, which
-    // floats over a page whose status bar is already correct. A new
+    // re-applies dark icons in its own window (checked below). A new
     // full-screen Modal anywhere else fails here until it uses AppModal or
     // SafeAreaModal.
     const allowed = new Set(['AppModal.tsx', 'SafeAreaModal.tsx', 'NativeProductWishes.tsx']);
@@ -70,7 +70,22 @@ describe('full-screen modal status bar', () => {
     const bare = files.filter(file => !allowed.has(file.split('/').pop()!)
       && /<Modal[\s>]/.test(read(file)));
     expect(bare).toEqual([]);
-    // The translucent sheet stays translucent and untouched.
-    expect(read('../NativeProductWishes.tsx')).toContain('<Modal transparent presentationStyle="overFullScreen"');
+    // The translucent sheet stays translucent, with the same backdrop.
+    const wishes = read('../NativeProductWishes.tsx');
+    expect(wishes).toContain('<Modal transparent presentationStyle="overFullScreen"');
+    expect(wishes).toContain("backgroundColor:'rgba(0,0,0,.35)'");
+  });
+
+  it('re-applies dark icons inside the translucent wish chooser window', () => {
+    // The wish chooser is its own native window on Android, so the root
+    // dark StatusBar does not reach it and light icons sit on the grey
+    // backdrop. It must carry a dark StatusBar and re-apply the style
+    // after the window is shown, like the full-screen wrappers. The
+    // previous code had neither and fails here.
+    const wishes = readFileSync(new URL('../NativeProductWishes.tsx', import.meta.url), 'utf8');
+    expect(wishes).toContain('<StatusBar style="dark"/>');
+    expect(wishes).toContain("setStatusBarStyle('dark')");
+    expect(wishes).toContain('onShow={handleShow}');
+    expect(wishes).toContain('requestAnimationFrame');
   });
 });

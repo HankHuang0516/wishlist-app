@@ -12,7 +12,7 @@ const listingId = 'f1300fe1-ab57-4a4e-aeee-35f9852f36f3';
 const photoId = 'ae09254b-1da0-4ac0-9ffc-fe6d34e41658';
 const fakeListing = (changes: Partial<ListingShareData> = {}): ListingShareData => ({
     id: listingId, title: '來自北極的禮物', description: '保存良好，歡迎洽詢', condition: 'USED',
-    price: new Prisma.Decimal('275'), status: 'ACTIVE', expiresAt: new Date('2027-01-01'), version: 3,
+    price: new Prisma.Decimal('275'), status: 'ACTIVE', expiresAt: new Date('2099-01-01'), version: 3,
     media: [{ id: photoId, capturePurpose: 'MANUAL_PHOTO' }], ...changes,
 });
 const app = express();

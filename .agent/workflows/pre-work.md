@@ -24,7 +24,7 @@ Before starting ANY task, execute this checklist sequentially.
 curl -H "x-admin-key: $WISHLIST_ADMIN_KEY" https://wishlist.eclawbot.com/api/admin/crawler-logs
 
 # 2. Check System Health
-read_url_content https://wishlist-app-production.up.railway.app/api/admin/health
+read_url_content https://wishlist.eclawbot.com/api/admin/health
 ```
 
 - **If Crawler Logs > 0**: 🛑 **STOP!** Alert user and fix errors first.
@@ -79,10 +79,10 @@ Project thorough-presence linked successfully! 🎉
 ### A. Critical Endpoints
 ```bash
 # 1. Version Check (Compare uptime < 120s)
-read_url_content https://wishlist-app-production.up.railway.app/api/admin/health
+read_url_content https://wishlist.eclawbot.com/api/admin/health
 
 # 2. AI Guide Check (Must return valid JSON with correct URLs)
-read_url_content https://wishlist-app-production.up.railway.app/api/ai-guide
+read_url_content https://wishlist.eclawbot.com/api/ai-guide
 ```
 *If version stale: Ask user to Ctrl+Shift+R*
 
@@ -93,7 +93,7 @@ npx tsx server/src/scripts/verify_prod_api_key.ts
 
 ### C. UX Verification (Recent Fixes)
 1. **Avatar Upload Interaction**:
-   - **Action**: Go to [Settings](https://wishlist-app-production.up.railway.app/settings) -> Click Avatar Image.
+   - **Action**: Go to [Settings](https://wishlist.eclawbot.com/settings) -> Click Avatar Image.
    - **Expectation**: File selector dialog MUST open.
    - **Reason**: Regression test for missing `onClick` handler.
 

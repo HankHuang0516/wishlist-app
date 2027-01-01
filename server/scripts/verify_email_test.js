@@ -6,7 +6,7 @@ async function triggerVerification() {
     console.log(`[TEST] Triggering verification email for: ${email}`);
 
     try {
-        const response = await fetch('https://wishlist-app-production.up.railway.app/api/auth/resend-verification', {
+        const response = await fetch('https://wishlist.eclawbot.com/api/auth/resend-verification', {
             method: 'POST',
             headers: {
                 'Content-Type': 'application/json'

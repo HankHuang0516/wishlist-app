@@ -15,7 +15,7 @@ Use these commands to check the health and stats of the production server.
 
 ```bash
 # Health Check
-read_url_content https://wishlist-app-production.up.railway.app/api/admin/health
+read_url_content https://wishlist.eclawbot.com/api/admin/health
 
 # System Stats (Users, Items, Lists)
 curl -H "x-admin-key: $WISHLIST_ADMIN_KEY" https://wishlist.eclawbot.com/api/admin/stats

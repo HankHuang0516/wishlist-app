@@ -9,7 +9,7 @@ const puppeteer = require('puppeteer');
     const page = await browser.newPage();
 
     // Use Production URL
-    const url = 'https://wishlist-app-production.up.railway.app/';
+    const url = 'https://wishlist.eclawbot.com/';
 
     try {
         // ==========================================

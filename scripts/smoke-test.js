@@ -11,7 +11,7 @@
  */
 
 const BASE_URL = process.argv.includes('--prod')
-    ? 'https://wishlist-app-production.up.railway.app'
+    ? 'https://wishlist.eclawbot.com'
     : 'http://localhost:3000';
 
 const API_URL = `${BASE_URL}/api`;

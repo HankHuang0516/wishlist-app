@@ -4,7 +4,7 @@ import fs from 'fs';
 import path from 'path';
 import FormData from 'form-data';
 
-const BASE_URL = 'https://wishlist-app-production.up.railway.app/api';
+const BASE_URL = 'https://wishlist.eclawbot.com/api';
 const TIMESTAMP = Date.now();
 const EMAIL = `test_avatar_${TIMESTAMP}@example.com`;
 const PASSWORD = 'password123';

@@ -522,7 +522,7 @@ newman run collection.json \
 
 ```bash
 # 健康檢查
-curl https://wishlist-app-production.up.railway.app/api/admin/health
+curl https://wishlist.eclawbot.com/api/admin/health
 
 # 登入取得 Token
 curl -X POST http://localhost:3000/api/auth/login \

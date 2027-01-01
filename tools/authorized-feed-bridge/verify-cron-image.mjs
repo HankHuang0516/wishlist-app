@@ -28,7 +28,7 @@ try {
     '-e', 'WISHLIST_FEED_AUTHORIZATION_REF=contract:synthetic-bridge-test',
     '-e', 'WISHLIST_FEED_HOST=partner.example.com',
     '-e', 'WISHLIST_FEED_URL=https://partner.example.com/listings/feed.json',
-    '-e', 'WISHLIST_FEED_API_ORIGIN=https://wishlist-app-production.up.railway.app',
+    '-e', 'WISHLIST_FEED_API_ORIGIN=https://wishlist.eclawbot.com',
     '-e', 'WISHLIST_FEED_ADMIN_KEY=synthetic-test-only-key',
     '-e', 'WISHLIST_FEED_SYNC_ENABLED=0', tag]);
   assert.equal(disabled.status, 1, 'Disabled cron must exit unsuccessfully');

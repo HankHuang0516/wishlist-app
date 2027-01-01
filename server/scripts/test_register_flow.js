@@ -2,7 +2,7 @@
 const email = 'hankhuang0516+test@gmail.com';
 const password = 'Password123!';
 const name = 'Test User';
-const baseUrl = 'https://wishlist-app-production.up.railway.app/api';
+const baseUrl = 'https://wishlist.eclawbot.com/api';
 
 async function testFlow() {
     console.log(`[TEST] Starting flow for: ${email}`);

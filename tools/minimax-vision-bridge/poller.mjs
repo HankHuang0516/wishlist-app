@@ -5,7 +5,7 @@ import { workReceipts, workerHeartbeat } from './work-receipts.mjs';
 import { QUOTA_PAUSE_MS } from './ai-quota.mjs';
 import { deferVisionJob } from './vision-outcome.mjs';
 
-const API = process.env.WISHLIST_MINIMAX_API_URL || 'https://wishlist-app-production.up.railway.app/api';
+const API = process.env.WISHLIST_MINIMAX_API_URL || 'https://wishlist.eclawbot.com/api';
 const token = process.env.WISHLIST_MINIMAX_CALLBACK_TOKEN;
 const once = process.argv.includes('--once');
 const receipts = workReceipts('wishlist-vision', 'images_recognized');

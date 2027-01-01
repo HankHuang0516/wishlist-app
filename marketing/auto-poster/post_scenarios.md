@@ -11,7 +11,7 @@
 > 拒絕廢物禮物，拯救地球也拯救你的心情！
 >
 > 👇 下載 App 建立清單
-> https://wishlist-app-production.up.railway.app
+> https://wishlist.eclawbot.com
 >
 > #Wishlist #送禮救星 #爛禮物退散 #實用APP
 
@@ -24,7 +24,7 @@
 > 這樣收到禮物時的驚喜，才是真心的快樂 ✨
 >
 > ❤️ 讓愛沒有落差
-> https://wishlist-app-production.up.railway.app
+> https://wishlist.eclawbot.com
 >
 > #情侶日常 #送禮指南 #男友求生欲 #WishlistApp
 
@@ -38,7 +38,7 @@
 > 讓朋友們輕鬆選，你也必定滿意。
 >
 > 🎁 優雅要禮物由此去
-> https://wishlist-app-production.up.railway.app
+> https://wishlist.eclawbot.com
 >
 > #社恐救星 #生日禮物 #交換禮物 #Wishlist
 
@@ -52,6 +52,6 @@
 > 想買禮物？一鍵查看朋友清單。
 >
 > 效率送禮，從此開始 🚀
-> https://wishlist-app-production.up.railway.app
+> https://wishlist.eclawbot.com
 >
 > #生產力工具 #App推薦 #極簡生活 #Wishlist

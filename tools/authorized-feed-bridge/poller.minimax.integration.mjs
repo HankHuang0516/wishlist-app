@@ -34,7 +34,7 @@ app.use('/api/internal/minimax-vision', minimaxRoute);
 
 async function routeFetch(url, options) {
   const route = new URL(url);
-  assert.equal(route.origin, 'https://wishlist-app-production.up.railway.app');
+  assert.equal(route.origin, 'https://wishlist.eclawbot.com');
   const operation = request(app)[options.method.toLowerCase()](route.pathname)
     .set('x-admin-key', options.headers['x-admin-key'])
     .set('x-forwarded-for', '203.0.113.84');
@@ -78,7 +78,7 @@ test('real MiniMax supplements a synthetic authorized feed only in private revie
     const config = feedConfig({ WISHLIST_FEED_SOURCE_ID: sourceId,
       WISHLIST_FEED_AUTHORIZATION_REF: authorizationRef, WISHLIST_FEED_HOST: host,
       WISHLIST_FEED_URL: `https://${host}/synthetic-feed.json`,
-      WISHLIST_FEED_API_ORIGIN: 'https://wishlist-app-production.up.railway.app',
+      WISHLIST_FEED_API_ORIGIN: 'https://wishlist.eclawbot.com',
       WISHLIST_FEED_ADMIN_KEY: adminKey, WISHLIST_FEED_SYNC_ENABLED: '1' });
     const observedAt = new Date().toISOString();
     const item = { sourceItemId: 'owned-synthetic-orange-lamp',

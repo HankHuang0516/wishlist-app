@@ -1,6 +1,11 @@
 appId: ${APP}
 name: 我的刊登看得到剛刊登的商品
 ---
+# From 2.0.28 the App says so over this page, on both phones.
+- extendedWaitUntil:
+    visible: '已確認商品刊登'
+    timeout: 20000
+- tapOn: '稍後'
 - extendedWaitUntil:
     visible: 'E2E lamp'
     timeout: 20000
@@ -10,17 +15,4 @@ name: 我的刊登看得到剛刊登的商品
     timeout: 5000
 - takeScreenshot: 09-my-listings
 - runFlow: ../shared/no-error.yaml
-# The App says 已確認商品刊登 at this moment: on an iPhone over this page, on Android underneath it, seen once this page is closed.
-- runFlow:
-    when:
-      platform: iOS
-    commands:
-      - tapOn: '稍後'
 - tapOn: '關閉我的商品'
-- runFlow:
-    when:
-      platform: Android
-    commands:
-      - tapOn:
-          text: '稍後'
-          optional: true

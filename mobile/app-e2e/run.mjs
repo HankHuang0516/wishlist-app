@@ -63,8 +63,8 @@ const pattern = text => text.trim().replace(/[^\p{L}\p{N}]/gu, '.');
 function choose(items) {
   const outside = items.filter(item => item.kind === 'source' && item.photos.length), member = items.find(item => item.kind === 'listing' && item.photos.length);
   if (outside.length < 3) throw new Error('清單裡有照片的外部商品不到 3 件');
-  // A signed-in member reads the source's own words on an outside item; every other page writes the amount.
-  const price = item => pattern((mode === 'public' || item.kind === 'listing') && item.currency === 'TWD' && item.price !== null ? item.price ? item.price.toLocaleString('zh-TW') : '免費贈送' : item.priceText || '待詢問');
+  // Since 2.0.28 a signed-in member reads the written-out amount on an outside item too, as on every other page.
+  const price = item => pattern(item.currency === 'TWD' && item.price !== null ? item.price ? item.price.toLocaleString('zh-TW') : '免費贈送' : item.priceText || '待詢問');
   return { FIRST: pattern(outside[0].title), FIRST_PRICE: price(outside[0]), THIRD: pattern(outside[2].title), THIRD_PRICE: price(outside[2]), MEMBER: member ? pattern(member.title) : '', MEMBER_PRICE: member ? price(member) : '' };
 }
 /** The results can be downloaded by anyone, so even a password that no longer opens anything is taken out. */

@@ -41,7 +41,7 @@ jobs:
       uses: actions/cache@v4
       with:
         path: apk
-        key: app-e2e-${{ matrix.variant }}-${{ steps.app.outputs.commit }}-${{ hashFiles('mobile/app-e2e/build-android.sh') }}
+        key: app-e2e-${{ matrix.variant == 'public' && 'own' || 'isolated' }}-${{ steps.app.outputs.commit }}-${{ hashFiles('mobile/app-e2e/build-android.sh') }}
     - if: steps.kept.outputs.cache-hit != 'true'
       uses: actions/checkout@v4
       with: { ref: '${{ steps.app.outputs.commit }}', path: app }
@@ -52,7 +52,7 @@ jobs:
       uses: actions/setup-java@v4
       with: { distribution: temurin, java-version: '17' }
     - if: steps.kept.outputs.cache-hit != 'true'
-      run: mobile/app-e2e/build-android.sh "$PWD/app" "${{ matrix.variant == 'public' && 'https://wishlist-app-production.up.railway.app/api' || 'https://10.0.2.2/api' }}" "$PWD/apk/app.apk"
+      run: mobile/app-e2e/build-android.sh "$PWD/app" "${{ matrix.variant == 'public' && 'https://wishlist.eclawbot.com/api' || 'https://10.0.2.2/api' }}" "$PWD/apk/app.apk"
     - uses: actions/upload-artifact@v4
       with: { name: 'apk-${{ matrix.variant }}', path: apk/app.apk, retention-days: 3 }
 
@@ -91,7 +91,7 @@ jobs:
       run: |
         cd "$E2E_SERVER" && npm ci --no-audit --no-fund && npm run build
         sudo sysctl -qw net.ipv4.ip_unprivileged_port_start=443
-    - run: mobile/app-e2e/certificate.sh "$E2E_CERTIFICATE" ${{ matrix.variant == 'public' && 'DNS:wishlist-app-production.up.railway.app DNS:wishlist.eclawbot.com' || 'IP:10.0.2.2' }}
+    - run: mobile/app-e2e/certificate.sh "$E2E_CERTIFICATE" ${{ matrix.variant == 'public' && 'DNS:wishlist.eclawbot.com' || 'IP:10.0.2.2' }}
     - uses: actions/cache@v4
       id: tool
       with: { path: ~/maestro, key: 'maestro-${{ env.MAESTRO }}' }
@@ -140,7 +140,7 @@ jobs:
       uses: actions/cache/restore@v4
       with:
         path: apk
-        key: app-e2e-ios-${{ steps.app.outputs.commit }}-${{ hashFiles('mobile/app-e2e/build-ios.sh') }}
+        key: app-e2e-ios-own-${{ steps.app.outputs.commit }}-${{ hashFiles('mobile/app-e2e/build-ios.sh') }}
     - if: steps.kept.outputs.cache-hit != 'true'
       uses: actions/checkout@v4
       with: { ref: '${{ steps.app.outputs.commit }}', path: app }
@@ -148,7 +148,7 @@ jobs:
       if: steps.kept.outputs.cache-hit != 'true'
       run: |
         mobile/app-e2e/build-ios.sh "$PWD/app" https://localhost/api "$PWD/apk/isolated.zip"
-        mobile/app-e2e/build-ios.sh "$PWD/app" https://wishlist-app-production.up.railway.app/api "$PWD/apk/public.zip"
+        mobile/app-e2e/build-ios.sh "$PWD/app" https://wishlist.eclawbot.com/api "$PWD/apk/public.zip"
     # At once, so that a failed walk does not cost the next run another build.
     - if: steps.kept.outputs.cache-hit != 'true'
       uses: actions/cache/save@v4
@@ -160,7 +160,7 @@ jobs:
       run: |
         mobile/app-e2e/start-database.sh
         cd "$E2E_SERVER" && npm ci --no-audit --no-fund && npm run build
-    - run: mobile/app-e2e/certificate.sh "$E2E_CERTIFICATE" DNS:localhost DNS:wishlist-app-production.up.railway.app DNS:wishlist.eclawbot.com
+    - run: mobile/app-e2e/certificate.sh "$E2E_CERTIFICATE" DNS:localhost DNS:wishlist.eclawbot.com
     - uses: actions/cache@v4
       id: tool
       with: { path: ~/maestro, key: 'maestro-${{ env.MAESTRO }}' }

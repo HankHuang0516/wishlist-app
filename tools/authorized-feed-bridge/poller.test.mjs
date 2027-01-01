@@ -12,7 +12,7 @@ const environment = {
   WISHLIST_FEED_AUTHORIZATION_REF: authorizationRef,
   WISHLIST_FEED_HOST: 'partner.example.com',
   WISHLIST_FEED_URL: 'https://partner.example.com/listings/feed.json',
-  WISHLIST_FEED_API_ORIGIN: 'https://wishlist-app-production.up.railway.app',
+  WISHLIST_FEED_API_ORIGIN: 'https://wishlist.eclawbot.com',
   WISHLIST_FEED_ADMIN_KEY: 'synthetic-test-only-key',
   WISHLIST_FEED_SYNC_ENABLED: '1',
 };

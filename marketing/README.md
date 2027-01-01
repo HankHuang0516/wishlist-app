@@ -30,7 +30,7 @@ marketing/
 
 ### Step 2: 輸入 Production URL
 ```
-https://wishlist-app-production.up.railway.app
+https://wishlist.eclawbot.com
 ```
 
 ### Step 3: 選擇素材類型

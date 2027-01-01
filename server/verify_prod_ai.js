@@ -1,5 +1,5 @@
-// const API_URL = 'https://wishlist-app-production.up.railway.app/api';
-// const API_URL = 'https://wishlist-app-production.up.railway.app/api';
+// const API_URL = 'https://wishlist.eclawbot.com/api';
+// const API_URL = 'https://wishlist.eclawbot.com/api';
 const API_URL = 'http://127.0.0.1:8000/api'; // Use for local testing
 
 const sleep = (ms) => new Promise(resolve => setTimeout(resolve, ms));

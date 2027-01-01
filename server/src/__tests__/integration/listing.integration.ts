@@ -229,17 +229,18 @@ describe('listing API / PostgreSQL integration', () => {
         expect((await post('/' + listing.id + '/status').send({ action: 'constructor', expectedVersion: 2 })).status).toBe(400);
     });
     it('requires an explicit, later date for extension and enforces owner/version checks', async () => {
-        const listing = await create({ expiryDate: '2027-01-01' });
+        const day = (ahead: number) => new Date(Date.now() + ahead * 86400000).toISOString().slice(0, 10);
+        const listing = await create({ expiryDate: day(30) });
         const path = '/' + listing.id + '/extend';
-        expect((await post(path, third).send({ expectedVersion: 1, expiryDate: '2028-01-01' })).status).toBe(404);
+        expect((await post(path, third).send({ expectedVersion: 1, expiryDate: day(60) })).status).toBe(404);
         expect((await post(path).send({ expectedVersion: 1 })).status).toBe(400);
-        expect((await post(path).send({ expectedVersion: 1, expiryDate: '2026-12-31' })).status).toBe(400);
-        const result = await post(path).send({ expectedVersion: 1, expiryDate: '2028-01-01' });
+        expect((await post(path).send({ expectedVersion: 1, expiryDate: day(29) })).status).toBe(400);
+        const result = await post(path).send({ expectedVersion: 1, expiryDate: day(60) });
         expect(result.status).toBe(200);
-        expect(result.body.expiresAt).toBe('2028-01-01T15:59:59.999Z');
+        expect(result.body.expiresAt).toBe(day(60) + 'T15:59:59.999Z');
         expect(result.body.publishedAt).toBe(listing.publishedAt);
         expect(result.body.version).toBe(2);
-        expect((await post(path).send({ expectedVersion: 1, expiryDate: '2029-01-01' })).status).toBe(409);
+        expect((await post(path).send({ expectedVersion: 1, expiryDate: day(90) })).status).toBe(409);
     });
     it('database constraints reject invalid public publication rows even outside the parser', async () => {
         const listing = await create();

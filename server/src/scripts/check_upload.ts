@@ -1,7 +1,7 @@
 
 import axios from 'axios';
 
-const BASE_URL = 'https://wishlist-app-production.up.railway.app/api';
+const BASE_URL = 'https://wishlist.eclawbot.com/api';
 
 async function test() {
     console.log('--- STARTING TEST ---');

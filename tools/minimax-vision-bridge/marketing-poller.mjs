@@ -16,7 +16,7 @@ async function mcode(stage, args, options) {
   try { return await exec('mcode-tools', args, options); }
   catch (error) { throw new Error(`${stage}_${error?.killed ? 'TIMEOUT' : 'EXEC_FAILED'}`); }
 }
-const apiBase = process.env.WISHLIST_MINIMAX_API_URL || 'https://wishlist-app-production.up.railway.app/api';
+const apiBase = process.env.WISHLIST_MINIMAX_API_URL || 'https://wishlist.eclawbot.com/api';
 const token = process.env.WISHLIST_MINIMAX_CALLBACK_TOKEN;
 const once = process.argv.includes('--once');
 const receipts = workReceipts('wishlist-marketing', 'marketing_sets_generated');

@@ -5,13 +5,13 @@ import { Readable } from 'node:stream';
 import { createBridge, isPublicIpv4, pinnedExternalFetch, parseListingVisionDescription, parseVisionDescription, recognizeListingImage,
     recognizeExternalCandidateImage, retryFreshPhoto, safeVisionError, validExternalImageUrl, validImageUrl } from './server.mjs';
 
-const imageUrl = 'https://wishlist-app-production.up.railway.app/api/listing-media/41fe5714-b31f-475d-b040-01e2a5c2e1cb/image';
+const imageUrl = 'https://wishlist.eclawbot.com/api/listing-media/41fe5714-b31f-475d-b040-01e2a5c2e1cb/image';
 const token = 'local-pilot-test-token-1234567890';
 
 test('only a public approved wishlist image URL may be submitted', () => {
     assert.equal(validImageUrl(imageUrl), true);
     assert.equal(validImageUrl('http://127.0.0.1/private.jpg'), false);
-    assert.equal(validImageUrl('https://wishlist-app-production.up.railway.app.evil.test/api/listing-media/41fe5714-b31f-475d-b040-01e2a5c2e1cb/image'), false);
+    assert.equal(validImageUrl('https://wishlist.eclawbot.com.evil.test/api/listing-media/41fe5714-b31f-475d-b040-01e2a5c2e1cb/image'), false);
     assert.equal(validImageUrl(`${imageUrl}?token=secret`), false);
 });
 

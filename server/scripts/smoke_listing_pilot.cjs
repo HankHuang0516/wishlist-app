@@ -4,7 +4,7 @@ const { randomUUID } = require('node:crypto');
 const { PrismaClient } = require('@prisma/client');
 const { createFlickr } = require('flickr-sdk');
 
-const base = 'https://wishlist-app-production.up.railway.app/api';
+const base = 'https://wishlist.eclawbot.com/api';
 const expectedUserId = Number(process.env.MINIMAX_PILOT_USER_ID);
 const credentialFile = process.env.QA_CREDENTIALS_FILE;
 const prisma = new PrismaClient();

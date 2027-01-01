@@ -6,7 +6,7 @@ import SourceEvidenceRegistryPage from './SourceEvidenceRegistryPage';
 import {evidenceSha} from '../lib/sourceReferenceRegistryData';
 const ok=(body:unknown,status=200)=>({ok:status<400,status,json:async()=>body});
 beforeEach(()=>vi.stubGlobal('crypto',webcrypto));afterEach(()=>{vi.unstubAllGlobals();vi.restoreAllMocks();});
-const session=(allowed=true)=>({scope:allowed?'SOURCE_REFERENCE_EVIDENCE_VERIFIER':'SOURCE_REFERENCE_AUTO_DISPLAY',evidenceRegistrationAllowed:allowed,autoReferenceDisplayAllowed:true,publishAllowed:false,csrfToken:'synthetic-csrf',expiresAt:'2027-01-10T00:00:00Z'});
+const session=(allowed=true)=>({scope:allowed?'SOURCE_REFERENCE_EVIDENCE_VERIFIER':'SOURCE_REFERENCE_AUTO_DISPLAY',evidenceRegistrationAllowed:allowed,autoReferenceDisplayAllowed:true,publishAllowed:false,csrfToken:'synthetic-csrf',expiresAt:new Date(Date.now()+86_400_000).toISOString()});
 const manifest=async()=>{const raw='{"actualCheckedAt":"2026-10-12T14:41:39.334Z","items":[]}\n';return JSON.stringify({entries:[{archiveItemId:'SYNTHETIC-1',facts:{title:'合成熱水瓶',canonicalUrl:'https://example.invalid/source/1',checkedAt:'2026-10-12T14:41:39.334Z',evidence:{sourceCheckRef:'source:'+await evidenceSha(raw)}},sourceReceiptJson:raw,coordinateEvidence:null}]});};
 describe('normal browser private registry',()=>{
  it('old auto-display session has disabled registration and no key input or registration request',async()=>{

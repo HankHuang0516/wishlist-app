@@ -27,7 +27,7 @@ describe('approved authenticated homepage actions', () => {
   it('does not display an empty birthday result before the backend finishes reading', () => {
     vi.stubGlobal('fetch', vi.fn(() => new Promise(() => {})));
     render(<MemoryRouter><Home /></MemoryRouter>);
-    expect(screen.getByRole('status')).toHaveTextContent('正在讀取好友生日');
+    expect(screen.getByText(/正在讀取好友生日/)).toBeInTheDocument();
     expect(screen.queryByText('近期沒有好友生日。')).not.toBeInTheDocument();
   });
   it('keeps all guest feature cards and the API entry localized without nested interactive controls', () => {

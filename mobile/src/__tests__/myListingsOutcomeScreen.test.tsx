@@ -37,7 +37,7 @@ vi.mock('../MarketingAssistant', () => ({ MarketingAssistant: () => null }));
 vi.mock('../ListingLocationPicker', () => ({ ListingLocationPicker: () => null }));
 vi.mock('../ListingExpiryPicker', async () => {
   const { createElement: h } = await import('react');
-  return { ListingExpiryPicker: ({ onApply }: any) => h('button', { onClick: () => onApply('2027-02-01') }, '選好新日期') };
+  return { ListingExpiryPicker: ({ onApply }: any) => h('button', { onClick: () => onApply(new Date(Date.now() + 60 * 86_400_000).toISOString().slice(0, 10)) }, '選好新日期') };
 });
 vi.mock('../NativeActionMenu', async () => {
   const { createElement: h } = await import('react');
@@ -49,12 +49,15 @@ const { MyListingsScreen } = await import('../MyListingsScreen');
 const { ApiError } = await import('../api');
 
 const site = 'https://wishlist.example';
+// Fixture dates stay relative to the run date: a fixed expiry turns the
+// listing into an expired one once the calendar passes it.
+const inDays = (days: number) => new Date(Date.now() + days * 86_400_000).toISOString();
 const id = (n: number) => '12345678-1234-4234-8234-' + String(n).padStart(12, '0');
 // One of the seller's own listings, as the server sends it.
 const item = (n: number, title: string, extra: Record<string, unknown> = {}) => ({
   id: id(n), ownerUserId: 42, owner: { id: 42 }, version: 1, title, description: '說明', status: 'ACTIVE',
   condition: 'USED', category: null, price: '900', currency: 'TWD',
-  createdAt: '2026-11-11T00:00:00Z', publishedAt: '2026-11-11T00:00:00Z', expiresAt: '2027-01-11T00:00:00Z',
+  createdAt: inDays(-51), publishedAt: inDays(-51), expiresAt: inDays(30),
   location: { county: '臺南市', district: '東區', publicLatitude: 22.99, publicLongitude: 120.22 },
   mapVisibleUntil: null, mapUntilListingEnd: false, media: [], ...extra,
 });

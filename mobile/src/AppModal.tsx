@@ -7,8 +7,8 @@ import { StatusBar, setStatusBarStyle } from 'expo-status-bar';
 // Every full-screen page in this app sits on a light background in both
 // colour schemes, so re-apply dark icons inside the modal window. Layout,
 // safe areas and children are left exactly as each screen already had them.
-// Translucent sheets keep using Modal directly: they float over a page whose
-// status bar is already correct.
+// The translucent wish sheet keeps using Modal directly, with the same
+// dark re-apply inside its own window (NativeProductWishes).
 export function AppModal({ children, onShow, ...props }: ModalProps) {
   // The dark style set at mount can reach Android before the modal window
   // is registered (dialog.show()), so it never lands and the system keeps

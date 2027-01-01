@@ -7,7 +7,8 @@ import { SafeAreaModal } from '../SafeAreaModal';
 // Inspect element trees without loading native modules in Node.
 vi.mock('react-native', () => ({ Modal: 'Modal' }));
 vi.mock('react-native-safe-area-context', () => ({ SafeAreaProvider: 'SafeAreaProvider', SafeAreaView: 'SafeAreaView' }));
-vi.mock('expo-status-bar', () => ({ StatusBar: 'StatusBar' }));
+const { setStatusBarStyle } = vi.hoisted(() => ({ setStatusBarStyle: vi.fn() }));
+vi.mock('expo-status-bar', () => ({ StatusBar: 'StatusBar', setStatusBarStyle: (...args: unknown[]) => setStatusBarStyle(...args) }));
 
 type Element = ReactElement<Record<string, any>>;
 function elements(node: ReactNode): Element[] {
@@ -32,6 +33,28 @@ describe('full-screen modal status bar', () => {
     const bars = elements(modal.props.children).filter(node => node.type === 'StatusBar');
     expect(bars).toHaveLength(1);
     expect(bars[0].props.style).toBe('dark');
+  });
+
+  it.each([
+    ['AppModal', AppModal],
+    ['SafeAreaModal', SafeAreaModal],
+  ] as const)('re-applies dark icons after %s is shown and still runs the caller onShow', (_name, Wrapper) => {
+    // Mount-time styling can reach Android before the modal window is
+    // registered, so showing the window must set it again. Removing the
+    // onShow re-apply (the previous head) fails this test.
+    setStatusBarStyle.mockClear();
+    const frames: FrameRequestCallback[] = [];
+    vi.stubGlobal('requestAnimationFrame', (cb: FrameRequestCallback) => { frames.push(cb); return frames.length; });
+    const callerOnShow = vi.fn();
+    const modal = Wrapper({ visible: true, animationType: 'slide', onShow: callerOnShow, children: <Child /> }) as Element;
+    expect(setStatusBarStyle).not.toHaveBeenCalled();
+    modal.props.onShow({} as never);
+    expect(setStatusBarStyle).toHaveBeenCalledWith('dark');
+    expect(callerOnShow).toHaveBeenCalledTimes(1);
+    setStatusBarStyle.mockClear();
+    frames.forEach(cb => cb(0));
+    expect(setStatusBarStyle).toHaveBeenCalledWith('dark');
+    vi.unstubAllGlobals();
   });
 
   it('leaves no full-screen page on a bare Modal without the shared status bar', () => {

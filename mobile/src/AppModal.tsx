@@ -1,6 +1,6 @@
 import React from 'react';
 import { Modal, type ModalProps } from 'react-native';
-import { StatusBar } from 'expo-status-bar';
+import { StatusBar, setStatusBarStyle } from 'expo-status-bar';
 
 // A full-screen Modal has its own native window on Android, so the root
 // StatusBar does not reach it and the system falls back to light icons.
@@ -9,8 +9,18 @@ import { StatusBar } from 'expo-status-bar';
 // safe areas and children are left exactly as each screen already had them.
 // Translucent sheets keep using Modal directly: they float over a page whose
 // status bar is already correct.
-export function AppModal({ children, ...props }: ModalProps) {
-  return <Modal {...props}>
+export function AppModal({ children, onShow, ...props }: ModalProps) {
+  // The dark style set at mount can reach Android before the modal window
+  // is registered (dialog.show()), so it never lands and the system keeps
+  // light icons. Re-apply it once the window is shown; the caller's own
+  // onShow still runs. iOS already shows dark icons, so this is a no-op
+  // there.
+  const handleShow: ModalProps['onShow'] = event => {
+    setStatusBarStyle('dark');
+    requestAnimationFrame(() => setStatusBarStyle('dark'));
+    onShow?.(event);
+  };
+  return <Modal {...props} onShow={handleShow}>
     <StatusBar style="dark" />
     {children}
   </Modal>;

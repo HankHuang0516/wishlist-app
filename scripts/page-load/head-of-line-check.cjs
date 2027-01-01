@@ -13,7 +13,7 @@ const https = require('node:https');
 const http = require('node:http');
 
 function parse(argv) {
-  const values = { base: 'https://wishlist-app-production.up.railway.app', heavy: '/api/discovery', light: '/web-version.json', allow: '200', budget: '1000', 'local-certificate': false };
+  const values = { base: 'https://wishlist.eclawbot.com', heavy: '/api/discovery', light: '/web-version.json', allow: '200', budget: '1000', 'local-certificate': false };
   for (let index = 0; index < argv.length; index++) {
     const name = argv[index].replace(/^--/, '');
     if (!(name in values)) throw new Error('Unknown option: ' + argv[index]);

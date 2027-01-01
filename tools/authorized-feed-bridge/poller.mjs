@@ -37,7 +37,7 @@ export function feedConfig(environment) {
   const intervalMinutes = Number(environment.WISHLIST_FEED_INTERVAL_MINUTES || '15');
   const syncFlag = environment.WISHLIST_FEED_SYNC_ENABLED;
   if (!SOURCE_ID.test(sourceId || '') || !AUTH_REF.test(authorizationRef || '') ||
-    apiOrigin !== 'https://wishlist-app-production.up.railway.app' ||
+    apiOrigin !== 'https://wishlist.eclawbot.com' ||
     typeof adminKey !== 'string' || !adminKey || adminKey.length > 4096 || /[\u0000-\u001f\u007f]/.test(adminKey) ||
     (syncFlag !== undefined && syncFlag !== '0' && syncFlag !== '1') ||
     !Number.isInteger(intervalMinutes) || intervalMinutes < 15 || intervalMinutes > 1440)
@@ -128,7 +128,7 @@ export async function pinnedFeedJson(url, host, { lookup = dnsLookup, request = 
 
 async function authorizedSnapshot(config, { fetchFeed = pinnedFeedJson, fetchApi = fetch } = {}) {
   if (!SOURCE_ID.test(config?.sourceId || '') || !AUTH_REF.test(config?.authorizationRef || '') ||
-    config?.apiOrigin !== 'https://wishlist-app-production.up.railway.app' ||
+    config?.apiOrigin !== 'https://wishlist.eclawbot.com' ||
     typeof config?.adminKey !== 'string' || !config.adminKey || /[\u0000-\u001f\u007f]/.test(config.adminKey))
     throw new Error('FEED_CONFIG_INVALID');
   feedUrl(config.url?.href, config.host);

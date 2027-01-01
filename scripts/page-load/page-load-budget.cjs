@@ -18,7 +18,7 @@ const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 
 function parse(argv) {
   const values = {
-    base: 'https://wishlist-app-production.up.railway.app', routes: path.join(__dirname, 'routes.json'), vars: '', scope: 'guest',
+    base: 'https://wishlist.eclawbot.com', routes: path.join(__dirname, 'routes.json'), vars: '', scope: 'guest',
     modes: 'cold,warm,spa', runs: '3', budget: '1000', out: '', viewport: 'mobile', only: '', floor: '150',
     quiet: '700', timeout: '20000', enforce: false, 'spa-from': '/terms', session: '', pause: '400', 'local-certificate': false, 'on-limit': 'stop', 'spa-reuse': false,
   };

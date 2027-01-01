@@ -108,7 +108,7 @@ wishlist-app/
   - `railway variables` - 查看環境變數
   - `railway up` - 部署
 - **Admin API Endpoints** (無需 CLI):
-  - Health: `https://wishlist-app-production.up.railway.app/api/admin/health`
+  - Health: `https://wishlist.eclawbot.com/api/admin/health`
   - Stats: `curl -H "x-admin-key: $WISHLIST_ADMIN_KEY" https://wishlist.eclawbot.com/api/admin/stats`
   - Logs: `curl -H "x-admin-key: $WISHLIST_ADMIN_KEY" https://wishlist.eclawbot.com/api/admin/crawler-logs`
 

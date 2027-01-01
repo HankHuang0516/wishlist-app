@@ -3,7 +3,7 @@ const fs = require('fs');
 const path = require('path');
 
 // Configuration
-const BASE_URL = 'https://wishlist-app-production.up.railway.app';
+const BASE_URL = 'https://wishlist.eclawbot.com';
 const LOG_FILE = path.join(__dirname, 'agent_check.log');
 
 // Utils

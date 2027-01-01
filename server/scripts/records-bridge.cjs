@@ -4,7 +4,7 @@
 //   ADMIN_API_KEY=... node scripts/records-bridge.cjs dry-run|apply|verify DAILY.csv NOTES.csv PRIVATE_DIR ORIGIN
 const fs = require('node:fs'), path = require('node:path');
 const { buildPlan, runBridge, verifyReadback } = require('./records-bridge-core.cjs');
-const PRODUCTION = 'https://wishlist-app-production.up.railway.app';
+const PRODUCTION = 'https://wishlist.eclawbot.com';
 const fail = code => { const e = new Error(code); e.safeCode = code; throw e; };
 
 function journalAt(directory, jobId) {

@@ -5,7 +5,7 @@ import axios from 'axios';
 // Hardcode for script simplicity or use robust config loading.
 // Let's use the actual production URL or local if specified.
 
-const BASE_URL = process.env.API_URL || 'https://wishlist-app-production.up.railway.app';
+const BASE_URL = process.env.API_URL || 'https://wishlist.eclawbot.com';
 const API_URL = `${BASE_URL}/api`;
 
 const TEST_USER = {

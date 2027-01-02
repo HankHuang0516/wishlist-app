@@ -1,4 +1,5 @@
 'use strict';
+// Mac 實際使用的是工作資料夾裡的版本。
 // Buyer inquiry relay through the existing admin API. Every outbound FB comment needs Hank's approval first.
 // Route: 兩隻小豬 comments on the original group post (PUBLIC_COMMENT). The server fixes the comment
 // text and never includes the buyer's words or account details; the seller's reply is recorded back to the buyer.
@@ -17,7 +18,7 @@ const fs = require('node:fs'), path = require('node:path'), crypto = require('no
 const { questionView, syncEntry, assertCurrentApproval, assertPreparedQuestions } = require('./inquiry-questions.cjs');
 const { PAGE_ID, PAGE_NAME, assertIdentity, assertActiveRoute, assertPreparedIdentity, assertNoRejectedSend } = require('./relay-identity.cjs');
 const args = process.argv.slice(2), oi = args.indexOf('--origin');
-const ORIGIN = oi >= 0 ? args.splice(oi, 2)[1] : (process.env.WISHLIST_ORIGIN || 'https://wishlist-app-production.up.railway.app');
+const ORIGIN = oi >= 0 ? args.splice(oi, 2)[1] : (process.env.WISHLIST_ORIGIN || 'https://wishlist.eclawbot.com');
 const [cmd, roomId, ...rest] = args, key = process.env.ADMIN_API_KEY;
 const DIR = path.join(__dirname, '..', 'relay', new URL(ORIGIN).hostname), QUEUE = path.join(DIR, 'queue.json');
 const BLOCKERS = path.join(__dirname, '..', 'runs', 'relay-outbound-blockers.json');
